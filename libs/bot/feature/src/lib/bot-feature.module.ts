@@ -1,8 +1,81 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module, type DynamicModule } from '@nestjs/common';
+import {
+  BOT_CONFIG,
+  BOT_STATE_STORE,
+  BotDataAccessModule,
+  BotState,
+  RAIJIN_API,
+  TelegramSender,
+  type BotConfig,
+  type BotStateStore,
+  type RaijinApi,
+} from '@raijin/bot-data-access';
+import type { Bot } from 'grammy';
+import type { BotDeps, BotLogger, RaijinContext } from './bot-deps';
+import { BotRuntime, type BotRuntimeOptions } from './bot-runtime';
+import { createRaijinBot, type CreateBotOptions } from './create-bot';
+
+export const BOT_DEPS = Symbol('BOT_DEPS');
+export const BOT_LOGGER = Symbol('BOT_LOGGER');
+/** Instance grammY du bot. */
+export const RAIJIN_BOT = Symbol('RAIJIN_BOT');
+
+/** Délai par défaut avant le message « Analyse en cours… ». */
+export const BOT_PROGRESS_DELAY_MS = 1_000;
+
+export interface BotFeatureOptions {
+  readonly config: BotConfig;
+  /** Remplace le client HTTP de l'API (tests d'intégration, démonstration). */
+  readonly raijinApi?: RaijinApi;
+  /** Faux Telegram (identité connue, transformateurs de la Bot API). */
+  readonly telegram?: CreateBotOptions;
+  readonly runtime?: BotRuntimeOptions;
+  readonly logger?: BotLogger;
+  readonly progressDelayMs?: number;
+  readonly now?: () => number;
+}
+
+/** Journal Nest du bot (messages déjà sans contenu ni secret). */
+function nestLogger(): BotLogger {
+  const logger = new Logger('Bot');
+  return { log: (message) => logger.log(message), warn: (message) => logger.warn(message), error: (message) => logger.error(message) };
+}
 
 /**
- * Module du bot (docs/BOT.md §3) : commandes, analyses privé/groupe, liaison, alertes.
- * Vide à la génération ; rempli par les tâches B3 à B5 (telegram-bot).
+ * Module du bot (docs/BOT.md §3) : commandes, analyses privé/groupe, liaison, réglages de groupe et
+ * transport (`BotRuntime`). Les accès (API interne, Redis du bot, envoi limité) viennent de
+ * `BotDataAccessModule`.
  */
 @Module({})
-export class BotFeatureModule {}
+export class BotFeatureModule {
+  static forRoot(options: BotFeatureOptions): DynamicModule {
+    return {
+      module: BotFeatureModule,
+      imports: [BotDataAccessModule.forRoot({ config: options.config, ...(options.raijinApi ? { raijinApi: options.raijinApi } : {}) })],
+      providers: [
+        { provide: BOT_LOGGER, useFactory: (): BotLogger => options.logger ?? nestLogger() },
+        {
+          provide: BOT_DEPS,
+          inject: [BOT_CONFIG, RAIJIN_API, BotState, BOT_STATE_STORE, TelegramSender, BOT_LOGGER],
+          useFactory: (config: BotConfig, api: RaijinApi, state: BotState, store: BotStateStore, sender: TelegramSender, logger: BotLogger): BotDeps => ({
+            config,
+            api,
+            state,
+            store,
+            sender,
+            logger,
+            now: options.now ?? (() => Date.now()),
+            progressDelayMs: options.progressDelayMs ?? BOT_PROGRESS_DELAY_MS,
+          }),
+        },
+        { provide: RAIJIN_BOT, inject: [BOT_DEPS], useFactory: (deps: BotDeps) => createRaijinBot(deps, options.telegram) },
+        {
+          provide: BotRuntime,
+          inject: [RAIJIN_BOT, BOT_CONFIG, BOT_LOGGER],
+          useFactory: (bot: Bot<RaijinContext>, config: BotConfig, logger: BotLogger) => new BotRuntime(bot, config, logger, options.runtime),
+        },
+      ],
+      exports: [RAIJIN_BOT, BotRuntime, BOT_DEPS],
+    };
+  }
+}

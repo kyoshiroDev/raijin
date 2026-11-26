@@ -77,6 +77,14 @@
         }
       }
     },
+    "fake-telegram": {
+      "continuous": true,
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node apps/bot/tools/fake-telegram.mjs",
+        "cwd": "{workspaceRoot}"
+      }
+    },
     "test": {
       "options": {
         "passWithNoTests": true

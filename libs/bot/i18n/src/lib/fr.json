@@ -86,6 +86,7 @@
   "scan.not_found": "Aucune donnée pour cette adresse, vérifie qu’il s’agit bien d’un token Solana.",
   "scan.unanalyzable": "Cette adresse ne peut pas être analysée comme un token (on dirait un compte ou un programme).",
   "scan.quota_exceeded": "Tu as utilisé toutes tes analyses du jour ({limit}). Le compteur repart à minuit UTC.",
+  "scan.quota_exceeded_linked": "Tu as utilisé toutes tes analyses du jour. Le compteur repart à minuit UTC.",
   "scan.quota_hint_unlinked": "Relie un compte Raijin pour profiter des quotas de ton plan.",
   "scan.quota_hint_linked": "Raijin Pro te donne plus d’analyses : /pro",
   "scan.unavailable": "Raijin ne peut pas analyser pour le moment. Réessaie dans une minute.",
