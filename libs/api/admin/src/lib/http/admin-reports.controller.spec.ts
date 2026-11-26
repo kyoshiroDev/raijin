@@ -9,7 +9,7 @@ describe('AdminReportsController', () => {
     const proto = AdminReportsController.prototype as unknown as Record<string, unknown>;
     const routes = Object.getOwnPropertyNames(proto).filter((name) => name !== 'constructor' && Reflect.getMetadata(PATH_METADATA, proto[name] as object) !== undefined);
     expect(routes.map((name) => Reflect.getMetadata(PATH_METADATA, proto[name] as object)).sort()).toEqual(
-      ['acquisition', 'health', 'overview', 'product', 'revenue', 'seo', 'traffic', 'trials'],
+      ['acquisition', 'health', 'overview', 'product', 'revenue', 'seo', 'telegram', 'traffic', 'trials'],
     );
     // Aucune route de cette lib ne redéfinit ses propres gardes (rien ne contourne AdminGuard).
     for (const name of routes) expect(Reflect.getMetadata(GUARDS_METADATA, proto[name] as object)).toBeUndefined();

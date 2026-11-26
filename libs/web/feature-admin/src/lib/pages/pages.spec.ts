@@ -14,6 +14,7 @@ import {
   fakeAdminSecurityStatus,
 } from '@raijin/web-data-access';
 import { API, STATUS, flush, navigate, settle, setupAdmin, text } from '../testing/harness';
+import { ADMIN_TELEGRAM_FIXTURE } from '../testing/telegram-fixture';
 
 afterEach(() => TestBed.inject(AdminSessionStore).clear());
 
@@ -150,6 +151,7 @@ describe('Écrans statistiques de l’admin', () => {
   it('produit : verdicts nommés et sources', async () => {
     const kit = await open('/admin/produit');
     kit.ctrl.expectOne(`${API}/admin/product?period=30d`).flush(ADMIN_PRODUCT_FIXTURE);
+    kit.ctrl.expectOne(`${API}/admin/telegram?days=30`).flush(ADMIN_TELEGRAM_FIXTURE);
     await flush(kit.harness);
     const page = text(kit.harness);
     expect(page).toContain('RugCheck');
@@ -157,6 +159,55 @@ describe('Écrans statistiques de l’admin', () => {
     // Usage du radar : compteurs agrégés seulement (aucun mint ni utilisateur).
     expect(page).toContain('Vues du radar');
     expect(page).toContain('Radar : accroche Pro');
+  });
+
+  it('produit : carte Telegram (KPI du bot, groupes présents expliqués, libellés jamais coupés, aucun identifiant)', async () => {
+    const kit = await open('/admin/produit');
+    kit.ctrl.expectOne(`${API}/admin/product?period=30d`).flush(ADMIN_PRODUCT_FIXTURE);
+    kit.ctrl.expectOne(`${API}/admin/telegram?days=30`).flush(ADMIN_TELEGRAM_FIXTURE);
+    await flush(kit.harness);
+    const card = root(kit).querySelector<HTMLElement>('rj-admin-telegram-card');
+    expect(card).not.toBeNull();
+    const labels = Array.from(card?.querySelectorAll<HTMLElement>('[data-kpi-label]') ?? []);
+    expect(labels.map((label) => label.textContent?.trim())).toEqual([
+      'Utilisateurs actifs',
+      'Groupes où le bot est présent',
+      'Comptes Raijin liés',
+      'Analyses en privé',
+      'Clics « Analyse complète »',
+      'Clics « Passer Pro »',
+      'Essais venus du bot',
+      'Abonnés Pro venus du bot',
+    ]);
+    for (const label of labels) expect(label.className).not.toMatch(/\b(truncate|line-clamp-\d|text-ellipsis)\b/);
+    const content = card?.textContent ?? '';
+    expect(content).toContain('Bot Telegram');
+    expect(content).toContain('30 derniers jours');
+    expect(content).toMatch(/68\s?%/);
+    expect(card?.querySelector('[data-testid="telegram-groups-note"]')).not.toBeNull();
+    expect(card?.querySelector('rj-chart')).not.toBeNull();
+  });
+
+  it('produit : période « Aujourd’hui » → carte Telegram sur 7 jours ; erreur locale à la carte avec « Réessayer »', async () => {
+    const kit = await open('/admin/produit');
+    kit.ctrl.expectOne(`${API}/admin/product?period=30d`).flush(ADMIN_PRODUCT_FIXTURE);
+    kit.ctrl.expectOne(`${API}/admin/telegram?days=30`).flush({ code: 'INTERNAL_ERROR', message: 'x' }, { status: 500, statusText: 'Erreur' });
+    await flush(kit.harness);
+    const card = () => root(kit).querySelector<HTMLElement>('rj-admin-telegram-card');
+    expect(card()?.textContent).toContain('Impossible de charger la carte Telegram');
+    // Le reste de l'écran Produit reste affiché.
+    expect(text(kit.harness)).toContain('RugCheck');
+    card()?.querySelector<HTMLButtonElement>('rj-error-state button')?.click();
+    await flush(kit.harness);
+    kit.ctrl.expectOne(`${API}/admin/telegram?days=30`).flush(ADMIN_TELEGRAM_FIXTURE);
+    await flush(kit.harness);
+    expect(card()?.querySelectorAll('rj-kpi-card')).toHaveLength(8);
+    root(kit).querySelector<HTMLInputElement>('rj-period-select input[value="today"]')?.dispatchEvent(new Event('change'));
+    await flush(kit.harness);
+    kit.ctrl.expectOne(`${API}/admin/product?period=today`).flush(ADMIN_PRODUCT_FIXTURE);
+    kit.ctrl.expectOne(`${API}/admin/telegram?days=7`).flush({ ...ADMIN_TELEGRAM_FIXTURE, days: 7 });
+    await flush(kit.harness);
+    expect(card()?.textContent).toContain('7 derniers jours');
   });
 
   it('santé : alerte ouverte, quotas, services configurés ou non', async () => {

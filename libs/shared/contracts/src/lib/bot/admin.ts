@@ -25,14 +25,24 @@ export const adminTelegramStatsSchema = z.object({
   days: z.number().int().min(1).max(90),
   /** Utilisateurs Telegram ayant utilisé le bot sur la période. */
   activeUsers: count,
-  /** Groupes où le bot est présent et a servi au moins une analyse sur la période. */
+  /**
+   * Groupes (et supergroupes) où le bot est présent (`TelegramChat.status = member`, instantané). Les analyses ne
+   * portent pas l'identifiant du chat (`botScanRequestSchema` sans `chatId`) : « a servi une analyse sur la période »
+   * n'est pas mesurable, l'admin affiche donc les groupes connus.
+   */
   activeGroups: count,
   /** Comptes Raijin liés à Telegram (instantané). */
   linkedAccounts: count,
   /** Part des analyses faites en privé (0 à 1) ; `null` sans analyse. */
   privateShare: z.number().min(0).max(1).nullable(),
   perDay: z.array(adminTelegramDaySchema).max(90),
+  /** Clics « Analyse complète » (`bot_click_full_analysis`) sur la période. */
+  fullAnalysisClicks: count,
+  /** Clics « Passer Pro » (`bot_pro_click`) sur la période. */
+  proClicks: count,
+  /** Essais Pro commencés sur la période par un compte venu du bot (`isBotAttributedConversion`). */
   trialsFromBot: count,
+  /** Premiers abonnements Pro souscrits sur la période par un compte venu du bot. */
   proFromBot: count,
   generatedAt: z.iso.datetime(),
 });
