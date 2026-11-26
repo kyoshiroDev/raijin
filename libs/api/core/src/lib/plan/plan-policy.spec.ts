@@ -1,4 +1,5 @@
-import { PUBLIC_PLAN_CATALOG, TRIAL_INELIGIBLE_NOTICE, entitlementsSchema, trialDetailsSchema } from '@raijin/shared-contracts';
+import { BOT_FREE_ALERT_DELAY_SECONDS, PUBLIC_PLAN_CATALOG, TRIAL_INELIGIBLE_NOTICE, entitlementsSchema, trialDetailsSchema } from '@raijin/shared-contracts';
+import type { AppConfig } from '../config/app-config';
 import { testConfig } from '../../testing/test-config';
 import {
   buildTrialDetails,
@@ -6,6 +7,7 @@ import {
   isTrialActive,
   planPolicyLimits,
   resolvePlanPolicy,
+  telegramAlertSchedule,
   trialStatusOf,
   type TrialRow,
 } from './plan-policy';
@@ -34,6 +36,7 @@ describe('planPolicyLimits', () => {
       trial: { analysesPerDay: 50, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 10, alertHistoryDays: 90, radar: true },
       subscription: { analysesPerDay: null, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 20, alertHistoryDays: 90, radar: true },
       gift: { analysesPerDay: null, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 20, alertHistoryDays: 90, radar: true },
+      telegramAlertDelaySeconds: { free: 600, trial: 0, subscription: 0, gift: 0 },
     });
     for (const value of [limits.free, limits.trial, limits.subscription]) expect(entitlementsSchema.parse(value)).toEqual(value);
   });
@@ -48,6 +51,43 @@ describe('planPolicyLimits', () => {
   });
 });
 
+describe('délai des alertes Telegram (docs/BOT.md §7, D4)', () => {
+  const withBot = (bot: unknown) => planPolicyLimits({ ...testConfig(), bot } as unknown as AppConfig);
+  const FUTURE = new Date(NOW.getTime() + HOUR);
+
+  it('Gratuit retardé, Pro / essai actif / Pro offert immédiats', () => {
+    expect(BOT_FREE_ALERT_DELAY_SECONDS).toBe(600);
+    expect(resolvePlanPolicy(row(), limits, NOW).telegramAlertDelaySeconds).toBe(BOT_FREE_ALERT_DELAY_SECONDS);
+    expect(resolvePlanPolicy(row({ plan: 'PRO' }), limits, NOW).telegramAlertDelaySeconds).toBe(0);
+    expect(resolvePlanPolicy(row({ trialStatus: 'ACTIVE', trialEndsAt: FUTURE }), limits, NOW).telegramAlertDelaySeconds).toBe(0);
+    expect(resolvePlanPolicy(row({ proGrantedUntil: FUTURE }), limits, NOW).telegramAlertDelaySeconds).toBe(0);
+  });
+
+  it("essai ou Pro offert échus : retour au délai Gratuit à la seconde", () => {
+    expect(resolvePlanPolicy(row({ trialStatus: 'ACTIVE', trialEndsAt: NOW }), limits, NOW).telegramAlertDelaySeconds).toBe(600);
+    expect(resolvePlanPolicy(row({ trialStatus: 'ENDED', trialEndsAt: NOW }), limits, NOW).telegramAlertDelaySeconds).toBe(600);
+    expect(resolvePlanPolicy(row({ proGrantedUntil: NOW }), limits, NOW).telegramAlertDelaySeconds).toBe(600);
+  });
+
+  it('suit la configuration (config.bot.freeAlertDelaySeconds) ; valeur absente ou invalide = contrat', () => {
+    expect(withBot({ freeAlertDelaySeconds: 120 }).telegramAlertDelaySeconds).toEqual({ free: 120, trial: 0, subscription: 0, gift: 0 });
+    expect(withBot({ freeAlertDelaySeconds: 0 }).telegramAlertDelaySeconds.free).toBe(0);
+    for (const bad of [-1, 1.5, Number.NaN, '600', undefined]) expect(withBot({ freeAlertDelaySeconds: bad }).telegramAlertDelaySeconds.free).toBe(600);
+    expect(withBot(undefined).telegramAlertDelaySeconds.free).toBe(600);
+  });
+
+  it("n'ajoute aucun droit public (entitlementsSchema inchangé)", () => {
+    const policy = resolvePlanPolicy(row(), limits, NOW);
+    expect(policy.entitlements).not.toHaveProperty('telegramAlertDelaySeconds');
+    expect(Object.keys(entitlementsSchema.shape)).not.toContain('telegramAlertDelaySeconds');
+  });
+
+  it('telegramAlertSchedule : disponibilité et mention « Pro plus tôt »', () => {
+    expect(telegramAlertSchedule(resolvePlanPolicy(row(), limits, NOW), NOW)).toEqual({ availableAt: new Date(NOW.getTime() + 600_000), delayed: true });
+    expect(telegramAlertSchedule(resolvePlanPolicy(row({ plan: 'PRO' }), limits, NOW), NOW)).toEqual({ availableAt: NOW, delayed: false });
+  });
+});
+
 describe('resolvePlanPolicy', () => {
   it('Gratuit sans essai', () => {
     expect(resolvePlanPolicy(row(), limits, NOW)).toEqual({
@@ -57,6 +97,7 @@ describe('resolvePlanPolicy', () => {
       trialActive: false,
       emailVerified: true,
       entitlements: limits.free,
+      telegramAlertDelaySeconds: 600,
     });
   });
 
