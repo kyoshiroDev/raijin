@@ -31,6 +31,12 @@ const devOnlyRoutes: Route[] =
         title: 'Design radar — Raijin',
         loadComponent: () => import('@raijin/web-feature-radar').then((m) => m.loadRadarDemoPage()),
       },
+      {
+        // Carte Telegram de l'écran Compte (`?etat=non-relie|lien|expire|relie|alertes-coupees|indisponible|chargement|erreur`), fausse API.
+        path: '_design/telegram',
+        title: 'Design Telegram — Raijin',
+        loadComponent: () => import('@raijin/web-feature-compte').then((m) => m.loadTelegramDemoPage()),
+      },
     ]
   : [];
 

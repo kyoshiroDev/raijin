@@ -7,6 +7,7 @@ import { RjButton, RjCard, RjErrorState, RjIcon, RjSkeleton, RjToastService } fr
 import { RjChangePasswordSheet } from '../account/change-password-sheet';
 import { RjDeleteAccountSheet } from '../account/delete-account-sheet';
 import { RjNotificationSettings } from '../account/notification-settings';
+import { RjTelegramSettings } from '../account/telegram-settings';
 import { RjFormAlert } from '../shared/form-alert';
 import { DISCLAIMER, TEXT_LINK } from '../shared/links';
 
@@ -21,14 +22,14 @@ export function trialText(user: PublicUser): string {
 }
 
 /**
- * Écran Compte : profil, plan, notifications, sécurité (mot de passe, déconnexion), données (export, suppression).
+ * Écran Compte : profil, plan, notifications, Telegram, sécurité (mot de passe, déconnexion), données (export, suppression).
  * Skeleton pendant la récupération de la session, Rai alerte si l'API ne répond pas.
  * Boutons des cartes : côte à côte s'ils tiennent en entier, sinon empilés (jamais tronqués).
  * Aucune action jaune sur l'écran lui-même : chaque bottom sheet porte sa propre action principale.
  */
 @Component({
   selector: 'rj-account-page',
-  imports: [RouterLink, RjButton, RjCard, RjErrorState, RjIcon, RjSkeleton, RjFormAlert, RjChangePasswordSheet, RjDeleteAccountSheet, RjNotificationSettings],
+  imports: [RouterLink, RjButton, RjCard, RjErrorState, RjIcon, RjSkeleton, RjFormAlert, RjChangePasswordSheet, RjDeleteAccountSheet, RjNotificationSettings, RjTelegramSettings],
   template: `
     @if (store.status() === 'error') {
       <rj-error-state
@@ -98,6 +99,8 @@ export function trialText(user: PublicUser): string {
           </rj-card>
 
           <rj-notification-settings class="md:col-span-2" />
+
+          <rj-telegram-settings class="md:col-span-2" />
 
           <rj-card>
             <h2 class="font-display text-h3 text-ink">Sécurité</h2>
