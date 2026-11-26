@@ -50,3 +50,7 @@ export * from './lib/admin/security/admin-security-fixtures';
 export * from './lib/admin/admin-api';
 export * from './lib/admin/admin-report';
 export * from './lib/admin/admin-fixtures';
+// --- Radar des nouveaux tokens (ui-mobile-first, v1.1 R5) ---
+export * from './lib/radar/radar-api';
+export * from './lib/radar/radar.store';
+export * from './lib/testing/radar-fixtures';
