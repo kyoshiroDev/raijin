@@ -46,7 +46,7 @@ export const STATIC_PAGES = {
     path: '/faq',
     title: 'Questions fréquentes — Raijin Shield',
     description:
-      "Analyse sans compte, sources des données, lecture seule, essai Pro, résiliation : les réponses aux questions qu'on pose le plus souvent sur Raijin Shield.",
+      "Analyse sans compte, données, lecture seule, essai Pro, bot Telegram, résiliation : les réponses aux questions qu'on pose le plus souvent sur Raijin Shield.",
     heading: 'Questions fréquentes',
     og: 'faq',
     indexable: true,
