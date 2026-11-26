@@ -8,6 +8,7 @@ export * from './lib/billing';
 export * from './lib/error';
 export * from './lib/notifications';
 export * from './lib/pagination';
+export * from './lib/radar';
 export * from './lib/trial';
 export * from './lib/verdict';
 export * from './lib/wallet';

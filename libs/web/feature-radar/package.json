@@ -1,0 +1,9 @@
+{
+  "name": "@raijin/web-feature-radar",
+  "version": "0.0.1",
+  "peerDependencies": {
+    "@angular/router": "~22.2.0"
+  },
+  "sideEffects": false,
+  "private": true
+}

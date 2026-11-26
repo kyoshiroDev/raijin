@@ -2,6 +2,7 @@ import * as z from './zod';
 import { ADMIN_ERROR_CODES } from './admin/errors';
 import { ANALYSIS_ERROR_CODES } from './analysis/errors';
 import { BILLING_ERROR_CODES } from './billing/errors';
+import { RADAR_ERROR_CODES } from './radar/errors';
 import { WALLET_ERROR_CODES } from './wallet/errors';
 import { WATCH_ERROR_CODES } from './watch/errors';
 
@@ -44,7 +45,7 @@ export const AUTH_ERROR_CODES = [
   'AUTH_ACCOUNT_LOCKED',
 ] as const;
 
-/** Codes d'erreur standard de l'API : génériques + authentification + analyse + suivis/alertes/push + scan de wallet + abonnement/essai + admin. */
+/** Codes d'erreur standard de l'API : génériques + authentification + analyse + suivis/alertes/push + scan de wallet + abonnement/essai + admin + radar. */
 export const apiErrorCodeSchema = z.enum([
   ...GENERIC_ERROR_CODES,
   ...AUTH_ERROR_CODES,
@@ -53,6 +54,7 @@ export const apiErrorCodeSchema = z.enum([
   ...WALLET_ERROR_CODES,
   ...BILLING_ERROR_CODES,
   ...ADMIN_ERROR_CODES,
+  ...RADAR_ERROR_CODES,
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
 
