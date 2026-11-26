@@ -339,6 +339,53 @@ RADAR_RUGCHECK_PER_MIN=6
 RADAR_RETENTION_DAYS=7
 
 # ---------------------------------------------------------------------
+# Bot Telegram (docs/BOT.md) — service séparé apps/bot (conteneur raijin-bot) ; l'API n'a besoin que du
+#   jeton de service et du nom du bot. Tout est facultatif tant que le bot n'existe pas : sans
+#   TELEGRAM_BOT_TOKEN, le bot ne démarre qu'en BOT_TRANSPORT=fake ; sans BOT_SERVICE_TOKEN côté API,
+#   les routes /api/v1/internal/bot/* répondent 404 et le bouton « Connect Telegram » est masqué.
+# ---------------------------------------------------------------------
+# Telegram — SECRET, jamais lu ni affiché par Claude : https://t.me/BotFather → /newbot (ou /mybots →
+#   ton bot → API Token). Lu par apps/bot uniquement.
+TELEGRAM_BOT_TOKEN=
+# Telegram — SECRET envoyé par Telegram dans l'en-tête X-Telegram-Bot-Api-Secret-Token de chaque webhook
+#   (1 à 256 caractères A-Z a-z 0-9 _ -, https://core.telegram.org/bots/api#setwebhook). À générer :
+#   openssl rand -hex 32. Lu par apps/bot uniquement (vide = webhook refusé, mode polling seulement en dev).
+TELEGRAM_WEBHOOK_SECRET=
+# Telegram — identifiant public du bot, sans @ (deep links https://t.me/<identifiant>?start=link_…).
+#   Lu par apps/bot, apps/api et la LANDING au build (vide = bloc Telegram masqué sur la landing).
+TELEGRAM_BOT_USERNAME=RaijinShieldBot
+# Raijin — SECRET partagé bot → API (Authorization: Bearer …, routes /api/v1/internal/bot/*), à générer :
+#   openssl rand -hex 32. Même valeur dans l'env de apps/api et de apps/bot.
+BOT_SERVICE_TOKEN=
+# Raijin — SECRET de hachage des identifiants de chat dans les journaux du bot (HMAC-SHA256), à générer :
+#   openssl rand -hex 32. Lu par apps/bot uniquement.
+BOT_LOG_SALT=
+# Raijin — réception des mises à jour : polling (dev, aucun tunnel), webhook (production), fake (faux
+#   serveur Bot API local, sans compte Telegram : tests et démonstration). Vide = polling en dev, webhook en prod.
+BOT_TRANSPORT=
+# Raijin — URL publique du webhook (production uniquement ; routée par Traefik vers raijin-bot)
+BOT_WEBHOOK_URL=https://api.raijinshield.com/telegram/webhook
+# Raijin — racine de l'API Bot (vide = https://api.telegram.org ; mode fake : http://localhost:8081 ;
+#   refusée en production si différente de la valeur officielle)
+TELEGRAM_API_ROOT=
+# Raijin — port d'écoute du bot (webhook + /health), jamais publié sur l'hôte en production
+BOT_PORT=3300
+# Raijin — URL interne de l'API vue par le bot (prod : http://raijin-api:3000/api/v1, réseau Docker interne)
+RAIJIN_API_INTERNAL_URL=http://localhost:3100/api/v1
+# Raijin — Redis du bot (anti-spam, verrous, file d'envoi BullMQ) ; prod : utilisateur ACL raijin-bot
+#   (REDIS_BOT_PASSWORD, clés raijin-bot:* seulement). Dev : base 4 du Redis local.
+BOT_REDIS_URL=redis://localhost:6380/4
+BOT_BULLMQ_PREFIX=raijin-bot
+# Raijin — analyses par jour d'un utilisateur Telegram non lié (lu par apps/api ; vide = 5)
+BOT_UNLINKED_ANALYSES_PER_DAY=5
+# Raijin — retard des alertes Telegram du plan Gratuit, en secondes (lu par apps/api ; vide = 600 ; Pro et essai : 0)
+BOT_FREE_ALERT_DELAY_SECONDS=600
+# Raijin — analyses maximales par heure et par groupe (lu par apps/bot ; vide = 20)
+BOT_GROUP_ANALYSES_PER_HOUR=20
+# Raijin — période de réclamation des alertes dues auprès de l'API (s, 5 à 120 ; vide = 10)
+BOT_ALERT_POLL_SECONDS=10
+
+# ---------------------------------------------------------------------
 # Google — (optionnel en dev : simulation locale, intégrations désactivées si vide ; docs/ARCHITECTURE.md §14.6)
 # ---------------------------------------------------------------------
 # GA4 — https://analytics.google.com/ → Administration → Flux de données → ton flux web (« G-XXXXXXX »)
@@ -495,6 +542,9 @@ BENCH_DB_PASSWORD=changeme-factice-hex
 #     déploiement suivant (raijin-redis redémarre, les données restent dans le volume).
 REDIS_PASSWORD=changeme-factice-hex
 REDIS_BENCH_PASSWORD=
+#   REDIS_BOT_PASSWORD   → utilisateur raijin-bot (clés raijin-bot:*, bot Telegram, docs/BOT.md §10) ; vide = désactivé.
+#     Obligatoire pour infra/deploy.sh --bot, différent des deux autres.
+REDIS_BOT_PASSWORD=
 
 # ---------------------------------------------------------------------
 # Landing : valeurs PUBLIQUES lues au build (exportées par infra/deploy.sh ; APP_URL = https://APP_DOMAIN)

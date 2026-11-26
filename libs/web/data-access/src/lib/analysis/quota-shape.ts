@@ -15,7 +15,8 @@ export class QuotaShapeError extends Error {
 
 /** Copies de `QUOTA_KINDS`, du sujet et de `planSchema` (égalité vérifiée par le test). */
 export const SHAPE_QUOTA_KINDS: readonly string[] = ['analysis', 'wallet_scan'];
-export const SHAPE_QUOTA_SUBJECTS: readonly string[] = ['anonymous', 'user'];
+// 'telegram' : sujet des utilisateurs Telegram non liés (bot, docs/BOT.md §6), jamais renvoyé à l'app ; gardé pour rester aligné sur le contrat.
+export const SHAPE_QUOTA_SUBJECTS: readonly string[] = ['anonymous', 'user', 'telegram'];
 export const SHAPE_PLANS: readonly string[] = ['FREE', 'PRO'];
 
 /** Date ISO 8601 UTC (`z.iso.datetime()` : secondes obligatoires, fraction facultative, suffixe `Z`). */

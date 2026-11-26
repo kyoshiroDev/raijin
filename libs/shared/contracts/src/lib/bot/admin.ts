@@ -1,0 +1,39 @@
+import * as z from '../zod';
+
+/**
+ * Carte « Telegram » de l'admin (docs/BOT.md §9) : `GET /api/v1/admin/telegram?days=<7|30|90>`
+ * (session admin + 2FA, comme les autres routes admin). Agrégats seulement, aucune donnée personnelle.
+ * « Venu du bot » : inscription attribuée `utm_source=telegram` ou compte lié à Telegram avant
+ * l'événement (`trial_started`, `subscription_activated`).
+ */
+export const ADMIN_TELEGRAM_PERIODS = [7, 30, 90] as const;
+export const adminTelegramQuerySchema = z
+  .object({ days: z.coerce.number().pipe(z.union(ADMIN_TELEGRAM_PERIODS.map((d) => z.literal(d)))).optional() })
+  .strict();
+export type AdminTelegramQuery = z.infer<typeof adminTelegramQuerySchema>;
+
+const count = z.number().int().min(0);
+
+export const adminTelegramDaySchema = z.object({
+  date: z.iso.date(),
+  privateScans: count,
+  groupScans: count,
+});
+export type AdminTelegramDay = z.infer<typeof adminTelegramDaySchema>;
+
+export const adminTelegramStatsSchema = z.object({
+  days: z.number().int().min(1).max(90),
+  /** Utilisateurs Telegram ayant utilisé le bot sur la période. */
+  activeUsers: count,
+  /** Groupes où le bot est présent et a servi au moins une analyse sur la période. */
+  activeGroups: count,
+  /** Comptes Raijin liés à Telegram (instantané). */
+  linkedAccounts: count,
+  /** Part des analyses faites en privé (0 à 1) ; `null` sans analyse. */
+  privateShare: z.number().min(0).max(1).nullable(),
+  perDay: z.array(adminTelegramDaySchema).max(90),
+  trialsFromBot: count,
+  proFromBot: count,
+  generatedAt: z.iso.datetime(),
+});
+export type AdminTelegramStats = z.infer<typeof adminTelegramStatsSchema>;

@@ -5,6 +5,7 @@ export * from './lib/analytics';
 export * from './lib/analysis';
 export * from './lib/auth';
 export * from './lib/billing';
+export * from './lib/bot';
 export * from './lib/error';
 export * from './lib/notifications';
 export * from './lib/pagination';

@@ -49,6 +49,7 @@
       "@raijin/api-trial": ["./libs/api/trial/src/index.ts"],
       "@raijin/api-admin": ["./libs/api/admin/src/index.ts"],
       "@raijin/api-analytics": ["./libs/api/analytics/src/index.ts"],
+      "@raijin/api-bot": ["./libs/api/bot/src/index.ts"],
       "@raijin/web-feature-admin": ["./libs/web/feature-admin/src/index.ts"],
       "@raijin/bench-verdicts": ["./libs/bench/verdicts/src/index.ts"],
       "@raijin/bench-contracts": ["./libs/bench/contracts/src/index.ts"],
@@ -71,7 +72,11 @@
       "@raijin/bench-web-logic/shadow": ["./libs/bench/web-logic/src/lib/shadow/index.ts"],
       "@raijin/bench-web-logic/strategy-lab": ["./libs/bench/web-logic/src/lib/strategy-lab/index.ts"],
       "@raijin/bench-web-logic/testing": ["./libs/bench/web-logic/src/testing/index.ts"],
-      "@raijin/bench-web-logic/verdict-quality": ["./libs/bench/web-logic/src/lib/verdict-quality/index.ts"]
+      "@raijin/bench-web-logic/verdict-quality": ["./libs/bench/web-logic/src/lib/verdict-quality/index.ts"],
+      "@raijin/bot-feature": ["./libs/bot/feature/src/index.ts"],
+      "@raijin/bot-data-access": ["./libs/bot/data-access/src/index.ts"],
+      "@raijin/bot-util": ["./libs/bot/util/src/index.ts"],
+      "@raijin/bot-i18n": ["./libs/bot/i18n/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]
