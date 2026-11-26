@@ -198,6 +198,24 @@ faible car il recoupe souvent M1 (« Mutable metadata »).
   - Le moteur par défaut (`notEvaluated: []`) est inchangé : même sortie pour toutes les analyses complètes, version
     `1.0.0` conservée. Tests : `d3.spec.ts` et `libs/api/solana/src/lib/collect/wallet-collector.spec.ts` (faits
     `light` des fixtures de wallet → Sain 6/9 avec clé, 4/9 sans, « mint actif » → Danger).
+- **D3 radar** (v1.1, docs/RADAR.md) : même mécanisme, instance
+  `evaluateRadar = createRiskEngine({ notEvaluated: RADAR_NOT_EVALUATED_CHECK_IDS })` (`sell_simulation` seul : pas de
+  devis Jupiter dans le radar). Moteur inchangé, version `1.0.0`.
+  - Faits **sans Helius ni RPC** (`libs/api/solana/src/lib/radar/radar-facts.ts`) : autorités, extensions Token-2022,
+    métadonnées, 20 premiers holders (pools, coffres et comptes connus exclus), créateur et RugCheck d'après le rapport
+    RugCheck ; liquidité USD et date du pool d'après DexScreener `tokens/v1` ; `tokenCreatedAt` toujours `null`.
+  - Autorités : seule une clé **présente** à `null` dans `token` vaut « révoquée » ; clé absente, valeur illisible,
+    programme inconnu, rapport partiel (résumé) ou Token-2022 sans `token_extensions` complet (`permanentDelegate`,
+    `transferHook`, `nonTransferable`, `transferFeeConfig`) → `mintAccount: null` → **pas de verdict** (D1, ligne
+    `pending: source_unavailable`). RugCheck différé (plafond dédié, file des analyses occupée, mints qui suivent un 429 dans la passe) → `pending: budget`.
+  - Token absent de la réponse DexScreener (pas encore indexé) : liquidité et âge **inconnus** (« non vérifié »),
+    jamais « liquidité nulle » (ce qui donnerait un faux Danger L1).
+  - Contrôles : `unavailable` du moteur → « non vérifié » avec motif `not_in_radar` (revente, D3) ou
+    `source_unavailable` (donnée absente) ; profondeur au plus **8/9** ; phrase `explainVerdict(…, { notEvaluated })`.
+  - Les tokens récents déclenchent presque toujours `POOL_VERY_NEW` (Prudence) : comportement attendu.
+  - Tests : `libs/api/solana/src/lib/radar/*.spec.ts` (fixtures enregistrées le 26/11/2026 : courbe pump.fun → Prudence
+    8/9, PumpSwap peu liquide → Prudence, token non indexé → âge non vérifié sans faux Danger, RugCheck « unable to
+    generate report » → pas de verdict ; verdict identique au moteur pour les mêmes faits ; 0 appel Helius/RPC).
 
 ## 4. Pondération des signaux modérés
 

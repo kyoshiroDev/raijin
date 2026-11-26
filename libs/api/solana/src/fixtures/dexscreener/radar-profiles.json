@@ -1,0 +1,195 @@
+{
+  "recordedAt": "2026-11-26T05:59:46.758Z",
+  "source": "dexscreener",
+  "request": {
+    "method": "GET",
+    "path": "/token-profiles/latest/v1",
+    "params": {}
+  },
+  "status": 200,
+  "body": [
+    {
+      "url": "https://dexscreener.com/solana/eco9r1kl57zb2xhuoew5dge3gjmhvnd48catvspgbpgs",
+      "chainId": "solana",
+      "tokenAddress": "ECo9r1kL57zB2XHuoew5dGE3GjMhVND48cAtvSpGBpgs",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/dmxm1gsmazn1rv4fgxgg8y1cxfkwxmdyaikf4b6cpump",
+      "chainId": "solana",
+      "tokenAddress": "DMXm1gSmAZn1RV4fGXGG8Y1cXfKWXMDYaiKF4B6Cpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/3eotonpw4mifrczrnfkk7ple86vmebqdqbw1tlpoqst5",
+      "chainId": "solana",
+      "tokenAddress": "3EoToNPW4mifRCZrNFkk7pLe86vmeBqdqbW1TLPoqst5",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/7vqwuya2rb8dsvqq6ern3qlq9wfyaxnyqgamuyrspump",
+      "chainId": "solana",
+      "tokenAddress": "7VQWUya2Rb8dSVqq6eRn3qLQ9WFyaxnYqgamuyrspump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/eqcppeyrzeal4gummwqgi4wbikvjw3izfjgkzeeapump",
+      "chainId": "solana",
+      "tokenAddress": "EqcppeYRZeAL4GUMMwQgi4WBikvjw3iZfjgkzeEApump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/4vmwk3shxxsambij4qtbmmegi63riezbswfhfa6vpump",
+      "chainId": "solana",
+      "tokenAddress": "4VMwK3shXxsaMbiJ4qtBMMEgi63riezBSWFHfA6Vpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/brl3niwgelqwnsu8e3xuzeytyk9sjxuzd79viqcapump",
+      "chainId": "solana",
+      "tokenAddress": "BrL3NiwGELqWNsU8e3xUzeYtyk9sJXuzd79ViQcapump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/8gnxgowyp1cb5xnxrlgkwpapbyf47qhkpymkdcb8pump",
+      "chainId": "solana",
+      "tokenAddress": "8gnXgowYp1cB5XNxrLGkwPAPbYf47qhkpymKdCB8pump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/d2rjuzejecehnpzy8kcgmsymunvfyjx7iadigjrppump",
+      "chainId": "solana",
+      "tokenAddress": "D2rJuZejecEHNPZY8kcgMsYMUNVFYJx7iADiGjRppump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/bbc8hvhj2bo6xfcgh2x6zcmiv1t1rznqd3qwoxxapump",
+      "chainId": "solana",
+      "tokenAddress": "BbC8hVHJ2bo6xFcGh2X6zcMiv1T1rznQd3qWoxXApump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/ghcow7qoqnrkwbfvesyswzr98kbyprehit8e1u6vpump",
+      "chainId": "solana",
+      "tokenAddress": "GHcow7qoqNrkwbfVEsySwZR98kbyPrehit8E1u6vpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/4vzy1lesbe5sxhjl4ggpzrncbpr4mew3u2agk1y3pump",
+      "chainId": "solana",
+      "tokenAddress": "4vzy1LESBe5SXhJL4ggpzrnCbpR4mEW3u2AGk1Y3pump",
+      "updatedAt": "2026-11-26T04:24:19.490Z",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/3jab5ksb13kgm2q39nu6d2usuxby2f9latvyay6gpump",
+      "chainId": "solana",
+      "tokenAddress": "3jAB5ksB13Kgm2Q39NU6d2USUxBy2f9LaTvyay6Gpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/bfwnbswrodxptqqrmscfhznhjwezy6erd6mhjwuepump",
+      "chainId": "solana",
+      "tokenAddress": "BFWNbSwRodXPTQqrMSCfhznhJwEzY6ERd6MHjWUEpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/fc3z41qviqqwyu3pahu8ntyi7knx4udqvdemnremslam",
+      "chainId": "solana",
+      "tokenAddress": "Fc3z41QViQQwyU3pAHU8ntyi7KnX4UDqVDEmNremSLam",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/xy5wnbs9gbn51aywbiaskmiwk5zqkofh9enhxuppump",
+      "chainId": "solana",
+      "tokenAddress": "XY5WnBs9GBN51ayWbiaSKmiwk5ZqKoFh9enHXuPpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/6mctjlr559n8vwzmcm2wj72xysvcm8og3cfgy3rxpump",
+      "chainId": "solana",
+      "tokenAddress": "6mctjLR559n8vWzmcm2Wj72xYSvcm8og3cFGy3RXpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/hkywskmf5fdj7qpgre3boe2njqjauxevbgjpnye6pump",
+      "chainId": "solana",
+      "tokenAddress": "HkywsKMf5FDj7QpgRE3BoE2nJqJauxEVbGjpnYe6pump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/4hs4oza8ydxchtwp3tocrpkyum9afv7av3y6up5upump",
+      "chainId": "solana",
+      "tokenAddress": "4HS4oza8YdXCHTWP3ToCrPkYUm9Afv7aV3y6up5Upump",
+      "updatedAt": "2026-11-26T05:22:40.114Z",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/2xojebprfhnm6dbruhj4evmyzkeezgxhxek9dnxxpump",
+      "chainId": "solana",
+      "tokenAddress": "2xoJEBPrfhNm6DbrUHj4EvMyZKEEZgXHxEK9DNXxpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/dfkwjufbbs3rz3zfxohkmgzvelnrqlttgxhwbkdsidfd",
+      "chainId": "solana",
+      "tokenAddress": "DFKwjUFbbS3RZ3zFxoHkMgZVeLnrQLttgxhwbkdsidFD",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/bvghbtnfnvwufgpjbzfkwukwxq3tf43rbd9rx9qgpump",
+      "chainId": "solana",
+      "tokenAddress": "BVGHBTnfnvWufgPjBZfKwUkWXQ3tf43RBd9rx9Qgpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/cmmfk9kfjfrpgaekixmpchnna5ztz7xydqkssc8upump",
+      "chainId": "solana",
+      "tokenAddress": "CMmfK9KFjFRPgAEkixMpchNnA5zTz7xYdQkSSc8Upump",
+      "updatedAt": "2026-11-26T03:40:35.329Z",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/cathb8zpigrsbpircngker3tzk77jozho183ykfspump",
+      "chainId": "solana",
+      "tokenAddress": "CathB8zpiGRsBpiRCnGkER3tZk77Jozho183yKfspump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/9hsn3g2jvtrf6frlwtzu2bvgths8qeyevwwrpmjwpump",
+      "chainId": "solana",
+      "tokenAddress": "9HsN3g2jVtrF6frLwTzu2bvGTHs8qEYEvWWrpMJWpump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/8p5r57jypkwza3owenfmvxbhytebhmeavqwxj1r7p8z1",
+      "chainId": "solana",
+      "tokenAddress": "8p5r57jYPKWZa3oWENFMvxbHytebHmeavqwxJ1R7P8Z1",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/ck5vrtrsbxjjgnr5rbdxpxadixim5s6xmewn29rxdliq",
+      "chainId": "solana",
+      "tokenAddress": "CK5VrtRsBXjjGnr5RbdxPXaDixim5s6XMEWN29rXdLiQ",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/solana/cuxgpqw2esmuiarjkvngp6v5hqyfc4bbkrpb4czspump",
+      "chainId": "solana",
+      "tokenAddress": "CUXGpqW2eSMUiArjKVngp6V5HQYFC4BbkRPB4CZspump",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/robinhood/0x88de4991146ecf15e4ca2cf44dce3b9f5c0f1e18",
+      "chainId": "robinhood",
+      "tokenAddress": "0x88de4991146Ecf15E4Ca2Cf44dCE3b9F5c0F1E18",
+      "cto": false
+    },
+    {
+      "url": "https://dexscreener.com/elysium/0x73061bd935db68e3c41b033981e13589513b0e58",
+      "chainId": "elysium",
+      "tokenAddress": "0x73061BD935Db68E3c41b033981E13589513B0e58",
+      "cto": false
+    }
+  ]
+}
