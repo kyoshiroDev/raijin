@@ -2,7 +2,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { FakeRaijinApi, SecretValue } from '@raijin/bot-data-access';
 import {
+  ALERT_WORKER,
   BotRuntime,
+  type AlertDeliveryWorker,
   FAKE_BOT_INFO,
   FakeTelegram,
   SILENT_BOT_LOGGER,
@@ -13,7 +15,7 @@ import {
   textUpdate,
   type BotFeatureOptions,
 } from '@raijin/bot-feature';
-import { BOT_FIXTURE_MINTS, HOSTILE_TOKEN_NAMES, makeBotAnalysis } from '@raijin/bot-util';
+import { BOT_FIXTURE_MINTS, HOSTILE_TOKEN_NAMES, makeBotAlert, makeBotAnalysis } from '@raijin/bot-util';
 import request from 'supertest';
 import { AppModule } from './app.module';
 import { configureBotHttp } from './http';
@@ -84,7 +86,8 @@ describe('apps/bot (webhook)', () => {
     expect((await post(update, `${TEST_WEBHOOK_SECRET}x`)).status).toBe(401);
     expect((await post(update, 'short')).status).toBe(401);
     await settle(harness.runtime);
-    expect(harness.api.calls).toHaveLength(0);
+    // Seule la relève des alertes (travailleur démarré avec le bot) a parlé à l'API.
+    expect(harness.api.calls.filter((call) => call.method !== 'claimAlertDeliveries')).toHaveLength(0);
     expect(harness.telegram.outbox()).toHaveLength(0);
   });
 
@@ -124,6 +127,37 @@ describe('apps/bot (webhook)', () => {
     expect(caption).toContain('&lt;a href=&quot;');
     expect(harness.api.events.map((event) => event.type)).toEqual(['bot_group_added']);
   }, 15_000);
+});
+
+describe('apps/bot (alertes)', () => {
+  const ALERT = {
+    id: '7d1f7f3a-1c2b-4d5e-8f90-a1b2c3d4e5f6',
+    telegramUserId: '424242',
+    lang: 'en' as const,
+    delayed: true,
+    alert: makeBotAlert('mint_reactivated'),
+  };
+
+  it('travailleur démarré avec le bot : livraison due envoyée puis rendue, arrêt propre', async () => {
+    const harness = await boot({ BOT_ALERT_POLL_SECONDS: '5' });
+    const worker = harness.app.get<AlertDeliveryWorker | null>(ALERT_WORKER);
+    expect(worker?.isRunning).toBe(true);
+    harness.api.enqueueDelivery(ALERT);
+    // Relève déclenchée sans attendre 5 s (celle du démarrage peut aussi l'avoir prise : on attend le résultat).
+    await worker?.tick();
+    for (let i = 0; i < 300 && harness.api.alertResults.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(harness.telegram.sent('sendMessage')).toHaveLength(1);
+    expect(harness.api.alertResults).toEqual([{ id: ALERT.id, result: { status: 'sent' } }]);
+    await harness.app.close();
+    expect(worker?.isRunning).toBe(false);
+  });
+
+  it('BOT_ALERT_WORKER=off : aucun travailleur, aucune relève', async () => {
+    const harness = await boot({ BOT_ALERT_WORKER: 'off' });
+    expect(harness.app.get(ALERT_WORKER)).toBeNull();
+    expect(harness.api.calls.filter((call) => call.method === 'claimAlertDeliveries')).toHaveLength(0);
+    await harness.app.close();
+  });
 });
 
 describe('apps/bot (polling)', () => {

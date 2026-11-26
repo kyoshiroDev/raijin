@@ -48,6 +48,8 @@ const envSchema = z.object({
   BOT_BULLMQ_PREFIX: withDefault(z.string().regex(/^[a-z0-9-]{1,32}$/), 'raijin-bot'),
   BOT_GROUP_ANALYSES_PER_HOUR: withDefault(int(1, 200), BOT_GROUP_ANALYSES_PER_HOUR),
   BOT_ALERT_POLL_SECONDS: withDefault(int(5, 120), 10),
+  /** Relève des alertes Telegram (`off` : instance sans envoi d'alertes, ex. réplique de secours). */
+  BOT_ALERT_WORKER: withDefault(z.enum(['on', 'off']), 'on'),
   BOT_API_TIMEOUT_MS: withDefault(int(500, 30_000), 8_000),
   APP_URL: withDefault(httpUrl, 'https://app.raijinshield.com'),
   API_URL: withDefault(httpUrl, 'https://api.raijinshield.com'),
@@ -80,6 +82,8 @@ export interface BotConfig {
   readonly links: { readonly appUrl: string; readonly publicApiUrl: string; readonly landingUrl: string };
   readonly groupAnalysesPerHour: number;
   readonly alertPollSeconds: number;
+  /** Travailleur d'alertes actif (`BOT_ALERT_WORKER`, `on` par défaut). */
+  readonly alertWorkerEnabled: boolean;
 }
 
 /** Erreur de configuration : noms de variables et raisons seulement, jamais de valeur. */
@@ -156,5 +160,6 @@ export function loadBotConfig(source: Readonly<Record<string, string | undefined
     },
     groupAnalysesPerHour: env.BOT_GROUP_ANALYSES_PER_HOUR,
     alertPollSeconds: env.BOT_ALERT_POLL_SECONDS,
+    alertWorkerEnabled: env.BOT_ALERT_WORKER === 'on',
   };
 }

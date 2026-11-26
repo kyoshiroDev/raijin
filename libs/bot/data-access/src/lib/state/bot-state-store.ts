@@ -11,6 +11,13 @@ export interface BotStateStore {
   /** Compteur à fenêtre fixe : la durée de vie est fixée au premier incrément. */
   increment(key: string, ttlSeconds: number): Promise<number>;
   delete(key: string): Promise<void>;
+  /**
+   * Bail exclusif (une seule instance active, ex. relève des alertes) : pris si libre, prolongé si
+   * `owner` le détient déjà ; `false` si une autre instance le détient. Atomique en Redis.
+   */
+  acquireLease(key: string, owner: string, ttlSeconds: number): Promise<boolean>;
+  /** Rend le bail s'il appartient encore à `owner` (sans effet sinon). */
+  releaseLease(key: string, owner: string): Promise<void>;
 }
 
 /** Sous-ensemble d'ioredis utilisé (permet un double de test sans serveur). */
@@ -28,6 +35,13 @@ export const BOT_REDIS_KEY_PREFIX = 'raijin-bot:';
 /** INCR + EXPIRE au premier incrément, atomique. */
 export const INCREMENT_WITH_TTL_SCRIPT =
   "local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n";
+
+/** Prend ou prolonge un bail détenu par ARGV[1], atomique. */
+export const ACQUIRE_LEASE_SCRIPT =
+  "local v = redis.call('GET', KEYS[1]) if v == false then redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) return 1 elseif v == ARGV[1] then redis.call('EXPIRE', KEYS[1], ARGV[2]) return 1 end return 0";
+
+/** Supprime le bail seulement s'il appartient à ARGV[1], atomique. */
+export const RELEASE_LEASE_SCRIPT = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
 
 function ttl(seconds: number): number {
   return Math.max(1, Math.ceil(seconds));
@@ -57,6 +71,14 @@ export class RedisBotStateStore implements BotStateStore {
 
   async delete(key: string): Promise<void> {
     await this.redis.del(this.prefix + key);
+  }
+
+  async acquireLease(key: string, owner: string, ttlSeconds: number): Promise<boolean> {
+    return Number(await this.redis.eval(ACQUIRE_LEASE_SCRIPT, 1, this.prefix + key, owner, ttl(ttlSeconds))) === 1;
+  }
+
+  async releaseLease(key: string, owner: string): Promise<void> {
+    await this.redis.eval(RELEASE_LEASE_SCRIPT, 1, this.prefix + key, owner);
   }
 }
 
@@ -103,5 +125,16 @@ export class MemoryBotStateStore implements BotStateStore {
 
   async delete(key: string): Promise<void> {
     this.entries.delete(key);
+  }
+
+  async acquireLease(key: string, owner: string, ttlSeconds: number): Promise<boolean> {
+    const entry = this.live(key);
+    if (entry && entry.value !== owner) return false;
+    await this.set(key, owner, ttlSeconds);
+    return true;
+  }
+
+  async releaseLease(key: string, owner: string): Promise<void> {
+    if (this.live(key)?.value === owner) this.entries.delete(key);
   }
 }

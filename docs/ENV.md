@@ -388,6 +388,8 @@ BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE=
 BOT_GROUP_ANALYSES_PER_HOUR=20
 # Raijin — période de réclamation des alertes dues auprès de l'API (s, 5 à 120 ; vide = 10)
 BOT_ALERT_POLL_SECONDS=10
+# Raijin — travailleur d'alertes Telegram (on | off ; vide = on). Une seule instance active à la fois (bail Redis).
+BOT_ALERT_WORKER=on
 
 # ---------------------------------------------------------------------
 # Google — (optionnel en dev : simulation locale, intégrations désactivées si vide ; docs/ARCHITECTURE.md §14.6)

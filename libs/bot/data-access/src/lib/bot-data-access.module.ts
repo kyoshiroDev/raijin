@@ -3,7 +3,13 @@ import { Redis } from 'ioredis';
 import { HttpRaijinApiClient } from './api/http-raijin-api.client';
 import type { RaijinApi } from './api/raijin-api';
 import type { BotConfig } from './config/bot-config';
-import { BullTelegramAlertQueue, MemoryTelegramAlertQueue, type TelegramAlertQueue } from './queue/telegram-alert-queue';
+import {
+  BullTelegramAlertQueue,
+  MemoryTelegramAlertQueue,
+  telegramAlertConsumerFactory,
+  type TelegramAlertConsumerFactory,
+  type TelegramAlertQueue,
+} from './queue/telegram-alert-queue';
 import { BotState } from './state/bot-state';
 import { MemoryBotStateStore, RedisBotStateStore, type BotStateStore } from './state/bot-state-store';
 import { MemoryRateLimiter, RedisRateLimiter, type RateLimiter } from './telegram/rate-limiter';
@@ -16,6 +22,8 @@ export const RAIJIN_API = Symbol('RAIJIN_API');
 export const BOT_STATE_STORE = Symbol('BOT_STATE_STORE');
 export const TELEGRAM_RATE_LIMITER = Symbol('TELEGRAM_RATE_LIMITER');
 export const TELEGRAM_ALERT_QUEUE = Symbol('TELEGRAM_ALERT_QUEUE');
+/** Fabrique du consommateur de la file `telegram-alerts` (travailleur BullMQ ou file en mémoire). */
+export const TELEGRAM_ALERT_CONSUMER = Symbol('TELEGRAM_ALERT_CONSUMER');
 /** Connexion Redis du bot (`null` sans `BOT_REDIS_URL`) ; un travailleur BullMQ en fait un `duplicate()`. */
 export const BOT_REDIS = Symbol('BOT_REDIS');
 
@@ -89,9 +97,25 @@ export class BotDataAccessModule {
           useFactory: (redis: Redis | null): TelegramAlertQueue =>
             redis ? BullTelegramAlertQueue.create(redis, config.bullmqPrefix) : new MemoryTelegramAlertQueue(),
         },
+        {
+          provide: TELEGRAM_ALERT_CONSUMER,
+          inject: [TELEGRAM_ALERT_QUEUE, BOT_REDIS],
+          useFactory: (queue: TelegramAlertQueue, redis: Redis | null): TelegramAlertConsumerFactory =>
+            telegramAlertConsumerFactory(queue, redis, config.bullmqPrefix),
+        },
         BotDataAccessLifecycle,
       ],
-      exports: [BOT_CONFIG, BOT_REDIS, RAIJIN_API, BOT_STATE_STORE, BotState, TELEGRAM_RATE_LIMITER, TelegramSender, TELEGRAM_ALERT_QUEUE],
+      exports: [
+        BOT_CONFIG,
+        BOT_REDIS,
+        RAIJIN_API,
+        BOT_STATE_STORE,
+        BotState,
+        TELEGRAM_RATE_LIMITER,
+        TelegramSender,
+        TELEGRAM_ALERT_QUEUE,
+        TELEGRAM_ALERT_CONSUMER,
+      ],
     };
   }
 }

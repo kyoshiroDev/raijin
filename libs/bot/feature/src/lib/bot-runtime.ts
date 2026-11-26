@@ -1,7 +1,8 @@
 import type { BotConfig } from '@raijin/bot-data-access';
-import type { OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import type { BeforeApplicationShutdown, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import type { Bot } from 'grammy';
 import type { Update } from 'grammy/types';
+import type { AlertDeliveryWorker } from './alert-worker';
 import type { BotLogger, RaijinContext } from './bot-deps';
 import { BOT_ALLOWED_UPDATES, registerBotProfile } from './create-bot';
 import { describeError } from './messenger';
@@ -23,10 +24,11 @@ const WEBHOOK_MAX_CONNECTIONS = 20;
  * Transport du bot (docs/BOT.md §2 et §11) : webhook en production (`setWebhook` avec `secret_token`,
  * mises à jour reçues par `POST /telegram/webhook`), long polling en développement (grammY supprime
  * alors le webhook), et `fake` : polling contre le faux serveur Bot API local, sans compte Telegram.
- * Au démarrage : `getMe` (réessayé), puis commandes et descriptions. Arrêt propre : fin du polling,
- * mises à jour en cours terminées.
+ * Au démarrage : `getMe` (réessayé), puis commandes et descriptions, puis le travailleur d'alertes
+ * s'il est fourni (`BOT_ALERT_WORKER=off` : aucun). Arrêt propre : travailleur d'alertes arrêté avant
+ * la fermeture de Redis, fin du polling, mises à jour en cours terminées.
  */
-export class BotRuntime implements OnApplicationBootstrap, OnApplicationShutdown {
+export class BotRuntime implements OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown {
   private current: BotRuntimeStatus = 'starting';
   private stopping = false;
   private started: Promise<void> | null = null;
@@ -37,6 +39,7 @@ export class BotRuntime implements OnApplicationBootstrap, OnApplicationShutdown
     private readonly config: BotConfig,
     private readonly logger: BotLogger,
     private readonly options: BotRuntimeOptions = {},
+    readonly alertWorker: AlertDeliveryWorker | null = null,
   ) {
     this.dispatcher = new UpdateDispatcher((update) => this.bot.handleUpdate(update), {
       onError: (error) => this.logger.error(`mise à jour en échec ${describeError(error)}`),
@@ -68,11 +71,24 @@ export class BotRuntime implements OnApplicationBootstrap, OnApplicationShutdown
     return this.dispatcher.accept(update);
   }
 
+  /** Avant la fermeture de la file et de Redis (`BotDataAccessLifecycle`). */
+  async beforeApplicationShutdown(): Promise<void> {
+    this.stopping = true;
+    await this.alertWorker?.stop();
+  }
+
   async onApplicationShutdown(): Promise<void> {
     this.stopping = true;
+    await this.alertWorker?.stop();
     if (this.bot.isRunning()) await this.bot.stop().catch(() => undefined);
     await this.dispatcher.drain();
     this.current = 'stopped';
+  }
+
+  private startAlerts(): void {
+    if (this.stopping || !this.alertWorker) return;
+    this.alertWorker.start();
+    this.logger.log('travailleur d’alertes démarré');
   }
 
   private async run(): Promise<void> {
@@ -102,6 +118,7 @@ export class BotRuntime implements OnApplicationBootstrap, OnApplicationShutdown
         });
         this.current = 'ready';
         this.logger.log('bot prêt (webhook)');
+        this.startAlerts();
       } catch (error) {
         this.current = 'failed';
         this.logger.error(`setWebhook en échec ${describeError(error)}`);
@@ -117,6 +134,7 @@ export class BotRuntime implements OnApplicationBootstrap, OnApplicationShutdown
           onStart: () => {
             this.current = 'ready';
             this.logger.log(`bot prêt (${this.config.transport})`);
+            this.startAlerts();
             resolve();
           },
         })

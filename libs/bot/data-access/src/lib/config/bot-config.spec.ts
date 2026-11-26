@@ -37,6 +37,12 @@ describe('loadBotConfig', () => {
     expect(config.redisUrl).toBeNull();
     expect(config.groupAnalysesPerHour).toBe(20);
     expect(config.telegram.username).toBe('RaijinShieldBot');
+    expect(config.alertWorkerEnabled).toBe(true);
+  });
+
+  it('BOT_ALERT_WORKER=off : travailleur d’alertes désactivé ; valeur inconnue refusée', () => {
+    expect(loadBotConfig({ BOT_TRANSPORT: 'fake', BOT_ALERT_WORKER: 'off' }).alertWorkerEnabled).toBe(false);
+    expect(issues({ BOT_TRANSPORT: 'fake', BOT_ALERT_WORKER: 'maybe' }).some((issue) => issue.startsWith('BOT_ALERT_WORKER'))).toBe(true);
   });
 
   it('dev : polling par défaut, token requis', () => {

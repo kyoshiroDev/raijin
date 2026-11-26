@@ -28,6 +28,9 @@ import { RaijinApiError, type OgImage, type RaijinApi } from '../api/raijin-api'
 /** PNG minimal (signature + en-tête) servant d'image OG factice. */
 export const FAKE_OG_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]);
 
+/** Bail d'une livraison réclamée (comme l'API : 5 min, puis de nouveau réclamable). */
+export const FAKE_ALERT_LEASE_MS = 5 * 60_000;
+
 const WATCH_LIMITS: Readonly<Record<Plan, number>> = { FREE: 3, PRO: 50 };
 type FakeMethod = keyof RaijinApi;
 
@@ -54,7 +57,7 @@ export class FakeRaijinApi implements RaijinApi {
   private readonly analyses = new Map<string, AnalysisResult | ApiErrorCode>();
   private readonly watches = new Map<string, Watch[]>();
   private readonly usage = new Map<string, number>();
-  private readonly deliveries: { delivery: BotAlertDelivery; availableAt: number; claimed: boolean }[] = [];
+  private readonly deliveries: { delivery: BotAlertDelivery; availableAt: number; leasedUntil: number | null; done?: boolean }[] = [];
   private readonly failures = new Map<FakeMethod, RaijinApiError[]>();
 
   constructor(private readonly now: () => number = () => Date.now()) {}
@@ -69,9 +72,14 @@ export class FakeRaijinApi implements RaijinApi {
     this.analyses.set(mint, result);
   }
 
+  /** Livraisons pas encore terminées (ni `sent`, ni `blocked`, ni `failed`). */
+  openDeliveries(): number {
+    return this.deliveries.filter((entry) => !entry.done).length;
+  }
+
   /** Livraison d'alerte due à `availableAt` (ms), comme la boîte d'envoi de l'API. */
   enqueueDelivery(delivery: BotAlertDelivery, availableAt: number = this.now()): void {
-    this.deliveries.push({ delivery, availableAt, claimed: false });
+    this.deliveries.push({ delivery, availableAt, leasedUntil: null });
   }
 
   /** La prochaine invocation de `method` échoue avec `error`. */
@@ -203,8 +211,11 @@ export class FakeRaijinApi implements RaijinApi {
 
   async claimAlertDeliveries(body: BotAlertClaimRequest): Promise<BotAlertClaimResponse> {
     this.enter('claimAlertDeliveries', body);
-    const due = this.deliveries.filter((entry) => !entry.claimed && entry.availableAt <= this.now()).slice(0, body.limit);
-    for (const entry of due) entry.claimed = true;
+    const now = this.now();
+    const due = this.deliveries
+      .filter((entry) => !entry.done && entry.availableAt <= now && (entry.leasedUntil === null || entry.leasedUntil <= now))
+      .slice(0, body.limit);
+    for (const entry of due) entry.leasedUntil = now + FAKE_ALERT_LEASE_MS;
     return { deliveries: due.map((entry) => entry.delivery) };
   }
 
@@ -213,10 +224,13 @@ export class FakeRaijinApi implements RaijinApi {
     this.alertResults.push({ id: deliveryId, result: body });
     const entry = this.deliveries.find((candidate) => candidate.delivery.id === deliveryId);
     if (!entry) throw new RaijinApiError(404, 'NOT_FOUND');
+    if (entry.done) return;
     if (body.status === 'retry') {
-      entry.claimed = false;
+      entry.leasedUntil = null;
       entry.availableAt = this.now() + body.retryAfterSeconds * 1000;
+      return;
     }
+    entry.done = true;
     if (body.status === 'blocked') {
       const account = this.accounts.get(entry.delivery.telegramUserId);
       if (account) this.accounts.set(account.telegramUserId, { ...account, alertsEnabled: false });

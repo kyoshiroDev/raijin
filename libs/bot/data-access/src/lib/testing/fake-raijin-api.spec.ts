@@ -1,7 +1,7 @@
 import { BOT_FIXTURE_MINTS, makeBotAlert } from '@raijin/bot-util';
 import { botAccountSchema, botScanResponseSchema } from '@raijin/shared-contracts';
 import { RaijinApiError } from '../api/raijin-api';
-import { FakeRaijinApi } from './fake-raijin-api';
+import { FAKE_ALERT_LEASE_MS, FakeRaijinApi } from './fake-raijin-api';
 
 const CODE = 'c'.repeat(32);
 const scan = (api: FakeRaijinApi, mint: string = BOT_FIXTURE_MINTS.warn) =>
@@ -71,5 +71,27 @@ describe('FakeRaijinApi', () => {
     expect((await api.claimAlertDeliveries({ limit: 10 })).deliveries).toHaveLength(0);
     await api.reportAlertResult(delivery.id, { status: 'blocked' });
     expect(api.accounts.get('42')?.alertsEnabled).toBe(false);
+    expect(api.openDeliveries()).toBe(0);
+  });
+
+  it('boîte d’envoi : bail de 5 min, retry repoussé, résultat idempotent', async () => {
+    let now = 0;
+    const api = new FakeRaijinApi(() => now);
+    const delivery = { id: '7d1f7f3a-1c2b-4d5e-8f90-a1b2c3d4e5f6', telegramUserId: '42', lang: 'en' as const, delayed: false, alert: makeBotAlert() };
+    api.enqueueDelivery(delivery);
+    expect((await api.claimAlertDeliveries({ limit: 10 })).deliveries).toHaveLength(1);
+    now = FAKE_ALERT_LEASE_MS - 1;
+    expect((await api.claimAlertDeliveries({ limit: 10 })).deliveries).toHaveLength(0);
+    now = FAKE_ALERT_LEASE_MS;
+    expect((await api.claimAlertDeliveries({ limit: 10 })).deliveries).toHaveLength(1);
+    await api.reportAlertResult(delivery.id, { status: 'retry', retryAfterSeconds: 30 });
+    expect((await api.claimAlertDeliveries({ limit: 10 })).deliveries).toHaveLength(0);
+    now += 30_000;
+    expect((await api.claimAlertDeliveries({ limit: 10 })).deliveries).toHaveLength(1);
+    await api.reportAlertResult(delivery.id, { status: 'sent' });
+    await api.reportAlertResult(delivery.id, { status: 'retry', retryAfterSeconds: 1 });
+    now += FAKE_ALERT_LEASE_MS + 1_000;
+    expect((await api.claimAlertDeliveries({ limit: 10 })).deliveries).toHaveLength(0);
+    expect(api.openDeliveries()).toBe(0);
   });
 });

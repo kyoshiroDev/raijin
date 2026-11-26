@@ -1,6 +1,13 @@
 import { BOT_FIXTURE_MINTS } from '@raijin/bot-util';
 import { BotState } from './bot-state';
-import { INCREMENT_WITH_TTL_SCRIPT, MemoryBotStateStore, RedisBotStateStore, type RedisLike } from './bot-state-store';
+import {
+  ACQUIRE_LEASE_SCRIPT,
+  INCREMENT_WITH_TTL_SCRIPT,
+  MemoryBotStateStore,
+  RELEASE_LEASE_SCRIPT,
+  RedisBotStateStore,
+  type RedisLike,
+} from './bot-state-store';
 
 function clock(start = Date.parse('2026-11-26T10:00:00.000Z')) {
   let now = start;
@@ -104,5 +111,44 @@ describe('RedisBotStateStore', () => {
     expect(calls).toContainEqual(['set', 'raijin-bot:a', 'EX', 11]);
     expect(calls).toContainEqual(['set', 'raijin-bot:b', 'EX', 5, 'NX']);
     expect(calls).toContainEqual(['eval', 'raijin-bot:c', 60]);
+  });
+});
+
+describe('bail exclusif (une seule instance active)', () => {
+  it('mémoire : pris, prolongé par son détenteur, refusé aux autres, rendu, puis expiré', async () => {
+    const time = clock();
+    const store = new MemoryBotStateStore(time.now);
+    await expect(store.acquireLease('lock:x', 'a', 30)).resolves.toBe(true);
+    await expect(store.acquireLease('lock:x', 'b', 30)).resolves.toBe(false);
+    time.advance(20_000);
+    await expect(store.acquireLease('lock:x', 'a', 30)).resolves.toBe(true);
+    time.advance(20_000);
+    await expect(store.acquireLease('lock:x', 'b', 30)).resolves.toBe(false);
+    await store.releaseLease('lock:x', 'b');
+    await expect(store.acquireLease('lock:x', 'b', 30)).resolves.toBe(false);
+    await store.releaseLease('lock:x', 'a');
+    await expect(store.acquireLease('lock:x', 'b', 30)).resolves.toBe(true);
+    time.advance(31_000);
+    await expect(store.acquireLease('lock:x', 'a', 30)).resolves.toBe(true);
+  });
+
+  it('Redis : scripts atomiques sur la clé préfixée', async () => {
+    const calls: unknown[][] = [];
+    const redis = {
+      get: async () => null,
+      set: async () => 'OK',
+      del: async () => 1,
+      eval: async (script: string, _keys: number, ...args: (string | number)[]) => {
+        calls.push([script, ...args]);
+        return 1;
+      },
+    } as unknown as RedisLike;
+    const store = new RedisBotStateStore(redis);
+    await expect(store.acquireLease('lock:x', 'a', 30)).resolves.toBe(true);
+    await store.releaseLease('lock:x', 'a');
+    expect(calls).toEqual([
+      [ACQUIRE_LEASE_SCRIPT, 'raijin-bot:lock:x', 'a', 30],
+      [RELEASE_LEASE_SCRIPT, 'raijin-bot:lock:x', 'a'],
+    ]);
   });
 });

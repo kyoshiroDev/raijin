@@ -104,6 +104,12 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
   dans la file BullMQ `telegram-alerts` (préfixe `raijin-bot`), envoie, puis rend le résultat :
   `sent` ; 403 → `blocked` (l'API coupe les alertes du compte) ; 429 → `retry` avec `retry_after` ; échecs répétés → `failed`.
 - Gratuit : le message ajoute « Pro users got this 10 min earlier » / « Les Pro l'ont reçue 10 min plus tôt » et un bouton `/pro`.
+- Travailleur (`AlertDeliveryWorker`, `libs/bot/feature`, `BOT_ALERT_WORKER=on|off`) : démarré par `BotRuntime` quand le
+  bot est prêt, arrêté avant la fermeture de Redis. Une seule instance active (bail Redis `raijin-bot:lock:alert-worker`,
+  prolongé à chaque relève). Lots de 25, relève rapprochée (2 s) seulement si le lot est plein. API indisponible :
+  repli exponentiel jusqu'à 5 min (ou `Retry-After`), résultats non rendus gardés et rendus à la relève suivante ;
+  livraison envoyée marquée 24 h (`alert:sent:<id>`) pour ne jamais l'envoyer deux fois après un bail expiré ;
+  5 `retry` → `failed`. Journaux : compteurs, type d'alerte et plan seulement (ni identifiant, ni mint).
 - Pourquoi une boîte d'envoi en base plutôt qu'une file Redis partagée : les utilisateurs ACL Redis restent
   séparés (`raijin:*` pour l'API, `raijin-bot:*` pour le bot), la frontière HTTP est la seule, et une livraison
   survit à un redémarrage du bot.
