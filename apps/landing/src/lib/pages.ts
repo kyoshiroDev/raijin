@@ -28,7 +28,7 @@ export const STATIC_PAGES = {
     path: '/tarifs',
     title: 'Tarifs Gratuit et Pro — Raijin Shield',
     description:
-      "Gratuit pour vérifier quelques tokens par jour, Pro pour l'analyse illimitée, les alertes push et le scan de wallet. Essai Pro de 7 jours sans carte.",
+      "Gratuit pour quelques tokens par jour. Pro : analyses illimitées, alertes push, scan de wallet et radar des nouveaux tokens. Essai de 7 jours sans carte.",
     heading: 'Tarifs',
     og: 'tarifs',
     indexable: true,

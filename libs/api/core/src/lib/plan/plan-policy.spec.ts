@@ -1,7 +1,8 @@
-import { TRIAL_INELIGIBLE_NOTICE, entitlementsSchema, trialDetailsSchema } from '@raijin/shared-contracts';
+import { PUBLIC_PLAN_CATALOG, TRIAL_INELIGIBLE_NOTICE, entitlementsSchema, trialDetailsSchema } from '@raijin/shared-contracts';
 import { testConfig } from '../../testing/test-config';
 import {
   buildTrialDetails,
+  hasRadarAccess,
   isTrialActive,
   planPolicyLimits,
   resolvePlanPolicy,
@@ -29,10 +30,10 @@ describe('planPolicyLimits', () => {
   it('reprend les valeurs par défaut de la configuration (PROMPT.md §4.4)', () => {
     expect(limits).toEqual({
       anonAnalysesPerDay: 3,
-      free: { analysesPerDay: 5, maxActiveWatches: 3, pushAlerts: false, walletScansPerDay: 0, alertHistoryDays: 30 },
-      trial: { analysesPerDay: 50, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 10, alertHistoryDays: 90 },
-      subscription: { analysesPerDay: null, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 20, alertHistoryDays: 90 },
-      gift: { analysesPerDay: null, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 20, alertHistoryDays: 90 },
+      free: { analysesPerDay: 5, maxActiveWatches: 3, pushAlerts: false, walletScansPerDay: 0, alertHistoryDays: 30, radar: false },
+      trial: { analysesPerDay: 50, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 10, alertHistoryDays: 90, radar: true },
+      subscription: { analysesPerDay: null, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 20, alertHistoryDays: 90, radar: true },
+      gift: { analysesPerDay: null, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 20, alertHistoryDays: 90, radar: true },
     });
     for (const value of [limits.free, limits.trial, limits.subscription]) expect(entitlementsSchema.parse(value)).toEqual(value);
   });
@@ -136,5 +137,43 @@ describe('buildTrialDetails', () => {
   it('inéligible : message neutre, jamais le motif', () => {
     expect(buildTrialDetails(row({ trialStatus: 'INELIGIBLE' }), NOW)).toMatchObject({ status: 'ineligible', notice: TRIAL_INELIGIBLE_NOTICE, endScreenDue: false });
     expect(trialStatusOf({ trialStatus: 'INCONNU', trialEndsAt: null }, NOW)).toBe('none');
+  });
+});
+
+describe('hasRadarAccess (radar v1.1, décisions O1 et O4)', () => {
+  const DAY = 24 * HOUR;
+  const policy = (overrides: Partial<TrialRow>) => resolvePlanPolicy(row(overrides), limits, NOW);
+
+  it('Pro payé : oui', () => {
+    expect(hasRadarAccess(policy({ plan: 'PRO' }))).toBe(true);
+  });
+
+  it('essai Pro actif : oui (comme le scan de wallet)', () => {
+    expect(hasRadarAccess(policy({ trialStatus: 'ACTIVE', trialStartedAt: new Date(NOW.getTime() - DAY), trialEndsAt: new Date(NOW.getTime() + DAY) }))).toBe(true);
+  });
+
+  it('Pro offert en cours : oui ; échu : non', () => {
+    expect(hasRadarAccess(policy({ proGrantedUntil: new Date(NOW.getTime() + DAY) }))).toBe(true);
+    expect(hasRadarAccess(policy({ proGrantedUntil: new Date(NOW.getTime() - 1) }))).toBe(false);
+  });
+
+  it('Gratuit : non', () => {
+    expect(hasRadarAccess(policy({}))).toBe(false);
+  });
+
+  it('essai échu (job pas encore passé), terminé ou inéligible : non', () => {
+    expect(hasRadarAccess(policy({ trialStatus: 'ACTIVE', trialEndsAt: NOW }))).toBe(false);
+    expect(hasRadarAccess(policy({ trialStatus: 'ENDED', trialEndsAt: new Date(NOW.getTime() - DAY) }))).toBe(false);
+    expect(hasRadarAccess(policy({ trialStatus: 'INELIGIBLE' }))).toBe(false);
+  });
+
+  it('visiteur anonyme : non', () => {
+    expect(hasRadarAccess(null)).toBe(false);
+  });
+
+  it('le droit vient du catalogue public (une seule source)', () => {
+    expect(limits.free.radar).toBe(PUBLIC_PLAN_CATALOG.free.entitlements.radar);
+    expect(limits.trial.radar).toBe(PUBLIC_PLAN_CATALOG.trial.entitlements.radar);
+    expect(limits.subscription.radar).toBe(PUBLIC_PLAN_CATALOG.pro.entitlements.radar);
   });
 });

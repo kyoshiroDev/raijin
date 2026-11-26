@@ -1,6 +1,7 @@
-import { PUBLIC_PLAN_CATALOG, trialOfferText } from '@raijin/shared-contracts';
+import { findForbiddenRadarWords, PUBLIC_PLAN_CATALOG, trialOfferText } from '@raijin/shared-contracts';
 import { describe, expect, it } from 'vitest';
-import { buildPricingView, entitlementLines, formatPrice, PRICING } from './pricing';
+import faq from '../content/faq.json';
+import { buildPricingView, entitlementLines, formatPrice, PRICING, RADAR_PRO_LINE } from './pricing';
 
 describe('tarifs affichés', () => {
   it('formate les prix en français', () => {
@@ -40,5 +41,18 @@ describe('tarifs affichés', () => {
     ]);
     expect(entitlementLines(PUBLIC_PLAN_CATALOG.pro.entitlements)).toContain('Analyses illimitées');
     expect(entitlementLines(PUBLIC_PLAN_CATALOG.pro.entitlements)).toContain('Scan de wallet (20 par jour)');
+  });
+
+  it('liste le radar dans Pro seulement, sans vocabulaire interdit', () => {
+    expect(PRICING.pro.lines).toContain(RADAR_PRO_LINE);
+    expect(PRICING.pro.lines.indexOf(RADAR_PRO_LINE)).toBe(
+      PRICING.pro.lines.findIndex((line) => line.startsWith('Scan de wallet')) + 1,
+    );
+    expect(PRICING.free.lines).not.toContain(RADAR_PRO_LINE);
+    const radarFaq = faq.find((item) => item.id === 'radar');
+    expect(radarFaq?.answer).toContain('Pas un conseil en investissement');
+    for (const text of [RADAR_PRO_LINE, radarFaq?.question ?? '', radarFaq?.answer ?? '']) {
+      expect(findForbiddenRadarWords(text)).toEqual([]);
+    }
   });
 });

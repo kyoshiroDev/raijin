@@ -43,6 +43,11 @@ export const entitlementsSchema = z.object({
   /** 0 = scan de wallet non inclus (Gratuit). */
   walletScansPerDay: z.number().int().min(0),
   alertHistoryDays: z.number().int().min(1).max(366),
+  /**
+   * Radar des nouveaux tokens (v1.1, docs/RADAR.md, décision O4) : Pro, essai Pro et Pro offert = oui (O1),
+   * Gratuit = non. Sinon 403 `RADAR_PLAN_REQUIRED`. Information, pas un conseil en investissement.
+   */
+  radar: z.boolean(),
 });
 export type Entitlements = z.infer<typeof entitlementsSchema>;
 

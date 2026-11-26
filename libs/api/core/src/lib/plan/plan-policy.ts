@@ -1,4 +1,5 @@
 import {
+  PUBLIC_PLAN_CATALOG,
   TRIAL_INELIGIBLE_NOTICE,
   trialDaysRemaining,
   type Entitlements,
@@ -73,6 +74,7 @@ export function planPolicyLimits(config: AppConfig): PlanPolicyLimits {
     pushAlerts: true,
     walletScansPerDay: config.wallet.dailyLimitPro,
     alertHistoryDays: config.watch.proAlertHistoryDays,
+    radar: PUBLIC_PLAN_CATALOG.pro.entitlements.radar,
   };
   return {
     anonAnalysesPerDay: config.analysis.anonDailyLimit,
@@ -82,6 +84,7 @@ export function planPolicyLimits(config: AppConfig): PlanPolicyLimits {
       pushAlerts: false,
       walletScansPerDay: 0,
       alertHistoryDays: config.watch.freeAlertHistoryDays,
+      radar: PUBLIC_PLAN_CATALOG.free.entitlements.radar,
     },
     trial: {
       analysesPerDay: config.analysis.trialDailyLimit,
@@ -89,10 +92,19 @@ export function planPolicyLimits(config: AppConfig): PlanPolicyLimits {
       pushAlerts: true,
       walletScansPerDay: config.wallet.dailyLimitTrial,
       alertHistoryDays: config.watch.proAlertHistoryDays,
+      radar: PUBLIC_PLAN_CATALOG.trial.entitlements.radar,
     },
     subscription,
     gift: subscription,
   };
+}
+
+/**
+ * Accès au radar (v1.1, docs/RADAR.md) : uniquement le droit `radar` de la politique (Pro, essai actif, Pro
+ * offert) ; visiteur anonyme (`null`) = non. Aucune autre règle ici : le plan reste décidé par `resolvePlanPolicy`.
+ */
+export function hasRadarAccess(policy: Pick<PlanPolicy, 'entitlements'> | null): boolean {
+  return policy?.entitlements.radar === true;
 }
 
 /** Essai actif ⇔ `ACTIVE` et échéance strictement future : les droits s'arrêtent à la seconde (le job peut être en retard). */
