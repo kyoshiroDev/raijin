@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import { JobRegistry, JobRunService, WatchesService } from '@raijin/api-alerts';
 import { AnalysisClock, AnalysisService } from '@raijin/api-analysis';
 import { AuditService, AuthGuard } from '@raijin/api-auth';
-import { ApiCoreModule, ApiException, setupApp, sha256, testConfig } from '@raijin/api-core';
+import { ApiCoreModule, ApiException, CsrfService, setupApp, sha256, testConfig } from '@raijin/api-core';
 import { PrismaService } from '@raijin/api-prisma';
 import {
   ANALYSIS_ERROR_MESSAGES,
@@ -381,6 +381,90 @@ describe('liaison depuis l’app', () => {
     expect(link.deepLink).toMatch(/^https:\/\/t\.me\/RaijinShieldBot\?start=link_[A-Za-z0-9_-]{32}$/);
     expect(link.expiresAt).toBe(new Date(NOW.getTime() + 600_000).toISOString());
     expect((await http(ctx.app).get('/api/v1/telegram/link')).status).toBe(401);
+  });
+
+  describe('PATCH telegram/link (alertes depuis le Compte)', () => {
+    const ORIGIN = 'http://localhost:4200';
+    /** Double-submit CSRF valide (session anonyme dans ce banc : aucun lecteur de sid enregistré). */
+    const patch = (userId: string | null, body: unknown, csrf = true) => {
+      let req = http(ctx.app).patch('/api/v1/telegram/link').set('Origin', ORIGIN);
+      if (userId) req = req.set('x-test-user', userId);
+      if (csrf) {
+        const token = ctx.app.get(CsrfService).issue(null);
+        req = req.set('X-CSRF-Token', token).set('Cookie', `rj_csrf=${token}`);
+      }
+      return req.send(body as object);
+    };
+    const link = async () => {
+      const code = new URL((await ctx.app.get(TelegramLinkService).issueCode(USER_ID, null)).deepLink).searchParams.get('start')?.slice('link_'.length);
+      expect((await http(ctx.app).post(internal('links')).set(AUTH).send({ code, telegramUserId: TG })).status).toBe(200);
+    };
+
+    beforeEach(async () => {
+      ctx = await createApp();
+      ctx.db.addUser({ id: USER_ID });
+    });
+
+    it('désactiver puis réactiver : TelegramLinkStatus au contrat, no-store, audité', async () => {
+      await link();
+      const off = await patch(USER_ID, { alertsEnabled: false });
+      expect(off.status).toBe(200);
+      expect(off.headers['cache-control']).toBe('no-store');
+      expect(telegramLinkStatusSchema.parse(off.body)).toMatchObject({ linked: true, alertsEnabled: false });
+      expect(ctx.db.accounts.get(BigInt(TG))?.alertsEnabled).toBe(false);
+      const on = await patch(USER_ID, { alertsEnabled: true });
+      expect(on.status).toBe(200);
+      expect(telegramLinkStatusSchema.parse(on.body)).toMatchObject({ linked: true, alertsEnabled: true });
+      const audits = ctx.db.audits.filter((entry) => entry.action === 'telegram.alerts_updated');
+      expect(audits.map((entry) => entry.metadata)).toEqual([
+        { alertsEnabled: false, via: 'app' },
+        { alertsEnabled: true, via: 'app' },
+      ]);
+    });
+
+    it('réactiver après un blocage du bot : blockedAt effacé ; désactiver ne l’efface pas', async () => {
+      await link();
+      const account = ctx.db.accounts.get(BigInt(TG)) as { blockedAt: Date | null };
+      account.blockedAt = NOW;
+      expect((await patch(USER_ID, { alertsEnabled: false })).body.alertsEnabled).toBe(false);
+      expect(ctx.db.accounts.get(BigInt(TG))?.blockedAt).toEqual(NOW);
+      const on = await patch(USER_ID, { alertsEnabled: true });
+      expect(on.body.alertsEnabled).toBe(true);
+      expect(ctx.db.accounts.get(BigInt(TG))?.blockedAt).toBeNull();
+    });
+
+    it('non lié : 409 BOT_ACCOUNT_NOT_LINKED {code,message}, rien d’audité', async () => {
+      const res = await patch(USER_ID, { alertsEnabled: true });
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ code: 'BOT_ACCOUNT_NOT_LINKED', message: expect.any(String) });
+      expect(ctx.db.audits.some((entry) => entry.action === 'telegram.alerts_updated')).toBe(false);
+    });
+
+    it('corps invalide ou propriété inattendue : 400 VALIDATION_ERROR', async () => {
+      await link();
+      for (const body of [{}, { alertsEnabled: 'oui' }, { alertsEnabled: true, linked: false }]) {
+        const res = await patch(USER_ID, body);
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('VALIDATION_ERROR');
+      }
+      expect(ctx.db.accounts.get(BigInt(TG))?.alertsEnabled).toBe(true);
+    });
+
+    it('CSRF absent : 403 AUTH_CSRF_INVALID, alertes inchangées', async () => {
+      await link();
+      const res = await patch(USER_ID, { alertsEnabled: false }, false);
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('AUTH_CSRF_INVALID');
+      expect(ctx.db.accounts.get(BigInt(TG))?.alertsEnabled).toBe(true);
+    });
+
+    it('non connecté : 401 UNAUTHORIZED', async () => {
+      await link();
+      const res = await patch(null, { alertsEnabled: false });
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe('UNAUTHORIZED');
+      expect(ctx.db.accounts.get(BigInt(TG))?.alertsEnabled).toBe(true);
+    });
   });
 
   it('purge : codes expirés ou utilisés depuis plus de 24 h supprimés, job déclaré', async () => {

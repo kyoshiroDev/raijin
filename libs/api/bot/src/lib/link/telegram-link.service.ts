@@ -5,11 +5,13 @@ import { APP_CONFIG, ApiException, randomToken, sha256, type AppConfig } from '@
 import { PrismaService } from '@raijin/api-prisma';
 import {
   BOT_LINK_CODE_TTL_SECONDS,
+  BOT_ERROR_MESSAGES,
   BOT_START_LINK_PREFIX,
   botLinkCodeSchema,
   telegramLinkCodeResponseSchema,
   type TelegramLinkCodeResponse,
   type TelegramLinkStatus,
+  type TelegramLinkUpdateRequest,
 } from '@raijin/shared-contracts';
 
 /** 24 octets aléatoires = 32 caractères base64url (192 bits), `BOT_LINK_CODE_LENGTH`. */
@@ -65,5 +67,22 @@ export class TelegramLinkService {
       this.prisma.telegramLinkCode.deleteMany({ where: { userId } }),
     ]);
     if (unlinked.count > 0) await this.audit.record('telegram.unlinked', userId, client, { via: 'app' });
+  }
+
+  /**
+   * `PATCH telegram/link` : alertes Telegram on/off. Compte lié requis (409 `BOT_ACCOUNT_NOT_LINKED`). Réactiver efface
+   * un blocage du bot (`blockedAt`), comme `/alerts on` : l'utilisateur dit être revenu ; un nouvel échec 403 le recoupera.
+   */
+  async update(userId: string, request: TelegramLinkUpdateRequest, client: ClientInfo | null): Promise<TelegramLinkStatus> {
+    const { alertsEnabled } = request;
+    const updated = await this.prisma.telegramAccount.updateMany({
+      where: { userId },
+      data: alertsEnabled ? { alertsEnabled, blockedAt: null } : { alertsEnabled },
+    });
+    if (updated.count === 0) {
+      throw new ApiException('BOT_ACCOUNT_NOT_LINKED', HttpStatus.CONFLICT, BOT_ERROR_MESSAGES.BOT_ACCOUNT_NOT_LINKED);
+    }
+    await this.audit.record('telegram.alerts_updated', userId, client, { alertsEnabled, via: 'app' });
+    return this.status(userId);
   }
 }

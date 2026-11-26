@@ -8,7 +8,7 @@ import * as z from '../zod';
 export const BOT_ERROR_CODES = [
   /** Code de liaison inconnu, expiré ou déjà utilisé (une seule réponse pour les trois) : 400. */
   'BOT_LINK_CODE_INVALID',
-  /** Action réservée à un compte Raijin lié (`/watch`, `/alerts`, bouton « Watch ») : 403. */
+  /** Action réservée à un compte Raijin lié (`/watch`, `/alerts`, bouton « Watch ») : 403 ; `PATCH telegram/link` sans liaison : 409. */
   'BOT_ACCOUNT_NOT_LINKED',
   /** Ce compte Telegram est déjà lié à un autre compte Raijin : 409 (délier d'abord). */
   'BOT_ACCOUNT_ALREADY_LINKED',

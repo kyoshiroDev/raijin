@@ -6,6 +6,8 @@ import * as z from '../zod';
  * - `GET    telegram/link`      → `TelegramLinkStatus`
  * - `POST   telegram/link-code` → `TelegramLinkCodeResponse` (un nouveau code invalide le précédent)
  * - `DELETE telegram/link`      → 204 (délier ; idempotent)
+ * - `PATCH  telegram/link`      → `TelegramLinkStatus` (alertes on/off, `TelegramLinkUpdateRequest` ; compte lié requis,
+ *   sinon 409 `BOT_ACCOUNT_NOT_LINKED` ; `alertsEnabled: true` efface un blocage du bot, comme `/alerts on`)
  * Aucune donnée Telegram personnelle n'est renvoyée (ni identifiant ni nom d'utilisateur).
  */
 export const telegramLinkStatusSchema = z.object({
@@ -23,3 +25,11 @@ export const telegramLinkCodeResponseSchema = z.object({
   expiresAt: z.iso.datetime(),
 });
 export type TelegramLinkCodeResponse = z.infer<typeof telegramLinkCodeResponseSchema>;
+
+/** `PATCH telegram/link` : coupe ou rétablit les alertes Telegram depuis l'écran Compte. Aucune autre propriété acceptée. */
+export const telegramLinkUpdateRequestSchema = z
+  .object({
+    alertsEnabled: z.boolean(),
+  })
+  .strict();
+export type TelegramLinkUpdateRequest = z.infer<typeof telegramLinkUpdateRequestSchema>;

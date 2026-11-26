@@ -234,6 +234,22 @@ Stripe ; `BILLING_PROVIDER=fake` est refusé en production.
 
 Durée de l'essai : 7 jours (`TRIAL_DAYS`).
 
+### 3.9 bis Liaison Telegram (`/telegram`, v1.1)
+
+Écran Compte (docs/BOT.md §6), contrats `libs/shared/contracts/src/lib/bot/link.ts`. Session obligatoire ; CSRF global
+sur les mutations. Aucune donnée Telegram personnelle renvoyée (ni identifiant ni nom d'utilisateur).
+
+| Méthode | Chemin | Auth | Corps | Réponse | Erreurs |
+|---|---|---|---|---|---|
+| GET | `/telegram/link` | session | — | 200 `telegramLinkStatusSchema` (`no-store`) | — |
+| POST | `/telegram/link-code` | session | — | 200 `telegramLinkCodeResponseSchema` (deep link `https://t.me/<bot>?start=link_<code>`, 10 min, usage unique) | 404 `NOT_FOUND` (bot non configuré) |
+| PATCH | `/telegram/link` | session | `telegramLinkUpdateRequestSchema` (`{ alertsEnabled }`, strict) | 200 `telegramLinkStatusSchema` (`no-store`) | 400 `VALIDATION_ERROR`, 409 `BOT_ACCOUNT_NOT_LINKED` |
+| DELETE | `/telegram/link` | session | — | 204 (idempotent) | — |
+
+`PATCH telegram/link` coupe ou rétablit les alertes Telegram (activées à la liaison, décision D3). Réactiver efface un
+blocage du bot (`blockedAt`), comme `/alerts on` ; désactiver le laisse en place. Changement audité
+(`telegram.alerts_updated`, `{ alertsEnabled, via: 'app' }`).
+
 ### 3.10 Espace admin (`/admin`)
 
 Chaque contrôleur porte `@AdminRoute()` = `AuthGuard` + `AdminGuard` :
@@ -329,6 +345,7 @@ Liste fermée `apiErrorCodeSchema` (`libs/shared/contracts/src/lib/error.ts`) :
 | Suivis, alertes, push | `WATCH_LIMIT_REACHED`, `WATCH_NOT_FOUND`, `ALERT_NOT_FOUND`, `PUSH_NOT_SUPPORTED`, `PUSH_PLAN_REQUIRED`, `PUSH_SUBSCRIPTION_INVALID`, `WATCH_KEEP_INVALID` |
 | Wallet | `WALLET_INVALID`, `WALLET_IS_TOKEN`, `WALLET_SCAN_PLAN_REQUIRED`, `WALLET_TOO_LARGE`, `WALLET_SCAN_QUOTA_EXCEEDED` |
 | Radar | `RADAR_PLAN_REQUIRED` (403 : plan, essai expiré ou e-mail non vérifié) |
+| Bot Telegram | `BOT_LINK_CODE_INVALID` (400), `BOT_ACCOUNT_NOT_LINKED` (403 côté bot, 409 sur `PATCH telegram/link`), `BOT_ACCOUNT_ALREADY_LINKED` (409) |
 | Abonnement, essai | `BILLING_NOT_CONFIGURED`, `ALREADY_SUBSCRIBED`, `NO_BILLING_ACCOUNT`, `BILLING_WEBHOOK_INVALID`, `TRIAL_NOT_FOUND` |
 | Admin | `ADMIN_2FA_ENROLLMENT_REQUIRED`, `ADMIN_2FA_REQUIRED`, `ADMIN_SESSION_EXPIRED`, `ADMIN_2FA_INVALID`, `ADMIN_2FA_LOCKED`, `ADMIN_2FA_ALREADY_ENROLLED`, `ADMIN_2FA_ENROLLMENT_EXPIRED`, `ADMIN_ACTION_NOT_ALLOWED`, `ADMIN_CONFIRMATION_MISMATCH`, `ACCOUNT_SUSPENDED` |
 
