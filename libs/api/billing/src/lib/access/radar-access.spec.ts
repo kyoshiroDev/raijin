@@ -63,6 +63,15 @@ describe('RadarAccessService et RadarPlanGuard (radar v1.1, O1 et O4)', () => {
     expect(radarPlanRequired().getResponse()).toEqual({ code: 'RADAR_PLAN_REQUIRED', message: RADAR_ERROR_MESSAGES.RADAR_PLAN_REQUIRED });
   });
 
+  it('e-mail non vérifié (Pro ou essai) : refusé, comme le scan de wallet', async () => {
+    const { service, guard, ctx, user } = setup();
+    const pro = user({ plan: 'PRO', emailVerifiedAt: null });
+    const trial = user({ trialStatus: 'ACTIVE', trialStartedAt: at(-DAY), trialEndsAt: at(6 * DAY), emailVerifiedAt: null });
+    expect(await service.isAllowed(pro)).toBe(false);
+    expect(await service.isAllowed(trial)).toBe(false);
+    await expectPlanRequired(guard.canActivate(ctx({ userId: pro })));
+  });
+
   it('visiteur anonyme ou compte inconnu : refusé (jamais d’erreur sur isAllowed)', async () => {
     const { service, guard, ctx } = setup();
     expect(await service.isAllowed(null)).toBe(false);

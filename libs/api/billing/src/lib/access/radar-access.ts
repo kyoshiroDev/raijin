@@ -11,8 +11,8 @@ export function radarPlanRequired(): ApiException {
 
 /**
  * Droits au radar (v1.1, docs/RADAR.md §7), relus en base à chaque requête (jamais depuis le jeton ni le front) :
- * Pro, essai Pro actif et Pro offert = oui ; Gratuit et visiteur anonyme = non. La seule règle est le droit
- * `entitlements.radar` de `resolvePlanPolicy` (aucune duplication).
+ * Pro, essai Pro actif et Pro offert = oui ; Gratuit et visiteur anonyme = non. La seule règle de plan est le droit
+ * `entitlements.radar` de `resolvePlanPolicy` (aucune duplication), complétée par l'e-mail vérifié (`emailVerified`).
  */
 @Injectable()
 export class RadarAccessService {
@@ -30,9 +30,14 @@ export class RadarAccessService {
     return resolvePlanPolicy(user, planPolicyLimits(this.config), this.clock.now());
   }
 
-  /** `GET radar/access` (session facultative) : `false` pour un visiteur anonyme. Ne lève jamais de 403. */
+  /**
+   * `GET radar/access` (session facultative) : `false` pour un visiteur anonyme. Ne lève jamais de 403.
+   * E-mail vérifié exigé en plus du droit `radar`, comme le scan de wallet (`WalletAccessService`) : un compte non
+   * confirmé (essai compris) voit l'écran d'accroche et reçoit 403 `RADAR_PLAN_REQUIRED` sur `GET radar`.
+   */
   async isAllowed(userId: string | null | undefined): Promise<boolean> {
-    return hasRadarAccess(await this.policy(userId));
+    const policy = await this.policy(userId);
+    return policy !== null && policy.emailVerified && hasRadarAccess(policy);
   }
 
   /** `GET radar` : sinon 403 `RADAR_PLAN_REQUIRED`. */

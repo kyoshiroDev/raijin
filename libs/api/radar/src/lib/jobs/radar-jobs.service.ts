@@ -4,7 +4,7 @@ import { JobRegistry, JobRunService, type JobData } from '@raijin/api-alerts';
 import { APP_CONFIG, errorCode, randomToken, type AppConfig } from '@raijin/api-core';
 import { Prisma, PrismaService } from '@raijin/api-prisma';
 import * as z from 'zod';
-import { RadarCollector, type RadarCheckBatch, type RadarSourceFailure } from '../collector/radar-collector.port';
+import { RadarCollector, type RadarCheckBatch, type RadarCheckResult, type RadarSourceFailure } from '../collector/radar-collector.port';
 import { maxChecks, nextCheckAt, sanitizeCheck, validCandidates } from './radar-schedule';
 
 export const RADAR_DISCOVER_JOB = 'radar-discover';
@@ -126,7 +126,16 @@ export class RadarJobsService implements OnModuleInit {
         ? 0
         : (
             await this.prisma.radarEntry.createMany({
-              data: accepted.map((candidate) => ({ mint: candidate.mint, discoverySource: candidate.source, discoveredAt: now, status: 'NEW' as const, nextCheckAt: now })),
+              // Une milliseconde d'écart par candidat (ordre des réponses, le premier étant le plus récent) : aucune
+              // égalité de `discoveredAt`, donc un ordre du radar identique en base et dans le contrat (pas de
+              // départage par `mint`, dont la collation Postgres diffère de l'ordre binaire).
+              data: accepted.map((candidate, index) => ({
+                mint: candidate.mint,
+                discoverySource: candidate.source,
+                discoveredAt: new Date(now.getTime() - index),
+                status: 'NEW' as const,
+                nextCheckAt: now,
+              })),
               skipDuplicates: true,
             })
           ).count;
@@ -151,7 +160,7 @@ export class RadarJobsService implements OnModuleInit {
       take: checksPerTick,
       select: { mint: true, discoveredAt: true, status: true, checkCount: true },
     });
-    if (due.length === 0) return { due: 0, assessed: 0, pending: 0, failed: 0, expired, errors: {} };
+    if (due.length === 0) return { due: 0, assessed: 0, pending: 0, failed: 0, deferred: 0, expired, errors: {} };
 
     let batch: RadarCheckBatch;
     const errors: Record<string, number> = {};
@@ -167,9 +176,17 @@ export class RadarJobsService implements OnModuleInit {
     let assessed = 0;
     let pending = 0;
     let failed = 0;
+    let deferred = 0;
     for (const entry of due) {
-      const checkCount = entry.checkCount + 1;
       const raw = results.get(entry.mint);
+      if (raw?.deferred === true) {
+        // Contrôle non tenté (plafond, file des analyses, coupe-circuit) : ni contrôle consommé, ni statut changé,
+        // l'entrée reste due ; seules la paire et l'identité reçues (non nulles) sont gardées.
+        deferred += 1;
+        await this.write(entry, { lastErrorCode: 'RADAR_DEFERRED', ...deferredColumns(raw) }, errors);
+        continue;
+      }
+      const checkCount = entry.checkCount + 1;
       const sanitized = raw ? sanitizeCheck(raw) : null;
       const ok = sanitized?.assessment.status === 'assessed';
       const next = nextCheckAt({ discoveredAt: entry.discoveredAt, checkCount, assessed: ok, now, recheckAfterMinutes, windowHours });
@@ -203,16 +220,34 @@ export class RadarJobsService implements OnModuleInit {
           symbol: sanitized.symbol,
         };
       }
-      try {
-        // Garde `checkCount` : une passe concurrente (verrou expiré) n'écrase pas un contrôle plus récent.
-        await this.prisma.radarEntry.updateMany({ where: { mint: entry.mint, checkCount: entry.checkCount }, data: data as Prisma.RadarEntryUpdateManyMutationInput });
-      } catch (error) {
-        bump(errors, errorCode(error));
-        this.logger.warn(`Entrée radar non mise à jour (${errorCode(error)})`);
-      }
+      await this.write(entry, data, errors);
     }
-    return { due: due.length, assessed, pending, failed, expired, errors };
+    return { due: due.length, assessed, pending, failed, deferred, expired, errors };
   }
+
+  private async write(entry: { mint: string; checkCount: number }, data: Prisma.RadarEntryUpdateInput, errors: Record<string, number>): Promise<void> {
+    try {
+      // Garde `checkCount` : une passe concurrente (verrou expiré) n'écrase pas un contrôle plus récent.
+      await this.prisma.radarEntry.updateMany({ where: { mint: entry.mint, checkCount: entry.checkCount }, data: data as Prisma.RadarEntryUpdateManyMutationInput });
+    } catch (error) {
+      bump(errors, errorCode(error));
+      this.logger.warn(`Entrée radar non mise à jour (${errorCode(error)})`);
+    }
+  }
+}
+
+/** Colonnes non nulles d'un contrôle différé (paire DexScreener et identité, revalidées). */
+function deferredColumns(raw: RadarCheckResult): Prisma.RadarEntryUpdateInput {
+  const sanitized = sanitizeCheck(raw);
+  if (!sanitized) return {};
+  const columns: Prisma.RadarEntryUpdateInput = {};
+  if (sanitized.pairAddress !== null) columns.pairAddress = sanitized.pairAddress;
+  if (sanitized.dexId !== null) columns.dexId = sanitized.dexId;
+  if (sanitized.poolCreatedAt !== null) columns.poolCreatedAt = sanitized.poolCreatedAt;
+  if (sanitized.liquidityUsd !== null) columns.liquidityUsd = sanitized.liquidityUsd;
+  if (sanitized.name !== null) columns.name = sanitized.name;
+  if (sanitized.symbol !== null) columns.symbol = sanitized.symbol;
+  return columns;
 }
 
 function bump(counts: Record<string, number>, code: string, by = 1): void {

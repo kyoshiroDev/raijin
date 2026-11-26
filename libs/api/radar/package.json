@@ -7,11 +7,17 @@
   "types": "./src/index.d.ts",
   "dependencies": {
     "@nestjs/common": "^11.0.0",
+    "@nestjs/swagger": "^11.4.8",
+    "@nestjs/throttler": "^6.8.0",
     "@raijin/api-alerts": "*",
     "@raijin/api-analysis": "*",
+    "@raijin/api-auth": "*",
+    "@raijin/api-billing": "*",
     "@raijin/api-core": "*",
     "@raijin/api-prisma": "*",
+    "@raijin/api-solana": "*",
     "@raijin/shared-contracts": "*",
+    "express": "^5.2.1",
     "tslib": "^2.3.0",
     "zod": "^4.6.7"
   }

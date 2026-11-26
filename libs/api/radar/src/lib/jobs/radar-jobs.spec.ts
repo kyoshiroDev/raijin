@@ -97,6 +97,8 @@ describe('radar-discover', () => {
     expect(result).toEqual({ candidates: 3, discovered: 2, known: 1, skipped: 0, invalid: 2, errors: { 'dexscreener:RATE_LIMITED': 1 } });
     expect(db.entry(mint(1))).toMatchObject({ status: 'NEW', discoverySource: 'dexscreener_profile', discoveredAt: NOW, nextCheckAt: NOW, checkCount: 0 });
     expect(db.entry(mint(2))).toMatchObject({ discoverySource: 'dexscreener_takeover' });
+    // Dates de découverte distinctes (1 ms par rang, le premier candidat étant le plus récent) : aucun ex æquo.
+    expect((db.entry(mint(2))?.['discoveredAt'] as Date).getTime()).toBe(NOW.getTime() - 1);
     expect(db.runs).toEqual([expect.objectContaining({ job: 'radar-discover', status: 'SUCCESS', details: result })]);
   });
 
@@ -144,6 +146,21 @@ describe('radar-discover', () => {
 });
 
 describe('radar-check', () => {
+  it('contrôle différé (plafond, file des analyses, coupe-circuit) : aucun contrôle consommé, statut inchangé, toujours dû', async () => {
+    const { service, collector, db } = setup();
+    db.addEntry({ mint: mint(1), discoveredAt: at(-MINUTE), nextCheckAt: at(-MINUTE) });
+    db.addEntry({ mint: mint(2), discoveredAt: at(-2 * HOUR), status: 'CHECKED', checkCount: 1, nextCheckAt: at(-HOUR), assessment: fakeAssessedAssessment('safe') });
+    collector.checkFailures = [{ source: 'rugcheck', code: 'BREAKER_OPEN' }];
+    collector.checkResult = (address) =>
+      fakeCheckResult(address, { deferred: true, facts: null, engineVersion: null, assessment: { status: 'pending', reason: 'budget' }, pool: { pairAddress: mint(77), dexId: 'raydium', createdAt: null, liquidityUsd: null } });
+    expect(await service.check(NOW)).toMatchObject({ due: 2, assessed: 0, pending: 0, failed: 0, deferred: 2, errors: { 'rugcheck:BREAKER_OPEN': 1 } });
+    expect(db.entry(mint(1))).toMatchObject({ status: 'NEW', checkCount: 0, nextCheckAt: at(-MINUTE), lastErrorCode: 'RADAR_DEFERRED', pairAddress: mint(77), dexId: 'raydium', assessment: null });
+    expect(db.entry(mint(2))).toMatchObject({ status: 'CHECKED', checkCount: 1, assessment: { verdict: 'safe' }, liquidityUsd: null });
+    collector.checkResult = (address) => fakeCheckResult(address);
+    expect(await service.check(NOW)).toMatchObject({ due: 2, assessed: 2, deferred: 0 });
+    expect(db.entry(mint(1))).toMatchObject({ status: 'CHECKED', checkCount: 1 });
+  });
+
   it('contrôle au plus RADAR_CHECKS_PER_TICK entrées : jamais contrôlées d’abord, puis les plus anciennes', async () => {
     const { service, collector, db } = setup({ RADAR_CHECKS_PER_TICK: '2' });
     db.addEntry({ mint: mint(1), discoveredAt: at(-2 * HOUR), status: 'CHECKED', checkCount: 1, nextCheckAt: at(-HOUR) });

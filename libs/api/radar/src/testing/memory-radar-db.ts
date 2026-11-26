@@ -3,7 +3,8 @@ import { Prisma } from '@raijin/api-prisma';
 
 /**
  * Base en mémoire des tests d'`api-radar` : tables `radarEntry` et `jobRun`, avec les seuls filtres utilisés par
- * les jobs (égalité, `in`, `not`, `lt`, `lte`, `gte`), `orderBy` multiple, `take`, `select`, `createMany` (`skipDuplicates`).
+ * les jobs et la route (égalité, `in`, `not`, `lt`, `lte`, `gt`, `gte`, `AND`, `OR`, chemin JSON `equals`), `orderBy` multiple,
+ * `take`, `select`, `createMany` (`skipDuplicates`), `jobRun.findFirst`.
  */
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
@@ -15,6 +16,13 @@ function scalar(value: unknown): unknown {
 function matchField(actual: unknown, condition: unknown): boolean {
   if (condition === null) return actual === null || actual === undefined;
   if (condition instanceof Date || typeof condition !== 'object') return scalar(actual) === scalar(condition);
+  if ('path' in (condition as Record<string, unknown>)) {
+    // Filtre JSON Prisma (`{ path: ['verdict'], equals }`).
+    const { path, equals } = condition as { path: string[]; equals: unknown };
+    let value: unknown = actual;
+    for (const key of path) value = value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
+    return value === equals;
+  }
   for (const [op, arg] of Object.entries(condition as Record<string, unknown>)) {
     const a = scalar(actual) as number;
     const b = scalar(arg) as number;
@@ -23,12 +31,18 @@ function matchField(actual: unknown, condition: unknown): boolean {
     if (op === 'lt' && !(actual != null && a < b)) return false;
     if (op === 'lte' && !(actual != null && a <= b)) return false;
     if (op === 'gte' && !(actual != null && a >= b)) return false;
+    if (op === 'gt' && !(actual != null && a > b)) return false;
   }
   return true;
 }
 
 function matches(row: Row, where: Where = {}): boolean {
-  return Object.entries(where).every(([key, condition]) => condition === undefined || matchField(row[key], condition));
+  return Object.entries(where).every(([key, condition]) => {
+    if (condition === undefined) return true;
+    if (key === 'AND') return (condition as Where[]).every((part) => matches(row, part));
+    if (key === 'OR') return (condition as Where[]).some((part) => matches(row, part));
+    return matchField(row[key], condition);
+  });
 }
 
 function pick(row: Row, select?: Record<string, unknown>): Row {
@@ -119,6 +133,16 @@ export class MemoryRadarDb {
   };
 
   readonly jobRun = {
+    findFirst: async (args: { where?: Where; orderBy?: Record<string, 'asc' | 'desc'>; select?: Record<string, unknown> } = {}) => {
+      const rows = this.runs.filter((row) => matches(row, args.where));
+      const [key, direction] = (Object.entries(args.orderBy ?? {})[0] ?? ['startedAt', 'desc']) as [string, 'asc' | 'desc'];
+      rows.sort((left, right) => {
+        const a = scalar(left[key]) as number;
+        const b = scalar(right[key]) as number;
+        return (a < b ? -1 : a > b ? 1 : 0) * (direction === 'asc' ? 1 : -1);
+      });
+      return rows[0] ? pick(rows[0], args.select) : null;
+    },
     create: async (args: { data: Row; select?: Record<string, unknown> }) => {
       const row = { id: randomUUID(), startedAt: new Date(), status: 'RUNNING', ...args.data };
       this.runs.push(row);

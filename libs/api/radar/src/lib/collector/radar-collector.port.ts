@@ -20,7 +20,10 @@ export abstract class RadarCollector {
 
 export type RadarSourceId = 'dexscreener' | 'rugcheck';
 
-/** Échec d'une source pendant une passe (code d'erreur seulement : `RATE_LIMITED`, `UPSTREAM_TIMEOUT`, `BREAKER_OPEN`…). */
+/**
+ * Échec d'une source pendant une passe (code d'erreur seulement : `RATE_LIMITED`, `UPSTREAM_TIMEOUT`, `BREAKER_OPEN`,
+ * `DEFERRED` pour un appel différé par le plafond de la minute…).
+ */
 export interface RadarSourceFailure {
   readonly source: RadarSourceId;
   readonly code: string;
@@ -55,6 +58,11 @@ export interface RadarCheckResult {
   /** Verdict du moteur (`evaluateRadar`) ou son absence ; validé par `radarAssessmentSchema` avant écriture. */
   readonly assessment: RadarAssessment;
   readonly engineVersion: string | null;
+  /**
+   * Contrôle **non tenté** (plafond radar de la minute, file RugCheck des analyses occupée, coupe-circuit ouvert) :
+   * l'entrée reste due au prochain passage, sans consommer l'un de ses contrôles ni changer de statut.
+   */
+  readonly deferred?: boolean;
 }
 
 export interface RadarCheckBatch {

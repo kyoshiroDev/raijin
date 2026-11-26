@@ -31,11 +31,33 @@ Conception d'architect (2026-11-26), branche `feat/radar-v1.1`. Fait foi pour le
 | DexScreener | `GET /community-takeovers/latest/v1` | 60 req/min | Découverte (reprises communautaires, ≈ 12 Solana) | Champ `claimDate`. |
 | DexScreener | `GET /tokens/v1/solana/{≤30 mints}` | 300 req/min | Paire principale : `dexId`, `pairAddress`, `pairCreatedAt`, `liquidity.usd` | Courbe pump.fun (`dexId: pumpfun`) : `liquidity.usd` absent (normal). |
 | DexScreener | `/token-boosts/*`, `/ads/latest/v1` | — | **Exclus** | Promotions payantes : contraires à la neutralité. |
-| RugCheck | `GET /v1/tokens/{mint}/report` (sans clé) | `x-rate-limit-limit: 15` (fenêtre non documentée, pas d'en-tête de reset) | Contrôles : `token.mintAuthority`, `token.freezeAuthority`, `tokenProgram`, `token_extensions` (permanentDelegate, transferHook, nonTransferable, transferFeeConfig), `tokenMeta.mutable`, `topHolders` (20, `owner`, `pct`, `insider`), `markets[].lp.lpLockedPct`, `creator`, `creatorTokens`, `score_normalised`, `risks`, `rugged`, `detectedAt` | Rapport ≈ 20 Ko pour un token récent ; repli `report/summary` déjà codé si trop gros. |
+| RugCheck | `GET /v1/tokens/{mint}/report` (sans clé) | `x-rate-limit-limit: 15` par fenêtre d'**≈ 1 s** (mesuré, voir §2 bis) | Contrôles : `token.mintAuthority`, `token.freezeAuthority`, `tokenProgram`, `token_extensions` (permanentDelegate, transferHook, nonTransferable, transferFeeConfig), `tokenMeta.mutable`, `topHolders` (20, `owner`, `pct`, `insider`), `markets[].lp.lpLockedPct`, `creator`, `creatorTokens`, `score_normalised`, `risks`, `rugged`, `detectedAt` | Rapport ≈ 20 Ko pour un token récent ; repli `report/summary` déjà codé si trop gros. |
 | RugCheck | `GET /v1/stats/new_tokens` | idem | Non utilisé en v1.1 (10 mints bruts sans liquidité) | Piste si la couverture DexScreener est jugée trop faible (point ouvert O2). |
 | RugCheck | `POST /v1/bulk/tokens/*` | — | Non utilisé | Exige une clé API (compte RugCheck) : « À brancher » éventuel. |
 | GeckoTerminal | `new_pools` | 10 req/min, **déjà consommés** par les analyses | Exclu | — |
 | Jupiter | devis de vente | — | Exclu (contrôle `sell_simulation` = « Non vérifié · fait par l'analyse complète ») | Point ouvert O3. |
+
+### 2 bis. Mesure de la limite RugCheck (O5, 2026-11-26, solana-data)
+
+Protocole prudent, **9 requêtes au total** sur `GET /v1/tokens/{mint}/report/summary` (BONK), jamais de rafale :
+3 requêtes espacées de 6 s, puis des paires espacées de 1,5 s, 0,3 s et 3 s (≈ 8 s entre les séries).
+
+| Écart avec la requête précédente | `x-rate-limit-remaining` |
+|---|---|
+| premier appel, 6 s, 6 s | 14, 14, 14 |
+| 1,85 s | 14 |
+| 0,65 s | **13** |
+| 3,2 s | 14 |
+
+Conclusion : 15 requêtes par fenêtre d'environ **1 seconde** (fenêtre glissante ou fixe d'1 s, par IP), aucune
+en-tête de reset ni de `Retry-After` observée hors 429. Aucun quota journalier n'est annoncé, mais rien ne l'exclut.
+Décision : `RADAR_RUGCHECK_PER_MIN` reste à **6** (0,1 req/s, moins de 1 % de la limite mesurée, la file
+`UpstreamGate` des analyses restant à 1 req/s), le radar cédant la place si cette file n'est pas vide. Constantes :
+`RADAR_RUGCHECK_PER_MIN_DEFAULT`, `RADAR_DEXSCREENER_PER_MIN_DEFAULT` (`libs/api/solana/src/lib/radar/rate-limiter.ts`).
+Le rapport complet pour un token récent pèse 12 à 14 Ko ; un token trop récent peut répondre `400 « unable to
+generate report »` (traité comme « donnée absente », pas comme une panne).
+Fixtures du radar : `node libs/api/solana/scripts/record-radar-fixtures.mjs` (manuel, jamais en CI ; 3 appels
+DexScreener espacés de 2 s et 6 rapports RugCheck espacés de 4 s, aucun 429 observé).
 
 CGU : DexScreener (API Terms) autorise l'usage commercial, licence révocable, interdit de **mettre l'API à
 disposition de tiers** : le radar n'expose que des données dérivées (verdict, contrôles) à des utilisateurs

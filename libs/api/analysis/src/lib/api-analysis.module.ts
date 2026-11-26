@@ -24,6 +24,7 @@ import { OgImageService } from './og/og-image.service';
 import { AnalysisClock, FactsCollector, SystemClock } from './ports/facts-collector';
 import { QuotaService } from './quota/quota.service';
 import { SharePageService } from './share/share-page.service';
+import { createRadarRateLimiter } from './solana/radar-upstream';
 import { RedisCreditBudget, SolanaCacheStore } from './solana/redis-ports';
 import { NestSolanaLogger, SolanaFactsCollector } from './solana/solana-facts-collector';
 import { KeyValueStore, MemoryKeyValueStore, RedisKeyValueStore } from './store/key-value-store';
@@ -91,7 +92,8 @@ export function fixtureModeConfig(base: SolanaDataConfig): SolanaDataConfig {
  * Options de `SolanaDataService` (une instance par processus : files de débit partagées).
  * `ANALYSIS_FIXTURES=1` (jamais en production) : rejeu des enregistrements de `@raijin/api-solana`,
  * sans clé Helius ni réseau. Sinon : configuration de l'environnement (docs/ENV.md), caches par
- * source et budget de crédits Helius dans Redis.
+ * source et budget de crédits Helius dans Redis ; plafonds et coupe-circuit du radar dans Redis
+ * (`raijin:radar:rl:*`, `raijin:radar:breaker:*`, docs/RADAR.md §8).
  */
 export function solanaDataOptions(
   config: AppConfig,
@@ -122,6 +124,7 @@ export function solanaDataOptions(
     cache: new SolanaCacheStore(store),
     creditBudget,
     ...(redis ? { usageStore: new RedisUsageCounterStore(redis) } : {}),
+    radarRateLimiter: createRadarRateLimiter(config, store, redis, logger),
     logger,
   };
 }

@@ -36,7 +36,7 @@ export const WEEKLY_DIGEST_SCHEDULE: JobSchedule = { pattern: '0 8 * * 1', tz: '
  * Planifications posées par `BullJobQueue` (jobs de base + jobs déclarés dans `JobRegistry`). Vide si les jobs sont
  * désactivés (`JOBS_ENABLED=0`, pas de Redis) ou planifications retirées (`JOBS_TEST_TRIGGER=1`) : `nextRunAt` reste `null`.
  */
-export function jobSchedules(config: Pick<AppConfig, 'jobs' | 'redisUrl'>, extra: readonly { readonly name: string; readonly scheduler?: { readonly pattern: string; readonly tz: string } }[]): Map<string, JobSchedule> {
+export function jobSchedules(config: Pick<AppConfig, 'jobs' | 'redisUrl'>, extra: readonly { readonly name: string; readonly scheduler?: JobSchedule }[]): Map<string, JobSchedule> {
   const schedules = new Map<string, JobSchedule>();
   if (!config.jobs.enabled || !config.redisUrl || config.jobs.testTrigger) return schedules;
   schedules.set('watch-planner', { everyMs: config.jobs.tickSeconds * 1000 });

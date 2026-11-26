@@ -6,6 +6,7 @@ import { ApiAuthModule } from '@raijin/api-auth';
 import { ApiBillingModule, BillingAccountCloser, type BillingConfig } from '@raijin/api-billing';
 import { ApiCoreModule, type AppConfig } from '@raijin/api-core';
 import { ApiPrismaModule } from '@raijin/api-prisma';
+import { ApiRadarModule } from '@raijin/api-radar';
 import { ApiTrialModule, TrialLifecycleService } from '@raijin/api-trial';
 import { ApiUsersModule } from '@raijin/api-users';
 import { ApiWalletModule } from '@raijin/api-wallet';
@@ -31,6 +32,7 @@ export class AppModule {
         ApiAlertsModule,
         ApiTrialModule,
         ApiWalletModule,
+        ApiRadarModule,
         billingModule,
         ApiAdminModule.forRoot({ imports: [billingModule, AdminUsersModule] }),
       ],
