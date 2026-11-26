@@ -44,7 +44,7 @@ export function radarMinute(nowMs: number): number {
   return Math.floor(nowMs / 60_000);
 }
 
-/** Fenêtre fixe en mémoire (un processus ; tests ; repli si Redis tombe). */
+/** Fenêtre fixe en mémoire (un processus : développement et tests sans Redis). */
 export class MemoryRadarRateLimiter implements RadarRateLimiter {
   private readonly limits: RadarRateLimits;
   private minute = -1;
@@ -96,8 +96,9 @@ export interface RedisRadarRateLimiterOptions {
 
 /**
  * Compteurs Redis par minute : `<prefix>radar:rl:<source>:<minute>` (TTL 120 s), partagés par tous les
- * processus. Redis absent ou en panne : repli en mémoire, avertissement au plus une fois par minute,
- * jamais d'exception.
+ * processus. Redis **absent** (développement, tests) : fenêtre en mémoire. Redis **configuré mais en panne**
+ * (production) : `false` (passe différée), jamais de repli par processus qui multiplierait le débit par le nombre
+ * d'instances ; avertissement au plus une fois par minute, jamais d'exception.
  */
 export class RedisRadarRateLimiter implements RadarRateLimiter {
   private readonly limits: RadarRateLimits;
@@ -126,15 +127,14 @@ export class RedisRadarRateLimiter implements RadarRateLimiter {
 
   async tryAcquire(source: RadarUpstream): Promise<boolean> {
     if (this.limits[source] === 0) return false;
-    if (this.redis) {
-      try {
-        const ok = await this.redis.eval(RADAR_RATE_LIMIT_SCRIPT, 1, this.key(source), String(this.limits[source]), '120');
-        return Number(ok) === 1;
-      } catch {
-        this.warn();
-      }
+    if (!this.redis) return this.fallback.tryAcquire(source);
+    try {
+      const ok = await this.redis.eval(RADAR_RATE_LIMIT_SCRIPT, 1, this.key(source), String(this.limits[source]), '120');
+      return Number(ok) === 1;
+    } catch {
+      this.warn();
+      return false;
     }
-    return this.fallback.tryAcquire(source);
   }
 
   private warn(): void {

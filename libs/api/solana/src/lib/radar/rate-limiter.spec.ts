@@ -69,19 +69,28 @@ describe('plafond dédié du radar', () => {
     expect(() => new RedisRadarRateLimiter(redis, { prefix: 'Mauvais Préfixe' })).toThrow(RangeError);
   });
 
-  it('Redis en panne ou absent : repli mémoire, un seul avertissement par minute, jamais d’exception', async () => {
+  it('Redis configuré mais en panne : passe différée (`false`, aucun repli par processus), un seul avertissement par minute, jamais d’exception', async () => {
     let now = Date.parse('2026-11-26T06:00:10.000Z');
     const redis = new FakeRedis();
     redis.fail = true;
     const logger = new CountingLogger();
     const limiter = new RedisRadarRateLimiter(redis, { limits: { dexscreener: 30, rugcheck: 1 }, clock: { now: () => now }, logger });
-    expect(await limiter.tryAcquire('rugcheck')).toBe(true);
     expect(await limiter.tryAcquire('rugcheck')).toBe(false);
+    expect(await limiter.tryAcquire('dexscreener')).toBe(false);
     expect(logger.warnings).toBe(1);
     now += 61_000;
-    expect(await limiter.tryAcquire('rugcheck')).toBe(true);
+    expect(await limiter.tryAcquire('dexscreener')).toBe(false);
     expect(logger.warnings).toBe(2);
-    expect(await new RedisRadarRateLimiter(null).tryAcquire('dexscreener')).toBe(true);
+    // Redis rétabli : le compteur partagé reprend.
+    redis.fail = false;
+    expect(await limiter.tryAcquire('rugcheck')).toBe(true);
+    expect(await limiter.tryAcquire('rugcheck')).toBe(false);
+  });
+
+  it('Redis absent (développement, tests) : fenêtre en mémoire du processus', async () => {
+    const limiter = new RedisRadarRateLimiter(null, { limits: { dexscreener: 1, rugcheck: 1 } });
+    expect(await limiter.tryAcquire('dexscreener')).toBe(true);
+    expect(await limiter.tryAcquire('dexscreener')).toBe(false);
   });
 
   it('plafond à 0 : radar coupé pour cette source, sans appel Redis', async () => {

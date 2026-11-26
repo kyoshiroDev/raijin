@@ -20,7 +20,7 @@ function item(mint: string, discoveredAt: string): unknown {
     token: { mint, name: 'Nom‮usurpé', symbol: 'SYM', decimals: 6, tokenProgram: 'spl-token', untrusted: true },
     discoveredAt,
     discoverySource: 'dexscreener_profile',
-    pool: { dexId: 'pumpswap', url: `https://dexscreener.com/solana/${mint}`, createdAt: discoveredAt, liquidityUsd: 12_000 },
+    pool: { dexId: 'pumpswap', url: `https://dexscreener.com/solana/${mint}`, createdAt: discoveredAt },
     assessment: {
       status: 'assessed',
       verdict: 'warn',

@@ -164,19 +164,20 @@ describe('GET /api/v1/radar', () => {
 
   it('Pro : 200 conforme au contrat, fenêtre 24 h, tri par date décroissante, aucune donnée de prix ni de volume, aucun fait brut', async () => {
     const res = await get(app, '/radar', 'pro').expect(200);
-    expect(res.headers['cache-control']).toBe('private, max-age=30');
+    expect(res.headers['cache-control']).toBe('private, no-store');
     const body = radarListResponseSchema.parse(res.body) as RadarListResponse;
     expect(body.items.map((item) => item.mint)).toEqual(visible);
     expect(body.nextCursor).toBeNull();
     expect(body.items[0]).toMatchObject({
       token: { name: 'Jeton 1', symbol: 'J1', untrusted: true },
       discoverySource: 'dexscreener_profile',
-      pool: { dexId: 'pumpswap', url: `https://dexscreener.com/solana/${mint(101)}`, liquidityUsd: 12_000 },
+      pool: { dexId: 'pumpswap', url: `https://dexscreener.com/solana/${mint(101)}` },
       assessment: { status: 'assessed', verdict: 'safe' },
     });
     expect(body.items[4]?.assessment).toEqual({ status: 'pending', reason: 'awaiting_checks' });
     const text = JSON.stringify(res.body).toLowerCase();
-    for (const word of ['price', 'prix', 'volume', 'marketcap', 'fdv', 'change', 'faits bruts']) expect(text).not.toContain(word);
+    expect(body.items[0]?.pool).not.toHaveProperty('liquidityUsd');
+    for (const word of ['price', 'prix', 'volume', 'marketcap', 'fdv', 'change', 'faits bruts', 'liquidityusd', 'usd']) expect(text).not.toContain(word);
     expect(body.meta).toEqual({
       status: 'ok',
       refreshedAt: at(-2 * MINUTE).toISOString(),

@@ -27,7 +27,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 /** Sans rafraîchissement réussi depuis ce délai, l'instantané est annoncé `degraded` (docs/RADAR.md §8.6). */
 export const RADAR_STALE_MS = 30 * MINUTE_MS;
 
-/** Colonnes lues par la route : jamais `facts` (faits bruts réservés au banc). */
+/** Colonnes lues par la route : jamais `facts` (faits bruts réservés au banc) ni `liquidityUsd` (aucun montant exposé). */
 const ROW_SELECT = {
   mint: true,
   discoveredAt: true,
@@ -36,7 +36,6 @@ const ROW_SELECT = {
   pairAddress: true,
   dexId: true,
   poolCreatedAt: true,
-  liquidityUsd: true,
   name: true,
   symbol: true,
   assessment: true,
@@ -50,7 +49,6 @@ type RadarRow = {
   pairAddress: string | null;
   dexId: string | null;
   poolCreatedAt: Date | null;
-  liquidityUsd: number | null;
   name: string | null;
   symbol: string | null;
   assessment: unknown;
@@ -187,7 +185,6 @@ function toPool(row: RadarRow): RadarPool | null {
     // URL reconstruite à partir de l'adresse validée (jamais copiée d'une réponse externe).
     url: pair ? `${DEXSCREENER_PAIR_URL}${encodeURIComponent(pair)}` : null,
     createdAt: row.poolCreatedAt?.toISOString() ?? null,
-    liquidityUsd: typeof row.liquidityUsd === 'number' && Number.isFinite(row.liquidityUsd) && row.liquidityUsd >= 0 ? row.liquidityUsd : null,
   };
 }
 

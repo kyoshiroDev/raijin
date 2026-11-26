@@ -140,21 +140,27 @@ export function mainPair(mint: string, pairs: readonly DexPair[] | null): DexPai
 }
 
 /**
+ * Paire collectée : forme du contrat **plus** la liquidité USD, réservée à l'usage interne (table `RadarEntry`,
+ * moteur de verdict, banc). Jamais exposée par l'API (neutralité stricte : aucun montant).
+ */
+export type RadarCollectedPool = RadarPool & { readonly liquidityUsd: number | null };
+
+/**
  * Paire principale au format du contrat : DEX nettoyé, lien **reconstruit** vers la page publique de la
  * paire (jamais l'URL fournie par DexScreener), date plausible, liquidité finie ≥ 0 ou `null`
  * (courbe pump.fun : pas de liquidité USD, c'est normal).
  */
-export function buildRadarPool(pair: DexPair | null, nowMs: number): RadarPool | null {
+export function buildRadarPool(pair: DexPair | null, nowMs: number): RadarCollectedPool | null {
   if (pair === null) return null;
   const usd = pair.liquidity?.usd;
   const parsed = radarPoolSchema.safeParse({
     dexId: sanitizeUntrustedText(pair.dexId, 32) || 'inconnu',
     url: isSolanaAddress(pair.pairAddress) ? `https://dexscreener.com/solana/${encodeURIComponent(pair.pairAddress)}` : null,
     createdAt: toIsoDate(pair.pairCreatedAt, nowMs),
-    liquidityUsd: typeof usd === 'number' && Number.isFinite(usd) && usd >= 0 ? usd : null,
   });
   /* istanbul ignore next -- valeurs construites ci-dessus, toujours conformes au contrat. */
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  return { ...parsed.data, liquidityUsd: typeof usd === 'number' && Number.isFinite(usd) && usd >= 0 ? usd : null };
 }
 
 /** Concentration d'après les 20 premiers holders RugCheck (pools, coffres et comptes connus exclus). */

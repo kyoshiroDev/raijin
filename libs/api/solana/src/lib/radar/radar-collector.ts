@@ -1,4 +1,4 @@
-import type { RadarAssessment, RadarDiscoverySource, RadarPool, RiskFacts, TokenMetadata } from '@raijin/shared-contracts';
+import type { RadarAssessment, RadarDiscoverySource, RiskFacts, TokenMetadata } from '@raijin/shared-contracts';
 import { isSolanaAddress } from '@raijin/shared-util';
 import { DEXSCREENER_BATCH_MAX, type DexPair, type DexScreenerClient } from '../clients/dexscreener';
 import type { RugCheckClient, RugCheckReport } from '../clients/rugcheck';
@@ -7,7 +7,7 @@ import type { SolanaDataConfig } from '../config';
 import { UpstreamError, type UpstreamErrorKind } from '../core/errors';
 import { SILENT_LOGGER, type Clock, type SolanaLogger } from '../core/ports';
 import { pendingRadarAssessment, toRadarAssessment } from './radar-assessment';
-import { buildRadarFacts, buildRadarPool, buildRadarToken, mainPair } from './radar-facts';
+import { buildRadarFacts, buildRadarPool, buildRadarToken, mainPair, type RadarCollectedPool } from './radar-facts';
 import type { RadarRateLimiter } from './rate-limiter';
 
 /**
@@ -46,7 +46,8 @@ export interface RadarCheckResult {
   readonly status: 'checked' | 'deferred';
   /** Nom et symbole non fiables, nettoyés. */
   readonly token: TokenMetadata;
-  readonly pool: RadarPool | null;
+  /** Avec la liquidité USD (usage interne : table, verdict, banc ; jamais renvoyée par l'API). */
+  readonly pool: RadarCollectedPool | null;
   /** Adresse de la paire principale (base58 validée), pour le stockage. */
   readonly pairAddress: string | null;
   /** Faits rejouables par le banc (`null` si `deferred`). */

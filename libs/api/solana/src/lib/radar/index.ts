@@ -10,4 +10,4 @@ export {
   type RadarSourceCall,
 } from './radar-collector';
 export { buildRadarItem, evaluateRadar, pendingRadarAssessment, toRadarAssessment, type RadarAssessmentOptions, type RadarItemInput } from './radar-assessment';
-export { buildRadarFacts, buildRadarMintAccountFacts, buildRadarPool, buildRadarToken, type RadarFactsInput } from './radar-facts';
+export { buildRadarFacts, buildRadarMintAccountFacts, buildRadarPool, buildRadarToken, type RadarCollectedPool, type RadarFactsInput } from './radar-facts';

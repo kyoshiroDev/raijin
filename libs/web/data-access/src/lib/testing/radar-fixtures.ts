@@ -66,7 +66,7 @@ export function fakeRadarItem(index = 0, overrides: Partial<RadarItem> = {}): Ra
     token: { mint, name: `Jeton fictif ${index + 1}`, symbol: `FIC${index + 1}`, decimals: 6, tokenProgram: 'spl-token', untrusted: true },
     discoveredAt,
     discoverySource: 'dexscreener_profile',
-    pool: { dexId: 'pumpswap', url: `https://dexscreener.com/solana/${mint}`, createdAt: discoveredAt, liquidityUsd: 18_000 },
+    pool: { dexId: 'pumpswap', url: `https://dexscreener.com/solana/${mint}`, createdAt: discoveredAt },
     assessment: fakeRadarAssessment('warn'),
     sources: [
       { id: 'dexscreener', name: 'DexScreener', url: `https://dexscreener.com/solana/${mint}` },
@@ -99,7 +99,7 @@ export function fakeRadarItems(): RadarItem[] {
     }),
     fakeRadarItem(5, {
       discoverySource: 'dexscreener_takeover',
-      pool: { dexId: 'pumpfun', url: `https://dexscreener.com/solana/${RADAR_FIXTURE_MINTS[5]}`, createdAt: minutesAgo(40), liquidityUsd: null },
+      pool: { dexId: 'pumpfun', url: `https://dexscreener.com/solana/${RADAR_FIXTURE_MINTS[5]}`, createdAt: minutesAgo(40) },
     }),
   ];
 }

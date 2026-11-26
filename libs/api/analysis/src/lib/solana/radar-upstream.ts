@@ -15,8 +15,9 @@ import type { KeyValueStore } from '../store/key-value-store';
  * - `radar:breaker:<source>` : ouvert tant que la clé existe (TTL `RADAR_BREAKER_OPEN_MS`), puis **se rétablit seul** ;
  * - `radar:breaker:<source>:failures` : échecs consécutifs (TTL `RADAR_BREAKER_FAILURES_TTL_MS`), remis à zéro par un succès.
  * Un 429 ouvre immédiatement ; `RADAR_BREAKER_THRESHOLD` échecs consécutifs aussi. Clés sous le préfixe `raijin:` posé
- * par la connexion Redis de l'API (ACL `~raijin:*`). Redis indisponible : coupe-circuit considéré fermé (les plafonds
- * par minute restent appliqués en mémoire), jamais d'exception.
+ * par la connexion Redis de l'API (ACL `~raijin:*`). Redis configuré mais indisponible : coupe-circuit considéré
+ * **ouvert** (passe différée, aucun appel externe) pour ne jamais multiplier le débit par le nombre d'instances ;
+ * jamais d'exception. Le repli mémoire (`MemoryKeyValueStore`) reste réservé au développement et aux tests sans Redis.
  */
 export const RADAR_BREAKER_THRESHOLD = 3;
 /** Pause après ouverture (au moins le `Retry-After` maximal accepté par les clients, 60 s). */
@@ -40,8 +41,13 @@ export class RadarBreaker {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** `true` si la source est en pause **ou** si l'état partagé est illisible (Redis en panne : prudence). */
   async isOpen(source: RadarUpstream): Promise<boolean> {
-    return (await this.store.get(radarBreakerKey(source))) !== null;
+    try {
+      return (await this.store.getOrThrow(radarBreakerKey(source))) !== null;
+    } catch {
+      return true;
+    }
   }
 
   /** `down` : pause en cours ; `degraded` : au moins un échec récent ; `ok` sinon. */

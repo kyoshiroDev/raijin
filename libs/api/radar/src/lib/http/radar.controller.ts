@@ -25,7 +25,9 @@ export class RadarController {
   /** Ordre des contrôles : session (401) → débit par utilisateur (429) → plan et e-mail (403) → requête (400). */
   @Get()
   @UseGuards(AuthGuard, RadarThrottleGuard, RadarPlanGuard)
-  @Header('Cache-Control', 'private, max-age=30')
+  // `no-store` : aucune donnée Pro ne reste dans le cache du navigateur après déconnexion ou retour en Gratuit ;
+  // le rafraîchissement est piloté par `meta.nextRefreshAt`.
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Tokens Solana récents, triés par date de découverte (Pro et essai Pro), pagination par curseur.' })
   list(@Query(new ZodValidationPipe(radarListQuerySchema)) query: RadarListQuery): Promise<RadarListResponse> {
     return this.radar.list(query);

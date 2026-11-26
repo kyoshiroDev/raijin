@@ -139,7 +139,7 @@ Volume maximal : 60 nouvelles entrées/h × 3 contrôles = 180 rapports RugCheck
 - `GET radar?cursor&limit&verdict` (session obligatoire ; `radarListQuerySchema` strict, **aucun paramètre de tri**)
   → `RadarListResponse` { `items` (≤ 50, triés `discoveredAt` desc puis `mint`), `nextCursor`, `meta` { `status`
   ok | degraded | paused, `refreshedAt`, `nextRefreshAt`, `windowHours`, `refreshMinutes`, `sources[]` } }.
-  Gratuit → 403 `RADAR_PLAN_REQUIRED`. Throttler par utilisateur (60/min) ; en-tête `Cache-Control: private, max-age=30`.
+  Gratuit → 403 `RADAR_PLAN_REQUIRED`. Throttler par utilisateur (60/min) ; en-tête `Cache-Control: private, no-store` (aucune donnée Pro gardée par le navigateur ; rafraîchissement piloté par `meta.nextRefreshAt`).
 - Droits : `resolvePlanPolicy` (Pro, essai Pro actif, cadeau admin) relu à chaque requête ; aucune règle dupliquée.
 - Le radar ne consomme aucun quota d'analyse ; le clic vers `/analyse/<mint>` consomme le quota normal.
 
@@ -149,6 +149,8 @@ Volume maximal : 60 nouvelles entrées/h × 3 contrôles = 180 rapports RugCheck
    `DexScreenerClient` et `RugCheckClient`) ; test qui échoue si un client RPC est appelé.
 2. **Débit dédié et partagé** : compteurs Redis par minute (`RADAR_RUGCHECK_PER_MIN`, DexScreener ≤ 30/min) en plus
    des `UpstreamGate` en mémoire ; le radar cède la place : passe sautée si la file RugCheck des analyses n'est pas vide.
+   Redis configuré mais en panne : aucun appel (plafond refusé, coupe-circuit considéré ouvert) ; le repli mémoire par
+   processus est réservé au développement et aux tests sans Redis.
 3. **Coupe-circuit** par source (`radar:breaker:<source>`) : 3 échecs ou un 429 → ouvert 10 min (respect de
    `Retry-After`), entrées marquées `pending: source_unavailable`, `meta.status: degraded`.
 4. **Plafonds** : entrées par heure, contrôles par passe, fenêtre 24 h, 3 contrôles par token au total.

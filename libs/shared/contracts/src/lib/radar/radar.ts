@@ -136,8 +136,7 @@ export const radarPoolSchema = z.object({
   /** Page publique de la paire (`https://dexscreener.com/solana/<paire>`), jamais un endpoint d'API. */
   url: externalUrlSchema.nullable(),
   createdAt: z.iso.datetime().nullable(),
-  /** Liquidité en USD (contrôle de sécurité, pas un indicateur de performance) ; `null` sur une courbe de liaison. */
-  liquidityUsd: z.number().finite().min(0).nullable(),
+  // Neutralité stricte : aucun montant exposé (la liquidité reste en base, réservée au moteur de verdict et au banc).
 });
 export type RadarPool = z.infer<typeof radarPoolSchema>;
 

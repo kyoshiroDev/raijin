@@ -1,6 +1,6 @@
 import { testConfig } from '@raijin/api-core';
 import { MemoryRadarRateLimiter, type RadarSourceCall } from '@raijin/api-solana';
-import { MemoryKeyValueStore } from '../store/key-value-store';
+import { MemoryKeyValueStore, RedisKeyValueStore } from '../store/key-value-store';
 import {
   BreakerAwareRadarRateLimiter,
   createRadarRateLimiter,
@@ -58,6 +58,32 @@ describe('RadarBreaker (coupe-circuit radar, docs/RADAR.md §8.3)', () => {
 
   it('clés sous le préfixe de la connexion (`raijin:` posé par ioredis, ACL ~raijin:*) : aucun préfixe ajouté', () => {
     expect(radarBreakerKey('rugcheck')).toBe('radar:breaker:rugcheck');
+  });
+});
+
+describe('RadarBreaker : Redis configuré mais en panne', () => {
+  it('coupe-circuit considéré ouvert (source `down`, appel refusé sans entamer le plafond), puis fermé au rétablissement', async () => {
+    let fail = true;
+    const redis = {
+      get: jest.fn(async () => {
+        if (fail) throw new Error('ECONNREFUSED');
+        return null;
+      }),
+      set: jest.fn(async () => 'OK'),
+      del: jest.fn(async () => 1),
+      eval: jest.fn(async () => 0),
+      disconnect: jest.fn(),
+    };
+    const store = new RedisKeyValueStore(redis as unknown as ConstructorParameters<typeof RedisKeyValueStore>[0]);
+    const breaker = new RadarBreaker(store);
+    expect(await breaker.isOpen('rugcheck')).toBe(true);
+    expect(await breaker.state('rugcheck')).toBe('down');
+    const inner = new MemoryRadarRateLimiter({ dexscreener: 1, rugcheck: 1 });
+    const limiter = new BreakerAwareRadarRateLimiter(inner, breaker);
+    expect(await limiter.tryAcquire('rugcheck')).toBe(false);
+    fail = false;
+    expect(await breaker.isOpen('rugcheck')).toBe(false);
+    expect(await limiter.tryAcquire('rugcheck')).toBe(true);
   });
 });
 
