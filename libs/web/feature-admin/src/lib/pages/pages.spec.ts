@@ -154,6 +154,9 @@ describe('Écrans statistiques de l’admin', () => {
     const page = text(kit.harness);
     expect(page).toContain('RugCheck');
     expect(page).toContain('BONK');
+    // Usage du radar : compteurs agrégés seulement (aucun mint ni utilisateur).
+    expect(page).toContain('Vues du radar');
+    expect(page).toContain('Radar : accroche Pro');
   });
 
   it('santé : alerte ouverte, quotas, services configurés ou non', async () => {

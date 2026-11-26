@@ -141,6 +141,9 @@ export const adminProductSchema = z.object({
     z.object({ source: dataSourceIdSchema, checks: countSchema, unavailable: countSchema, rate: ratioSchema.nullable() }),
   ),
   walletScans: countSchema,
+  /** Ouvertures de l'écran radar sur la période (`radar_views`) et, parmi elles, sur l'accroche Pro. */
+  radarViews: countSchema,
+  radarTeaserViews: countSchema,
   activeWatches: countSchema,
 });
 export type AdminProduct = z.infer<typeof adminProductSchema>;

@@ -51,14 +51,14 @@ describe('Quotas', () => {
 describe('Santé : utilitaires', () => {
   it('clés des services en snake_case, fenêtre de 24 h au prorata', () => {
     expect(snakeCase('googleServiceAccount')).toBe('google_service_account');
-    const zero = { api_requests: 0, api_errors_5xx: 0, emails_sent: 0, emails_failed: 0, analyses_failed: 0 };
+    const zero = { api_requests: 0, api_errors_5xx: 0, emails_sent: 0, emails_failed: 0, analyses_failed: 0, radar_views: 0, radar_teaser_views: 0 };
     // 06:00 UTC : 25 % du jour écoulé → 75 % de la veille.
     expect(last24h({ ...zero, api_requests: 100 }, { ...zero, api_requests: 400 }, NOW, 'api_requests')).toBe(400);
     expect(last24h(null, null, NOW, 'emails_sent')).toBe(0);
   });
 
   it('fenêtre de 24 h « estimée » dès que la veille y contribue au prorata', () => {
-    const zero = { api_requests: 0, api_errors_5xx: 0, emails_sent: 0, emails_failed: 0, analyses_failed: 0 };
+    const zero = { api_requests: 0, api_errors_5xx: 0, emails_sent: 0, emails_failed: 0, analyses_failed: 0, radar_views: 0, radar_teaser_views: 0 };
     expect(last24hEstimated({ ...zero, api_requests: 400 }, NOW)).toBe(true);
     // Veille sans aucune requête : jour en cours compté exactement.
     expect(last24hEstimated(zero, NOW)).toBe(false);
@@ -80,7 +80,7 @@ describe('Santé : utilitaires', () => {
     const service = new HealthService(
       prisma as never,
       { states: async () => [jobState('purge', [run('r1', 'SUCCESS', 5)])] } as never,
-      { read: async () => ({ api_requests: 10, api_errors_5xx: 1, emails_sent: 2, emails_failed: 0, analyses_failed: 0 }) } as never,
+      { read: async () => ({ api_requests: 10, api_errors_5xx: 1, emails_sent: 2, emails_failed: 0, analyses_failed: 0, radar_views: 0, radar_teaser_views: 0 }) } as never,
       { snapshot: async () => ({ quotas: [{ service: 'helius', period: 'day', used: 1, limit: 10, ratio: 0.1, level: 'ok' }] }) } as never,
       { isConfigured: () => false } as never,
       { mode: () => 'simulation' } as never,

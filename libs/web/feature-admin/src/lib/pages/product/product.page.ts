@@ -43,13 +43,15 @@ type SourceRow = AdminProduct['unavailableBySource'][number];
         <rj-period-select [(period)]="period" [periods]="periods" />
       </rj-admin-page-header>
 
-      <rj-admin-report-state [report]="report" [kpis]="5" (retry)="reload()">
+      <rj-admin-report-state [report]="report" [kpis]="7" (retry)="reload()">
         @if (report.data(); as product) {
           <rj-kpi-grid>
             <rj-kpi-card label="Analyses" [value]="product.analysesTotal" />
             <rj-kpi-card label="Temps de réponse moyen" unit="ms" [value]="product.responseTimeMs.average" [status]="product.responseTimeMs.average === null ? 'unavailable' : 'ok'" />
             <rj-kpi-card label="Temps de réponse p95" unit="ms" [value]="product.responseTimeMs.p95" [status]="product.responseTimeMs.p95 === null ? 'unavailable' : 'ok'" />
             <rj-kpi-card label="Scans de wallet" [value]="product.walletScans" />
+            <rj-kpi-card label="Vues du radar" [value]="product.radarViews" />
+            <rj-kpi-card label="Radar : accroche Pro" [value]="product.radarTeaserViews" />
             <rj-kpi-card label="Suivis actifs" [value]="product.activeWatches" />
           </rj-kpi-grid>
 
