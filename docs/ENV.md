@@ -341,8 +341,11 @@ RADAR_RETENTION_DAYS=7
 # ---------------------------------------------------------------------
 # Bot Telegram (docs/BOT.md) — service séparé apps/bot (conteneur raijin-bot) ; l'API n'a besoin que du
 #   jeton de service et du nom du bot. Tout est facultatif tant que le bot n'existe pas : sans
-#   TELEGRAM_BOT_TOKEN, le bot ne démarre qu'en BOT_TRANSPORT=fake ; sans BOT_SERVICE_TOKEN côté API,
-#   les routes /api/v1/internal/bot/* répondent 404 et le bouton « Connect Telegram » est masqué.
+#   TELEGRAM_BOT_TOKEN, le bot ne démarre qu'en BOT_TRANSPORT=fake en local, et en mode désactivé en
+#   production (santé seule, aucun appel sortant) ; sans BOT_SERVICE_TOKEN côté API, les routes
+#   /api/v1/internal/bot/* répondent 404 et le bouton « Connect Telegram » est masqué.
+#   VPS : section « Bot Telegram » de infra/.env (bloc « Production (VPS) » plus bas) + BOT_SERVICE_TOKEN et
+#   TELEGRAM_BOT_USERNAME dans infra/.env.api.
 # ---------------------------------------------------------------------
 # Telegram — SECRET, jamais lu ni affiché par Claude : https://t.me/BotFather → /newbot (ou /mybots →
 #   ton bot → API Token). Lu par apps/bot uniquement.
@@ -501,7 +504,7 @@ complète dans `docs/DEPLOY.md`, partie A. En déploiement continu (partie C), l
 
 | Fichier | Lu par | Contenu |
 |---|---|---|
-| `infra/.env` | `docker compose` (interpolation de `infra/docker-compose.yml`) et les scripts `infra/*.sh` | domaines, Traefik, mots de passe Postgres/Redis, basicAuth du banc, variables publiques du build de la landing, sauvegardes, veille |
+| `infra/.env` | `docker compose` (interpolation de `infra/docker-compose.yml`) et les scripts `infra/*.sh` | domaines, Traefik, mots de passe Postgres/Redis, basicAuth du banc, variables publiques du build de la landing, sauvegardes, veille, section « Bot Telegram » (secrets transmis au seul conteneur `raijin-bot`) |
 | `infra/.env.api` | conteneur `raijin-api` (`env_file`) | variables applicatives : blocs ci-dessus (secrets JWT, cookies, Resend, Stripe, Helius, VAPID, Google…) |
 | `infra/.env.bench-api` | conteneur `raijin-bench-api` (`infra/deploy.sh --bench`) | variables du banc : bloc « Banc » ci-dessous |
 
@@ -557,8 +560,31 @@ BENCH_DB_PASSWORD=changeme-factice-hex
 REDIS_PASSWORD=changeme-factice-hex
 REDIS_BENCH_PASSWORD=
 #   REDIS_BOT_PASSWORD   → utilisateur raijin-bot (clés raijin-bot:*, bot Telegram, docs/BOT.md §10) ; vide = désactivé.
-#     Obligatoire pour infra/deploy.sh --bot, différent des deux autres.
+#     Obligatoire pour infra/deploy.sh --bot, différent des deux autres. Injecté dans BOT_REDIS_URL par le compose.
+#     Déploiement continu : renseigné = raijin-bot démarré (si son image est livrée, docs/DEPLOY.md A16).
 REDIS_BOT_PASSWORD=
+
+# ---------------------------------------------------------------------
+# Bot Telegram (conteneur raijin-bot, docs/DEPLOY.md A16). Seules ces variables sont transmises au bot.
+# Imposées par le compose (inutile de les écrire) : NODE_ENV, BOT_PORT=3300, BOT_TRANSPORT=webhook,
+#   TELEGRAM_API_ROOT (officielle), BOT_WEBHOOK_URL=https://<API_DOMAIN>/telegram/webhook,
+#   RAIJIN_API_INTERNAL_URL=http://raijin-api:3000/api/v1 (réseau interne), BOT_REDIS_URL, BOT_BULLMQ_PREFIX, URLs.
+# Sans TELEGRAM_BOT_TOKEN : mode désactivé (santé 200, webhook 401, aucun appel sortant).
+# ---------------------------------------------------------------------
+# Telegram — SECRET : https://t.me/BotFather → /newbot (prod : RaijinShieldBot ; dev : un AUTRE bot, ex. RaijinShieldDevBot)
+TELEGRAM_BOT_TOKEN=
+# Telegram — SECRET du webhook (en-tête X-Telegram-Bot-Api-Secret-Token) : openssl rand -hex 32
+TELEGRAM_WEBHOOK_SECRET=
+# Telegram — identifiant public du bot, sans @ (le même dans infra/.env.api)
+TELEGRAM_BOT_USERNAME=RaijinShieldBot
+# Raijin — SECRET partagé bot → API : openssl rand -hex 32, MÊME valeur que BOT_SERVICE_TOKEN de infra/.env.api
+BOT_SERVICE_TOKEN=
+# Raijin — SECRET de hachage des identifiants de chat dans les journaux du bot : openssl rand -hex 32
+BOT_LOG_SALT=
+# Réglages facultatifs (vides = défauts du bloc « Bot Telegram » plus haut)
+BOT_GROUP_ANALYSES_PER_HOUR=
+BOT_ALERT_POLL_SECONDS=
+BOT_ALERT_WORKER=
 
 # ---------------------------------------------------------------------
 # Landing : valeurs PUBLIQUES lues au build (exportées par infra/deploy.sh ; APP_URL = https://APP_DOMAIN)
@@ -628,6 +654,8 @@ RAIJIN_DB_PASSWORD=changeme-factice-hex
 # Base raijin_bench créée par le script d'init commun (inutilisée en dev) : une valeur quand même
 BENCH_DB_PASSWORD=changeme-factice-hex
 REDIS_PASSWORD=changeme-factice-hex
+# Bot Telegram du dev (docs/DEPLOY.md A16) : utilisateur Redis raijin-bot du dev ; vide = bot non démarré
+REDIS_BOT_PASSWORD=
 # basicAuth Traefik devant tout le dev (app, landing, API, Mailpit) : htpasswd -nBC 12 <utilisateur>
 # ENTRE APOSTROPHES (le hash contient des $). Mot de passe distinct de celui du banc.
 DEV_BASIC_AUTH_USERS='kyoshiro:$2y$12$hash-bcrypt-factice'
@@ -645,6 +673,10 @@ DEV_BASIC_AUTH_USERS='kyoshiro:$2y$12$hash-bcrypt-factice'
 - Helius : de préférence une clé distincte (offre gratuite) et des budgets bas (`HELIUS_DAILY_CREDIT_BUDGET`,
   `WATCH_DAILY_CREDIT_BUDGET`, `WALLET_DAILY_CREDIT_BUDGET`) ; `JOBS_ENABLED=false` tant que tu ne testes pas les alertes ;
 - Google (GA4 Data API, Search Console, compte de service) : à laisser vide.
+
+Bot Telegram du dev (facultatif) : même section « Bot Telegram » que la production dans `/srv/raijin/dev/env/.env`, avec
+un **bot distinct** (`TELEGRAM_BOT_USERNAME=RaijinShieldDevBot` par exemple, son propre token) et des secrets propres au
+dev ; sans `REDIS_BOT_PASSWORD`, le bot du dev n'est pas démarré ; sans token, il reste désactivé.
 
 Imposées en plus par la surcouche dev : limites mémoire réduites (Postgres 256 Mo, Redis 96 Mo avec
 `REDIS_MAXMEMORY=48mb`, API 384 Mo, Mailpit 64 Mo), `X-Robots-Tag: noindex, nofollow` et `robots.txt`

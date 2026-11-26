@@ -37,7 +37,7 @@ import sys
 import tarfile
 import time
 
-PROJECT_IMAGES = ('api', 'web', 'landing', 'migrate', 'bench-api', 'bench-web', 'bench-migrate')
+PROJECT_IMAGES = ('api', 'web', 'landing', 'migrate', 'bench-api', 'bench-web', 'bench-migrate', 'bot')
 THIRD_PARTY = re.compile(r'^(postgres|redis|axllent/mailpit):[\w.-]+@sha256:[0-9a-f]{64}$')
 MAX_BUNDLE_FILE = 4 * 1024 ** 3
 MAX_INFRA_FILE = 2 * 1024 ** 2

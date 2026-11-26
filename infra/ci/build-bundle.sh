@@ -3,7 +3,9 @@
 # (variables PUBLIQUES seulement : domaines, GA4 / Search Console de la landing de prod) et produit l'archive livrée
 # $RUNNER_TEMP/livraison/bundle.tar = infra/ du commit (git archive) + images.tar.gz (docker save, étiquettes
 # <nom>/<image>:<SHA>). Aucun secret : les mots de passe exigés par l'interpolation de Compose sont du remplissage.
-#   infra/ci/build-bundle.sh dev|prod      (SHA, GA4_ID, SITE_VERIFICATION dans l'environnement)
+#   infra/ci/build-bundle.sh dev|prod      (SHA, GA4_ID, SITE_VERIFICATION, BOT_IMAGE dans l'environnement)
+# BOT_IMAGE=1 (variable GitHub RAIJIN_BOT_IMAGE) : ajoute l'image du bot Telegram. À n'activer qu'APRÈS la mise à jour
+# des scripts figés du VPS (docs/DEPLOY.md C8, A16) : une porte plus ancienne refuserait l'image raijin(-dev)/bot.
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == "true" ]] || { echo "build-bundle.sh : réservé à GitHub Actions." >&2; exit 1; }
 env="${1:-}"
@@ -39,11 +41,16 @@ if [[ "$env" == prod && -d apps/raijin-banc-de-test-api ]]; then
   targets+=(raijin-bench-api raijin-bench-web raijin-bench-migrate)
   images+=(bench-api bench-web bench-migrate)
 fi
+# Bot Telegram : seulement sur demande explicite (voir l'en-tête).
+if [[ "${BOT_IMAGE:-0}" == 1 && -d apps/bot ]]; then
+  targets+=(raijin-bot)
+  images+=(bot)
+fi
 echo "Environnement $env, commit $SHA, images : ${images[*]}"
 
 DOCKER_BUILDKIT=1 RAIJIN_NAME="$name" RAIJIN_TAG="$SHA" \
   docker compose --project-name "$name" --env-file "$build_env" -f infra/docker-compose.yml \
-  --profile tools --profile bench build "${targets[@]}"
+  --profile tools --profile bench --profile bot build "${targets[@]}"
 docker images "$name/*"
 
 dir="$RUNNER_TEMP/livraison"

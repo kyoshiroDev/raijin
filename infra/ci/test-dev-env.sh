@@ -32,12 +32,20 @@ expect_refused() {
   if [[ "$code" != 0 ]]; then ok "refusé : $label ($(tail -n 1 "$work/out"))"; else ko "accepté à tort : $label"; fi
 }
 
+# Images livrées : celles de la prod réétiquetées ; le bot (raijin-dev-bot, mode désactivé : REDIS_BOT_PASSWORD sans
+# token dans l'env du dev, infra/ci/fake-env.sh) dès que son image existe, comme avec RAIJIN_BOT_IMAGE=1.
+dev_images=(api web landing migrate)
+docker image inspect raijin/bot:latest >/dev/null 2>&1 && dev_images+=(bot)
 # bundle <commit> <dossier infra> <fichier> : archive livrée comme dans deploy.yml.
 bundle() {
   local sha="$1" infra_dir="$2" out="$3" d img
   d="$(mktemp -d)"
-  for img in api web landing migrate; do docker image tag "raijin/$img:latest" "raijin-dev/$img:$sha"; done
-  docker save "raijin-dev/api:$sha" "raijin-dev/web:$sha" "raijin-dev/landing:$sha" "raijin-dev/migrate:$sha" | gzip -1 >"$d/images.tar.gz"
+  local refs=()
+  for img in "${dev_images[@]}"; do
+    docker image tag "raijin/$img:latest" "raijin-dev/$img:$sha"
+    refs+=("raijin-dev/$img:$sha")
+  done
+  docker save "${refs[@]}" | gzip -1 >"$d/images.tar.gz"
   tar -cf "$out" -C "$(dirname "$infra_dir")" "$(basename "$infra_dir")"
   tar --append -f "$out" -C "$d" images.tar.gz
   rm -r -- "$d"

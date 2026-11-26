@@ -627,7 +627,9 @@ jobs:
     # restauration (infra/ci/test-restore.sh), démarre la pile par infra/deploy.sh --skip-build derrière un Traefik factice (réseau traefik-ci,
     # certificat par défaut, certresolver inexistant), puis vérifie healthchecks, routage, règles nginx et en-têtes
     # (infra/ci/check-stack.sh, ACL Redis comprise). Avec le banc (apps/raijin-banc-de-test-api présent) : images
-    # bench-api, bench-web et bench-migrate, démarrage par deploy.sh --bench et contrôles du banc. Puis environnement
+    # bench-api, bench-web et bench-migrate, démarrage par deploy.sh --bench et contrôles du banc. Avec le bot (apps/bot) :
+    # image bot, démarrage par deploy.sh --bot en mode désactivé (aucun token), webhook 401 et routes internes 404 par le
+    # Traefik factice, puis application complète hors réseau (infra/ci/check-bot-offline.sh). Puis environnement
     # dev côte à côte, livré par infra/deploy-gate.sh (infra/ci/test-dev-env.sh, check-stack-dev.sh). Trivy en
     # rapport seul (non bloquant). Coût : ARCHITECTURE.md §6.
     if: >-
@@ -656,8 +658,15 @@ jobs:
             list="$list raijin-bench-api raijin-bench-web raijin-bench-migrate"
             bench=1
           fi
+          bot=0
+          # Bot Telegram (profil bot) : image et service raijin-bot, dès que l'app existe.
+          if [ -d apps/bot ]; then
+            list="$list raijin-bot"
+            bot=1
+          fi
           echo "list=$list" >> "$GITHUB_OUTPUT"
           echo "bench=$bench" >> "$GITHUB_OUTPUT"
+          echo "bot=$bot" >> "$GITHUB_OUTPUT"
           echo "Services : $list"
 
       # Commande standard depuis la racine du dépôt (BuildKit), images chargées dans le Docker du runner et
@@ -670,7 +679,7 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           docker compose --project-name raijin --env-file infra/.env -f infra/docker-compose.yml \
-            --profile tools --profile bench build $TARGETS
+            --profile tools --profile bench --profile bot build $TARGETS
           docker images 'raijin/*'
 
       - name: Test sauvegarde / restauration (Postgres jetable)
@@ -692,16 +701,24 @@ jobs:
       - name: Démarrage par infra/deploy.sh (sans build ni contrôle extérieur)
         env:
           BENCH: ${{ steps.targets.outputs.bench }}
+          BOT: ${{ steps.targets.outputs.bot }}
         run: |
-          if [ "$BENCH" = 1 ]; then infra/deploy.sh --skip-build --yes --no-external-check --bench
-          else infra/deploy.sh --skip-build --yes --no-external-check; fi
+          opts=(--skip-build --yes --no-external-check)
+          [ "$BENCH" = 1 ] && opts+=(--bench)
+          [ "$BOT" = 1 ] && opts+=(--bot)
+          infra/deploy.sh "${opts[@]}"
 
       # Inclut l'ACL Redis par application et, avec le banc : basicAuth (401), 401 applicatif, noindex, robots.txt,
       # routage /api/ → raijin-bench-api, routeur SSE sans compression.
-      - name: Contrôles (healthchecks, routage, nginx, en-têtes, ACL Redis, banc)
+      - name: Contrôles (healthchecks, routage, nginx, en-têtes, ACL Redis, banc, bot)
         run: |
           sleep 5
           infra/ci/check-stack.sh
+
+      # Image du bot avec l'application complète (webhook, Nest, grammY), sans aucun réseau : aucun appel à Telegram.
+      - name: Bot complet hors réseau (santé, webhook 401 / 405 / 400 / 503 / 413)
+        if: steps.targets.outputs.bot == '1'
+        run: infra/ci/check-bot-offline.sh raijin/bot:latest
 
       # Environnement dev À CÔTÉ de la prod (même Traefik, même Docker) : livré comme en déploiement continu, par la
       # porte infra/deploy-gate.sh (archive images + infra/ sur l'entrée standard, contrôles, docker load,
@@ -722,7 +739,7 @@ jobs:
         run: |
           {
             echo "### Trivy (rapport, non bloquant)"
-            for img in raijin/api:latest raijin/web:latest raijin/landing:latest raijin/bench-api:latest raijin/bench-web:latest; do
+            for img in raijin/api:latest raijin/web:latest raijin/landing:latest raijin/bench-api:latest raijin/bench-web:latest raijin/bot:latest; do
               docker image inspect "$img" >/dev/null 2>&1 || continue
               echo ""
               echo "#### $img"
@@ -738,10 +755,10 @@ jobs:
       - name: Journaux de la pile (en cas d'échec)
         if: failure()
         run: |
-          docker compose --project-name raijin --env-file infra/.env -f infra/docker-compose.yml --profile bench ps -a || true
+          docker compose --project-name raijin --env-file infra/.env -f infra/docker-compose.yml --profile bench --profile bot ps -a || true
           docker ps -a --filter name=raijin-dev- || true
           cat "$RUNNER_TEMP"/raijin-deploy/dev/logs/*.log 2>/dev/null | tail -n 200 || true
-          for c in raijin-api raijin-web raijin-landing raijin-bench-api raijin-bench-web raijin-postgres raijin-redis \
-                   raijin-dev-api raijin-dev-web raijin-dev-landing raijin-dev-mailpit raijin-dev-postgres raijin-dev-redis traefik-ci; do
+          for c in raijin-api raijin-web raijin-landing raijin-bench-api raijin-bench-web raijin-bot raijin-postgres raijin-redis \
+                   raijin-dev-api raijin-dev-web raijin-dev-landing raijin-dev-mailpit raijin-dev-bot raijin-dev-postgres raijin-dev-redis traefik-ci; do
             echo "::group::$c"; docker logs --tail 150 "$c" 2>&1 || true; echo "::endgroup::"
           done

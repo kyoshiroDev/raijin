@@ -91,6 +91,7 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
 2. Bot : `/start link_<code>` → `POST internal/bot/links` → confirmation. Code invalide/expiré/utilisé :
    même message. Telegram déjà lié à un autre compte → `BOT_ACCOUNT_ALREADY_LINKED`.
 3. Un compte Raijin ↔ un compte Telegram (unicité des deux côtés). Délier : app (`DELETE telegram/link`) ou `/unlink`.
+   Alertes on/off : app (`PATCH telegram/link` `{ alertsEnabled }`) ou `/alerts on|off` ; réactiver efface `blockedAt`.
 4. Quotas : non lié 5 analyses/jour par `telegramUserId` (configurable) ; lié = quotas de son plan (Gratuit,
    Essai, Pro), partagés avec l'app.
 5. Suivis via le bot = mêmes routes de service que l'app (limites du plan, e-mail vérifié requis).
@@ -149,14 +150,27 @@ venus du bot). Détail à ajouter dans docs/ANALYTICS.md (admin-analytics).
 - Production : refus de démarrer si `TELEGRAM_API_ROOT` ≠ officiel, si `BOT_TRANSPORT=fake`, si un secret manque.
 
 ## 11. Déploiement
-- Service `raijin-bot` dans `infra/docker-compose.yml`, **profil `bot`** (inactif tant que le bot n'existe pas),
-  lancé par l'utilisateur avec `infra/deploy.sh --bot`. Image commune (Dockerfile paramétré par l'app), `mem_limit`
-  192 Mo, `read_only`, `cap_drop: ALL`, healthcheck `GET /health`, réseaux interne + Traefik (webhook seulement).
-- Traefik : routeur `raijin-bot-webhook` `Host(API_DOMAIN) && Path(/telegram/webhook)` priorité 200, POST seulement ;
-  routeur de refus `/api/v1/internal/` (§4). Aucun changement aux routeurs MTC / XMR.
+Procédure complète : docs/DEPLOY.md A16 (et C3, C5, C8 pour le déploiement continu).
+- Service `raijin-bot` dans `infra/docker-compose.yml`, **profil `bot`**, lancé par `infra/deploy.sh --bot` (manuel) ou
+  par `release.sh` (déploiement continu) si l'image `raijin(-dev)/bot:<commit>` est livrée (variable GitHub
+  `RAIJIN_BOT_IMAGE=1`) et que `REDIS_BOT_PASSWORD` est renseigné. Secrets : section « Bot Telegram » de `infra/.env`
+  (interpolation : la porte n'accepte pas de nouvel `env_file`), seules variables transmises au conteneur. Image : cible `bot` du Dockerfile commun (`check-externals`,
+  utilisateur `node`, aucun `VOLUME` ni label). `mem_limit` 256 Mo (dev 192 Mo), 0,5 CPU, `pids_limit` 100,
+  `read_only`, `cap_drop: ALL`, journaux plafonnés, healthcheck `GET /health` (local), réseaux interne + Traefik
+  (webhook entrant, sortie vers api.telegram.org). Aucun port publié.
+- **Sans `TELEGRAM_BOT_TOKEN`** (production) : mode désactivé (`apps/bot/src/app/disabled.ts`) : santé 200, webhook 401,
+  aucun appel sortant, pas de boucle de redémarrage.
+- Traefik : routeur `raijin-bot-webhook` `Host(API_DOMAIN) && Path(/telegram/webhook)` priorité 200 (le bot répond 405
+  hors POST, 401 sans secret) ; aucun nouveau nom DNS. Routeurs de refus `raijin-api-internal-deny` /
+  `raijin-app-internal-deny` (`PathPrefix(/api/v1/internal/)`, priorité 900, sur API_DOMAIN et APP_DOMAIN) qui
+  réécrivent le chemin vers une route inexistante (404) : `ipAllowList` n'est pas un middleware admis par
+  `infra/lib/deploy_policy.py`. La garde de l'API (en-têtes de proxy, jeton) reste la barrière principale.
 - Redis : utilisateur ACL `raijin-bot` (`REDIS_BOT_PASSWORD`), clés et canaux `raijin-bot:*`.
-- Dev : `nx serve bot` en polling (token requis) ou `BOT_TRANSPORT=fake` + `nx run bot:fake-telegram`
-  (faux serveur Bot API local : enregistre les envois, injecte des updates), sans aucun compte.
+- Dev : un bot **distinct** (autre token), webhook `api-dev…/telegram/webhook` hors basicAuth. En local :
+  `nx serve bot` en polling (token requis) ou `BOT_TRANSPORT=fake` + `nx run bot:fake-telegram`, sans aucun compte.
+- CI (job `images`) : image construite, service démarré en mode désactivé derrière le Traefik factice
+  (`check-stack.sh` : santé, webhook 401/405, routes internes 404, ACL Redis), application complète en webhook sans
+  réseau (`check-bot-offline.sh`), bot du dev livré par la porte (`check-stack-dev.sh`).
 
 ## 12. Ce que fait l'utilisateur (au moment voulu, en tête de PROGRESS)
 1. @BotFather → `/newbot` → nom « Raijin Shield » → identifiant `RaijinShieldBot` (sinon `RaijinShield_bot`

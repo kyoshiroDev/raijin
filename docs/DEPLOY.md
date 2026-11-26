@@ -11,8 +11,8 @@ fois, en lisant ce qu'elle affiche avant de passer à la suivante.
   une fois la partie A comprise.
 
 Rappels :
-- les secrets ne vont **que** dans `infra/.env` et `infra/.env.api` sur le serveur (jamais dans Git, jamais dans un
-  ticket ou un chat) ;
+- les secrets ne vont **que** dans `infra/.env` et `infra/.env.api` (et `infra/.env.bench-api` pour le banc) sur le
+  serveur (jamais dans Git, jamais dans un ticket ou un chat) ;
 - c'est toi qui lances les commandes sur le VPS : aucun agent ne s'y connecte ;
 - chaque variable est décrite dans `docs/ENV.md` (le bloc « Production (VPS) » pour `infra/.env`) ;
 - **MyTradingCoach et XMR Trader tournent sur le même VPS** : aucune commande de ce guide ne les touche. Ne lance
@@ -30,9 +30,10 @@ Internet ──443──► Traefik (déjà là, MTC) ──► raijin-landing  
                                          ├──► raijin-web      (nginx)  app.raijinshield.com
                                          ├──► raijin-api      (Node)   api.raijinshield.com
                                          │                             + app.raijinshield.com/api/*  et  /t/*
-                                         └──► raijin-bench-*  (8 bis)  banc.raijinshield.com (mot de passe Traefik)
+                                         ├──► raijin-bench-*  (8 bis)  banc.raijinshield.com (mot de passe Traefik)
+                                         └──► raijin-bot      (Node)   api.raijinshield.com/telegram/webhook (A16)
                      réseau interne « raijin-internal » (sans accès extérieur) :
-                     raijin-postgres (bases raijin + raijin_bench) · raijin-redis
+                     raijin-postgres (bases raijin + raijin_bench) · raijin-redis · raijin-bot → raijin-api
 ```
 
 - Tout est dans `infra/` : `docker-compose.yml` (projet Compose `raijin`), `docker/Dockerfile` (images),
@@ -115,7 +116,7 @@ pour l'IPv6, s'il en a une).
 | A | *(vide)* | `<IP du VPS>` | prod | landing `raijinshield.com` |
 | A | `www` | `<IP du VPS>` | prod | redirection 301 vers `raijinshield.com` |
 | A | `app` | `<IP du VPS>` | prod | application |
-| A | `api` | `<IP du VPS>` | prod | API (webhook Stripe, images OG) |
+| A | `api` | `<IP du VPS>` | prod | API (webhook Stripe, images OG) et webhook du bot Telegram (`/telegram/webhook`, A16) |
 | A | `banc` | `<IP du VPS>` | prod | banc de test (phase 8 bis) |
 | A | `dev` | `<IP du VPS>` | dev | application dev `dev.raijinshield.com` (mot de passe, partie C) |
 | A | `api-dev` | `<IP du VPS>` | dev | API dev (webhook Stripe **test**, santé, images OG) |
@@ -400,6 +401,8 @@ priver MTC de mémoire. Vérifie en conditions réelles avec `docker stats --no-
 | `raijin-bench-api` (8 bis) | 384 Mo | 150 à 250 Mo | 0,75 |
 | `raijin-bench-web` (8 bis) | 48 Mo | 5 à 10 Mo | 0,25 |
 | **Total avec le banc** | **≈ 1,8 Go** | **≈ 450 à 850 Mo** | |
+| `raijin-bot` (A16) | 256 Mo (tas Node 160 Mo) | 60 à 120 Mo (15 Mo désactivé) | 0,5 |
+| **Total avec le banc et le bot** | **≈ 2,1 Go** | **≈ 520 à 970 Mo** | |
 | build (`deploy.sh`, temporaire) | — | 2 à 2,5 Go pendant 10 à 20 min | |
 
 Disque : ≈ 3 Go pour les images et le cache de build, plus les sauvegardes (7 jours) et la base.
@@ -487,6 +490,94 @@ Sauvegardes : `infra/backup.sh` sauvegarde `raijin_bench` avec `raijin` (A9) ; r
   A14). Contrôlé à chaque run du job CI `images` (`infra/ci/check-stack.sh`).
 - **Trivy** n'est qu'un rapport dans la CI : il deviendra **bloquant sur les vulnérabilités CRITICAL corrigeables**
   après la v1.
+
+## A16. Bot Telegram (`raijin-bot`, profil `bot`)
+
+Le bot (docs/BOT.md) tourne dans son propre conteneur, `raijin-bot` (image `raijin/bot`, cible `bot` du Dockerfile,
+utilisateur `node`, système de fichiers en lecture seule, 256 Mo, 0,5 CPU). Il n'a **ni base de données ni clé
+Solana** : tout passe par les routes internes de l'API, `http://raijin-api:3000/api/v1/internal/bot/*`, sur le réseau
+Docker interne, avec le jeton `BOT_SERVICE_TOKEN`.
+
+```
+Telegram ──HTTPS──► Traefik ──Host(api.raijinshield.com) && Path(/telegram/webhook)──► raijin-bot :3300
+                                                                                        │ réseau interne
+raijin-api :3000 ◄──── /api/v1/internal/bot/* (Bearer BOT_SERVICE_TOKEN) ─────────────────┘
+raijin-redis ◄──── utilisateur ACL raijin-bot (clés raijin-bot:* seulement)
+```
+
+- **URL du webhook** : `https://api.raijinshield.com/telegram/webhook` (dev : `https://api-dev.raijinshield.com/telegram/webhook`).
+  Chemin dédié sur le nom de l'API déjà en place : **aucun enregistrement DNS ni certificat de plus**. Seul ce chemin
+  exact est routé vers le bot (routeur `raijin-bot-webhook`, priorité 200) ; `/health` du bot n'est jamais exposé.
+  Sans l'en-tête `X-Telegram-Bot-Api-Secret-Token` correct : **401**, rien n'est lu ; hors `POST` : 405.
+- **`setWebhook` est fait par le bot lui-même** à chaque démarrage (URL ci-dessus, `secret_token` =
+  `TELEGRAM_WEBHOOK_SECRET`, types de mises à jour limités). Tu n'as aucune commande à lancer chez Telegram.
+- **Routes internes jamais publiques** : `https://api…/api/v1/internal/…` et `https://app…/api/v1/internal/…`
+  répondent **404** (routeurs de refus prioritaires sur `raijin-api`, contrôlés par `deploy.sh`, `release.sh` et la CI).
+  En plus, l'API refuse toute requête interne portant `X-Forwarded-For` (posé par Traefik) et sans le bon jeton.
+- **Sans `TELEGRAM_BOT_TOKEN`** : le conteneur démarre en **mode désactivé** (santé 200, webhook 401, aucun appel à
+  Telegram ni à l'API, pas de boucle de redémarrage). Utile pour préparer l'infrastructure avant de créer le bot.
+
+### Ce que tu fais (une fois)
+
+Les secrets du bot vont dans une **section « Bot Telegram » du fichier `infra/.env`** (déploiement continu :
+`/srv/raijin/<env>/env/.env`), pas dans un fichier à part : la porte de déploiement n'accepte que les fichiers de
+variables déjà connus (C0). Le compose ne transmet au conteneur du bot **que** ces variables-là (jamais les mots de
+passe Postgres ni celui de l'API).
+
+1. **Créer le bot** dans Telegram : <https://t.me/BotFather> → `/newbot` → nom « Raijin Shield » → identifiant
+   `RaijinShieldBot` (pris ? `RaijinShield_bot` ou `RaijinShieldAppBot`, et reporte-le dans `TELEGRAM_BOT_USERNAME`).
+   BotFather affiche le **token** : copie-le **seulement** dans `TELEGRAM_BOT_TOKEN` de `infra/.env` sur le VPS (jamais
+   ailleurs). Puis `/setuserpic` avec `libs/brand/icons/mark-512.png`. Pour le **dev**, crée un **second bot**
+   (ex. `RaijinShieldDevBot`) : un token n'a qu'un webhook, celui du dev volerait celui de la production
+   (`deploy.sh --env dev --bot` refuse `RaijinShieldBot` en dev).
+2. **Secrets** (une valeur par commande, jamais réutilisée entre dev et prod) :
+
+   | Variable | Fichier | Commande / source |
+   |---|---|---|
+   | `REDIS_BOT_PASSWORD` | `infra/.env` | `openssl rand -hex 32` (différent de `REDIS_PASSWORD` et `REDIS_BENCH_PASSWORD`) |
+   | `TELEGRAM_BOT_TOKEN` | `infra/.env` | BotFather (étape 1) |
+   | `TELEGRAM_WEBHOOK_SECRET` | `infra/.env` | `openssl rand -hex 32` |
+   | `BOT_SERVICE_TOKEN` | `infra/.env` **et** `infra/.env.api` (même valeur) | `openssl rand -hex 32` |
+   | `BOT_LOG_SALT` | `infra/.env` | `openssl rand -hex 32` |
+   | `TELEGRAM_BOT_USERNAME` | `infra/.env` et `infra/.env.api` | identifiant choisi à l'étape 1 (public, sans @) |
+
+   ```bash
+   cd /opt/raijin
+   nano infra/.env            # ajoute la section « Bot Telegram » (modèle : docs/ENV.md, bloc « Production (VPS) »)
+   nano infra/.env.api        # BOT_SERVICE_TOKEN (même valeur) et TELEGRAM_BOT_USERNAME
+   ```
+   Imposées par le compose (inutile de les écrire) : `NODE_ENV`, `BOT_PORT`, `BOT_TRANSPORT=webhook`,
+   `TELEGRAM_API_ROOT` (officielle), `BOT_WEBHOOK_URL`, `RAIJIN_API_INTERNAL_URL`, `BOT_REDIS_URL`, `BOT_BULLMQ_PREFIX`,
+   `APP_URL`, `API_URL`, `LANDING_URL`.
+3. **Déploiement manuel** (partie A) : `infra/deploy.sh --bot` (combinable avec `--bench` ; dev : `--env dev --bot`,
+   fichiers `infra/.env.dev` et `infra/.env.dev.api`). Le script vérifie la section « Bot Telegram » (mot de passe
+   Redis, secret du webhook, longueur des secrets, même `BOT_SERVICE_TOKEN` que l'API, sans jamais les afficher),
+   construit `raijin-bot`, le démarre, puis contrôle `GET /telegram/webhook` → 405, `POST` sans secret → 401 et
+   `/api/v1/internal/…` → 404. Les déploiements suivants se font aussi avec `--bot`, sinon le bot garde son ancienne image.
+4. **Déploiement continu** (partie C) : ajoute la même section à `/srv/raijin/<env>/env/.env` (et `BOT_SERVICE_TOKEN`,
+   `TELEGRAM_BOT_USERNAME` à `.env.api`). **Puis, dans cet ordre** :
+   1. mets à jour les scripts figés du VPS (C8 : la nouvelle `lib/deploy_policy.py` accepte l'image `bot`,
+      `deploy-gate.sh` rend le profil `bot`, `release.sh` le démarre) ;
+   2. GitHub → Settings → Secrets and variables → Actions → **Variables** : `RAIJIN_BOT_IMAGE` = `1`.
+   Avant ces deux étapes, aucune image du bot n'est livrée (une porte plus ancienne refuserait l'archive) et Raijin se
+   déploie comme avant. Ensuite, `release.sh` démarre `raijin-bot` à chaque livraison dès que `REDIS_BOT_PASSWORD` est
+   renseigné ; une configuration du bot incomplète (mot de passe Redis trop court, jeton de service différent de celui
+   de l'API) laisse le bot de côté avec un avertissement, sans bloquer Raijin.
+5. **Vérifications** :
+   ```bash
+   docker ps --filter name=raijin-bot --format '{{.Names}} {{.Status}}'   # « Up … (healthy) »
+   docker logs --tail 50 raijin-bot                                       # « bot prêt (webhook) » (jamais le token)
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST https://api.raijinshield.com/telegram/webhook          # 401
+   curl -s -o /dev/null -w '%{http_code}\n' https://api.raijinshield.com/api/v1/internal/bot/links          # 404
+   ```
+   Dans Telegram : `/start` au bot → message d'accueil. Si le bot ne répond pas : `docker logs raijin-bot` (« setWebhook
+   en échec » : token faux ou révoqué ; « Configuration du bot invalide » : la variable est citée, jamais sa valeur ;
+   « Bot Raijin désactivé » : `TELEGRAM_BOT_TOKEN` vide).
+6. **Arrêter le bot** sans rien supprimer : `docker stop raijin-bot` (il redémarre au prochain déploiement avec
+   `--bot`). Révoquer le token : BotFather → `/mybots` → bot → API Token → Revoke, puis nouveau token dans `infra/.env`.
+
+Limite (A15, réseau Traefik partagé) : un conteneur du réseau de Traefik peut joindre `raijin-bot:3300` et
+`raijin-api:3000` sans Traefik ; le webhook reste protégé par son secret et les routes internes par le jeton de service.
 
 ---
 
@@ -718,7 +809,8 @@ tests (`apps/web-e2e/scripts/serve-landing.mjs`) applique la même règle.
 | Stripe | **mode test** obligatoire (clé live refusée) | test puis réel (A7) |
 | E-mails | jamais envoyés : capturés par Mailpit, `https://dev.raijinshield.com/_mailpit/` | Resend |
 | GA4 / Search Console | désactivés | activés |
-| Mémoire max | ≈ 0,9 Go (Postgres 256 Mo, Redis 96 Mo, API 384 Mo, statiques 2 × 48 Mo, Mailpit 64 Mo) | ≈ 1,4 Go (A13) |
+| Mémoire max | ≈ 0,9 Go (Postgres 256 Mo, Redis 96 Mo, API 384 Mo, statiques 2 × 48 Mo, Mailpit 64 Mo) ; + 192 Mo avec le bot | ≈ 1,4 Go (A13) ; + 256 Mo avec le bot |
+| Bot Telegram (A16) | bot **distinct** (autre token), webhook `api-dev…/telegram/webhook` hors basicAuth | `api.raijinshield.com/telegram/webhook` |
 | Sauvegarde avant migration | non (données de test) | oui (`backup.sh --no-offsite`) |
 
 Chaîne (`.github/workflows/deploy.yml`, scripts figés `/opt/raijin-deploy/infra/`) :
@@ -859,6 +951,8 @@ DEPLOY_GIT_REMOTE=git@github.com:<ton-compte>/raijin.git
 ```
 
 - Le banc n'est déployé que si `/srv/raijin/prod/env/.env.bench-api` existe.
+- Le bot Telegram n'est démarré que si `REDIS_BOT_PASSWORD` est renseigné dans `/srv/raijin/<env>/env/.env` (section
+  « Bot Telegram », A16) **et** que son image est livrée (variable GitHub `RAIJIN_BOT_IMAGE=1`, après C8).
 - Sauvegardes en prod : `deploy-prod` doit pouvoir écrire dans `BACKUP_DIR` : `sudo chown deploy-prod: /var/backups/raijin`.
   Si les unités systemd de A9 et A11 tournent, fais-les pointer vers les copies figées et les nouveaux fichiers :
   ```bash
@@ -943,6 +1037,7 @@ ls -l /opt/raijin-deploy/infra /opt/raijin-deploy/infra/lib     # tout appartien
    | Variables | `DEPLOY_HOST` | **obligatoire** : IPv4 du VPS |
    | Variables | `GA4_MEASUREMENT_ID`, `GOOGLE_SITE_VERIFICATION` | facultatives, valeurs publiques de la landing de prod |
    | Variables | `DEPLOY_USER_DEV`, `DEPLOY_USER_PROD`, `DEPLOY_PORT` | seulement si différents de `deploy-dev`, `deploy-prod` et `22` |
+   | Variables | `RAIJIN_BOT_IMAGE` | `1` pour livrer l'image du bot Telegram, **après** la mise à jour des scripts figés (C8, A16) |
 
    Supprime l'ancien secret `DEPLOY_SSH_KEY_PROD` s'il existe (plus aucune clé de déploiement de prod dans GitHub).
 6. **Settings → Actions → General → Workflow permissions** : choisis **« Read repository contents and packages
@@ -1018,6 +1113,9 @@ Déploiement manuel sans GitHub (dépannage) : depuis le dépôt cloné, `infra/
 Quand une livraison contient un `deploy-gate.sh`, `release.sh`, `backup.sh`, `watchdog.sh`, `lib/common.sh` ou
 `lib/deploy_policy.py` différent de la copie du VPS, le déploiement affiche « Scripts de déploiement à mettre à jour ».
 Après avoir relu le changement sur GitHub, refais C4 (le déploiement en cours a utilisé les anciens scripts).
+
+Bot Telegram (A16) : la politique figée doit connaître l'image `bot` **avant** que la variable `RAIJIN_BOT_IMAGE=1`
+soit posée ; sinon la porte refuse l'archive (« étiquette refusée »), sans rien changer en service.
 
 ## C9. Ressources du VPS
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI uniquement (job « images » de .github/workflows/ci.yml) : génère infra/.env, infra/.env.api,
-# infra/.env.bench-api et l'environnement dev ($RUNNER_TEMP/raijin-deploy/dev/env/.env et .env.api) avec des
+# infra/.env.bench-api (section « Bot Telegram » de infra/.env SANS token : mode désactivé, aucun appel à Telegram) et l'environnement dev ($RUNNER_TEMP/raijin-deploy/dev/env/.env et .env.api) avec des
 # valeurs FACTICES tirées au hasard (jamais de vrai secret, aucun service externe). Les valeurs aléatoires sont
 # masquées dans les journaux GitHub ; les variables d'interpolation de Compose sont exportées dans $GITHUB_ENV
 # pour docker buildx bake. Ne jamais lancer sur le VPS.
@@ -30,6 +30,11 @@ declare -A compose_vars=(
   [BENCH_DB_PASSWORD]="$(rand_hex)"
   [REDIS_PASSWORD]="$(rand_hex)"
   [REDIS_BENCH_PASSWORD]="$(rand_hex)"
+  [REDIS_BOT_PASSWORD]="$(rand_hex)"
+  # Bot Telegram : aucun token (jamais de vrai bot en CI) → raijin-bot en mode désactivé derrière le Traefik factice ;
+  # l'application complète (webhook, sans réseau) est testée par infra/ci/check-bot-offline.sh.
+  [TELEGRAM_BOT_TOKEN]=""
+  [TELEGRAM_BOT_USERNAME]=RaijinShieldBot
   [GA4_MEASUREMENT_ID]=""
   [GOOGLE_SITE_VERIFICATION]=""
   [BACKUP_DIR]="$RUNNER_TEMP/raijin-backups"
@@ -100,8 +105,8 @@ echo "infra/.env, infra/.env.api et infra/.env.bench-api factices générés."
 # passe Redis du dev y sont exportés (contrôles de check-stack-dev.sh).
 dev_env_dir="$RUNNER_TEMP/raijin-deploy/dev/env"
 mkdir -p "$dev_env_dir"
-dev_pass="$(rand_hex)" dev_redis="$(rand_hex)" dev_pg="$(rand_hex)" dev_db="$(rand_hex)" dev_bench_db="$(rand_hex)"
-for v in "$dev_pass" "$dev_redis" "$dev_pg" "$dev_db" "$dev_bench_db"; do echo "::add-mask::$v"; done
+dev_pass="$(rand_hex)" dev_redis="$(rand_hex)" dev_pg="$(rand_hex)" dev_db="$(rand_hex)" dev_bench_db="$(rand_hex)" dev_bot_redis="$(rand_hex)"
+for v in "$dev_pass" "$dev_redis" "$dev_pg" "$dev_db" "$dev_bench_db" "$dev_bot_redis"; do echo "::add-mask::$v"; done
 {
   echo "RAIJIN_NAME=raijin-dev"
   # Réseau d'entrée propre au dev (rejoint par le Traefik factice dans test-dev-env.sh), jamais celui de la prod.
@@ -115,6 +120,9 @@ for v in "$dev_pass" "$dev_redis" "$dev_pg" "$dev_db" "$dev_bench_db"; do echo "
   echo "RAIJIN_DB_PASSWORD=$dev_db"
   echo "BENCH_DB_PASSWORD=$dev_bench_db"
   echo "REDIS_PASSWORD=$dev_redis"
+  echo "REDIS_BOT_PASSWORD=$dev_bot_redis"
+  echo "TELEGRAM_BOT_TOKEN="
+  echo "TELEGRAM_BOT_USERNAME=RaijinShieldDevBot"
   printf "DEV_BASIC_AUTH_USERS='%s'\n" "ci:$(openssl passwd -apr1 "$dev_pass")"
 } >"$dev_env_dir/.env"
 printf 'DEV_CI_BASIC_AUTH=%s\n' "ci:$dev_pass" >>"$GITHUB_ENV"

@@ -127,6 +127,31 @@ else
   ko "api-dev : webhook Stripe → $code (réponse de l'API attendue, sans basicAuth)"
 fi
 
+echo "== Routes internes et bot Telegram du dev"
+# Routes de service du bot : jamais servies par Traefik, même avec le mot de passe du dev (routeur de refus → 404).
+check api-dev.raijinshield.com /api/v1/internal/bot/links 404 '!www-authenticate'
+AUTH=1 check dev.raijinshield.com /api/v1/internal/bot/links 404
+if docker inspect raijin-dev-bot >/dev/null 2>&1; then
+  state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' raijin-dev-bot)"
+  [[ "$state" == "running healthy" ]] && ok "raijin-dev-bot $state" || ko "raijin-dev-bot : $state"
+  nets="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' raijin-dev-bot)"
+  [[ "$nets" == "raijin-dev-edge raijin-dev-internal " ]] && ok "raijin-dev-bot : réseaux $nets" || ko "raijin-dev-bot : réseaux inattendus ($nets)"
+  mem="$(docker inspect -f '{{.HostConfig.Memory}}' raijin-dev-bot)"
+  [[ "$mem" == $((192 * 1024 * 1024)) ]] && ok "raijin-dev-bot : 192 Mo" || ko "raijin-dev-bot : mémoire $mem"
+  # Webhook hors basicAuth (Telegram ne peut pas en envoyer) : 401 du bot sans secret, jamais de www-authenticate.
+  METHOD=POST HDR='Content-Type: application/json' check api-dev.raijinshield.com /telegram/webhook 401 '!www-authenticate' 'x-robots-tag: noindex'
+  grep -q '"code":"UNAUTHORIZED"' "$tmp/body" && ok "api-dev : webhook routé vers raijin-dev-bot" || ko "api-dev : webhook, réponse inattendue"
+  # Le bot du dev ne joint pas l'API de la prod.
+  if docker exec raijin-dev-bot node -e "fetch('http://$prod_api_ip:3000/api/v1/health',{signal:AbortSignal.timeout(4000)}).then(()=>process.exit(0),()=>process.exit(1))"; then
+    ko "le bot dev joint l'API de la prod"
+  else
+    ok "le bot dev ne joint pas l'API de la prod"
+  fi
+  envs="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' raijin-dev-bot)"
+  grep -qx 'BOT_WEBHOOK_URL=https://api-dev.raijinshield.com/telegram/webhook' <<<"$envs" && ok "bot dev : webhook api-dev" || ko "bot dev : BOT_WEBHOOK_URL inattendue"
+  unset envs
+fi
+
 echo "== Production intacte"
 HDR='X-Raijin-Robots: deny' check raijinshield.com /robots.txt 200 '!x-robots-tag'
 if grep -q '^Disallow: /$' "$tmp/body"; then ko "prod : l'en-tête interne a changé robots.txt"; else ok "prod : robots.txt de la landing inchangé (en-tête interne ignoré)"; fi

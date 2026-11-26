@@ -14,7 +14,7 @@ Les noms de variables suivent `docs/ENV.md`.
 | `STRIPE_SECRET_KEY` | Stripe (test) | https://dashboard.stripe.com/test/apikeys (« sk_test_… ») — service pas encore créé | apps/api | [ ] |
 | `STRIPE_WEBHOOK_SECRET` | Stripe (test) | https://dashboard.stripe.com/test/webhooks → endpoint → secret de signature — service pas encore créé | apps/api | [ ] |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Google Cloud | https://console.cloud.google.com/iam-admin/serviceaccounts → compte de service → Clés → JSON — service pas encore créé | apps/api (admin-analytics) | [ ] |
-| `TELEGRAM_BOT_TOKEN` | Telegram (@BotFather) | Dans Telegram : https://t.me/BotFather → `/newbot` (nom « Raijin Shield », identifiant `RaijinShieldBot`) → message de BotFather « Use this token to access the HTTP API » ; plus tard : `/mybots` → ton bot → **API Token**. Service pas encore créé (docs/BOT.md §12) | apps/bot uniquement | [ ] |
+| `TELEGRAM_BOT_TOKEN` | Telegram (@BotFather) | Dans Telegram : https://t.me/BotFather → `/newbot` (nom « Raijin Shield », identifiant `RaijinShieldBot`) → message de BotFather « Use this token to access the HTTP API » ; plus tard : `/mybots` → ton bot → **API Token**. Service pas encore créé (docs/BOT.md §12). VPS : section « Bot Telegram » de `infra/.env` (ou `/srv/raijin/<env>/env/.env`, docs/DEPLOY.md A16) ; **un bot distinct pour le dev** (ex. `RaijinShieldDevBot`), jamais le token de la prod | apps/bot uniquement | [ ] |
 | `SENTRY_DSN_API` / `SENTRY_DSN_WEB` | Sentry | https://sentry.io/settings/projects/ → projet → Client Keys (DSN) — service pas encore créé | apps/api / apps/web | [ ] |
 
 ## Secrets générés localement (aucun service)
@@ -25,10 +25,10 @@ Les noms de variables suivent `docs/ENV.md`.
 | `JWT_ACCESS_SECRET` | `openssl rand -base64 48` | apps/api | [ ] |
 | `COOKIE_SECRET` | `openssl rand -base64 32` | apps/api | [ ] |
 | `TOTP_ENCRYPTION_KEY` | `openssl rand -base64 32` | apps/api | [ ] |
-| `TELEGRAM_WEBHOOK_SECRET` | `openssl rand -hex 32` (caractères autorisés par Telegram : A-Z a-z 0-9 _ -) | apps/bot (envoyé à Telegram par `setWebhook`, vérifié à chaque webhook) | [ ] |
-| `BOT_SERVICE_TOKEN` | `openssl rand -hex 32` — **même valeur** dans l'env de apps/api et de apps/bot | apps/api + apps/bot (routes internes) | [ ] |
-| `BOT_LOG_SALT` | `openssl rand -hex 32` | apps/bot (hachage des chat id dans les journaux) | [ ] |
-| `REDIS_BOT_PASSWORD` | `openssl rand -hex 32` (dans `infra/.env`, différent de `REDIS_PASSWORD`) | raijin-redis (utilisateur ACL raijin-bot) + apps/bot | [ ] |
+| `TELEGRAM_WEBHOOK_SECRET` | `openssl rand -hex 32` (caractères autorisés par Telegram : A-Z a-z 0-9 _ -) | apps/bot (envoyé à Telegram par `setWebhook` au démarrage du bot, vérifié à chaque webhook) ; VPS : `infra/.env` (section « Bot Telegram ») | [ ] |
+| `BOT_SERVICE_TOKEN` | `openssl rand -hex 32` — **même valeur** dans l'env de apps/api et de apps/bot | apps/api + apps/bot (routes internes) ; VPS : `infra/.env.api` **et** `infra/.env` (comparés par `deploy.sh --bot` et `release.sh`) | [ ] |
+| `BOT_LOG_SALT` | `openssl rand -hex 32` | apps/bot (hachage des chat id dans les journaux) ; VPS : `infra/.env` (section « Bot Telegram ») | [ ] |
+| `REDIS_BOT_PASSWORD` | `openssl rand -hex 32` (dans `infra/.env`, différent de `REDIS_PASSWORD` et de `REDIS_BENCH_PASSWORD` ; une valeur propre au dev) | raijin-redis (utilisateur ACL raijin-bot) + raijin-bot (URL imposée par le compose) | [ ] |
 | `VAPID_PRIVATE_KEY` (+ `VAPID_PUBLIC_KEY`) | `npx web-push generate-vapid-keys` | apps/api | [ ] |
 
 > **Clés Helius reportées par décision de l'utilisateur (2026-11-25)** : les variables `HELIUS_API_KEY` et `BENCH_HELIUS_API_KEY` existent (vides) dans `.env.example` et `.env` ; l'utilisateur y collera les clés lui-même plus tard, puis cochera ces deux lignes. Les deux clés sont facultatives au démarrage (`z.string().optional()`, valeur vide ou factice → `null`) : l'API et le banc démarrent sans elles. Suivi dans la section « À brancher » de `docs/PROGRESS.md`.
