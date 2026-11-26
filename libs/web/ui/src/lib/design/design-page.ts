@@ -6,6 +6,7 @@ import { RjCard } from '../card/card';
 import { RjCheckbox } from '../checkbox/checkbox';
 import { RjInputField } from '../input-field/input-field';
 import { RjLogo } from '../logo/logo';
+import { RjHeaderShortcuts } from '../navigation/header-shortcuts';
 import { type RjNavItem } from '../navigation/nav-item';
 import { RjSidebar } from '../navigation/sidebar';
 import { RjTabBar } from '../navigation/tab-bar';
@@ -36,6 +37,7 @@ interface DemoToken {
     RjButton,
     RjCard,
     RjCheckbox,
+    RjHeaderShortcuts,
     RjInputField,
     RjLogo,
     RjSidebar,
@@ -68,7 +70,10 @@ export class DesignPage {
     { label: 'Alertes', path: '/alertes', icon: 'alertes', badge: 3 },
     { label: 'Compte', path: '/compte', icon: 'compte' },
   ];
-  protected readonly secondaryNav: readonly RjNavItem[] = [{ label: 'Scan de wallet', path: '/wallet', icon: 'wallet' }];
+  protected readonly secondaryNav: readonly RjNavItem[] = [
+    { label: 'Radar', path: '/radar', icon: 'radar', tag: 'Pro' },
+    { label: 'Scan de wallet', path: '/wallet', icon: 'wallet' },
+  ];
 
   protected readonly swatches = [
     { name: 'base', className: 'bg-base' },

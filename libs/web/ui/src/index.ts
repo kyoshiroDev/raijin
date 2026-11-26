@@ -12,6 +12,7 @@ export * from './lib/logo/logo';
 export * from './lib/mascot/mascot';
 export * from './lib/navigation/nav-item';
 export * from './lib/navigation/tab-bar';
+export * from './lib/navigation/header-shortcuts';
 export * from './lib/navigation/sidebar';
 export * from './lib/navigation/app-shell';
 export * from './lib/navigation/desktop-viewport';

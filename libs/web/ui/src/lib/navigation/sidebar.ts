@@ -42,7 +42,10 @@ import { badgeText, currentPath, isNavItemActive, type RjNavItem } from './nav-i
                     [class.text-ink-muted]="!active"
                   >
                     <rj-icon [name]="item.icon" [size]="20" />
-                    <span [class.sr-only]="collapsed()" [attr.title]="collapsed() ? null : item.label" class="min-w-0 flex-1 truncate">{{ item.label }}@if (badge(item)) {<span class="sr-only">, {{ item.badge }} non lues</span>}</span>
+                    <span [class.sr-only]="collapsed()" [attr.title]="collapsed() ? null : item.label" class="min-w-0 flex-1 truncate">{{ item.label }}@if (badge(item)) {<span class="sr-only">, {{ item.badge }} non lues</span>}@if (item.tag) {<span class="sr-only">, {{ item.tag }}</span>}</span>
+                    @if (item.tag && !collapsed()) {
+                      <span aria-hidden="true" class="inline-flex shrink-0 items-center rounded-sm border border-line-strong px-1.5 text-label font-semibold text-ink-muted">{{ item.tag }}</span>
+                    }
                     @if (badge(item); as count) {
                       <span
                         aria-hidden="true"

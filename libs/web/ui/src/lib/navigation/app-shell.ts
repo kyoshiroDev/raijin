@@ -7,6 +7,7 @@ import { RjToastList } from '../toast/toast';
 import { RjToastService } from '../toast/toast.service';
 import { desktopViewport } from './desktop-viewport';
 import { badgeText, type RjNavItem } from './nav-item';
+import { RjHeaderShortcuts } from './header-shortcuts';
 import { RjSidebar } from './sidebar';
 import { RjTabBar } from './tab-bar';
 
@@ -18,7 +19,7 @@ const COLLAPSE_KEY = 'rj.sidebar.collapsed';
  */
 @Component({
   selector: 'rj-app-shell',
-  imports: [RjIcon, RjLogo, RjSidebar, RjTabBar, RjToastList, RouterLink],
+  imports: [RjHeaderShortcuts, RjIcon, RjLogo, RjSidebar, RjTabBar, RjToastList, RouterLink],
   template: `
     <a
       href="#rj-main"
@@ -47,21 +48,37 @@ const COLLAPSE_KEY = 'rj.sidebar.collapsed';
               <rj-logo [decorative]="true" />
             </a>
           }
-          <button
-            type="button"
-            class="relative ml-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted transition-colors duration-150 ease-raijin hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-            [attr.aria-label]="notificationsLabel()"
-            (click)="notifications.emit()"
-          >
-            <rj-icon name="bell" [size]="20" />
-            @if (notificationBadge(); as count) {
-              <span
-                aria-hidden="true"
-                class="tabular absolute top-1.5 right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-label text-on-thunder"
-                >{{ count }}</span
-              >
+          <div class="ml-auto flex items-center gap-1">
+            @if (desktop() !== true && secondaryItems().length) {
+              <!-- Raccourcis vers les entrées secondaires (< 1024 px) : chunk différé, place réservée (CLS 0). -->
+              <div class="flex items-center gap-1 lg:hidden">
+                @defer (on idle) {
+                  <rj-header-shortcuts [items]="secondaryItems()" />
+                } @placeholder {
+                  <div aria-hidden="true" class="flex items-center gap-1">
+                    @for (item of secondaryItems(); track item.path) {
+                      <span class="size-11"></span>
+                    }
+                  </div>
+                }
+              </div>
             }
-          </button>
+            <button
+              type="button"
+              class="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted transition-colors duration-150 ease-raijin hover:bg-surface-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              [attr.aria-label]="notificationsLabel()"
+              (click)="notifications.emit()"
+            >
+              <rj-icon name="bell" [size]="20" />
+              @if (notificationBadge(); as count) {
+                <span
+                  aria-hidden="true"
+                  class="tabular absolute top-1.5 right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-label text-on-thunder"
+                  >{{ count }}</span
+                >
+              }
+            </button>
+          </div>
         </div>
       </header>
       }
@@ -89,7 +106,7 @@ export class RjAppShell {
 
   /** Entrées principales : barre d'onglets (4 max) et haut de la barre latérale. */
   readonly items = input.required<readonly RjNavItem[]>();
-  /** Entrées secondaires, visibles seulement dans la barre latérale desktop. */
+  /** Entrées secondaires : bas de la barre latérale desktop, raccourcis (icônes) du header sous 1024 px. */
   readonly secondaryItems = input<readonly RjNavItem[]>([]);
   readonly notificationCount = input(0);
   readonly notifications = output<void>();

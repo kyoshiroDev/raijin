@@ -12,8 +12,9 @@ export const NAV_ITEMS: readonly RjNavItem[] = [
   { label: 'Compte', path: '/compte', icon: 'compte' },
 ];
 
-/** Entrées visibles seulement dans la barre latérale desktop. */
+/** Entrées secondaires : barre latérale desktop, raccourcis du header sous 1024 px. */
 export const SECONDARY_NAV_ITEMS: readonly RjNavItem[] = [
+  { label: 'Radar', path: '/radar', icon: 'radar', tag: 'Pro' },
   { label: 'Scan de wallet', path: '/wallet', icon: 'wallet' },
 ];
 

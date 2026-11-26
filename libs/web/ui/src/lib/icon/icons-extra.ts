@@ -7,6 +7,7 @@ import {
   MailCheck,
   Pause,
   Play,
+  Radar,
   SlidersHorizontal,
   Smartphone,
   Trash2,
@@ -14,7 +15,7 @@ import {
 } from 'lucide';
 
 /**
- * Icônes des écrans chargés à la demande (compte, abonnement, suivis, alertes, wallet).
+ * Icônes des écrans chargés à la demande (compte, abonnement, suivis, alertes, wallet, radar).
  * Chunk séparé, importé dynamiquement par `RjIcon` à la première icône absente du registre initial
  * (docs/ARCHITECTURE.md §10.6, G2). Ne pas importer statiquement depuis le bundle initial.
  */
@@ -30,4 +31,5 @@ export const RjExtraIcons = {
   filter: SlidersHorizontal,
   checkAll: CheckCheck,
   smartphone: Smartphone,
+  radar: Radar,
 } as const satisfies Record<string, IconNode>;
