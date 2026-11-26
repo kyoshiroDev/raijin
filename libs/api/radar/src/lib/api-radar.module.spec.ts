@@ -1,7 +1,24 @@
+import { Test } from '@nestjs/testing';
+import { JobRegistry } from '@raijin/api-alerts';
+import { ApiCoreModule, testConfig } from '@raijin/api-core';
+import { ApiPrismaModule } from '@raijin/api-prisma';
 import { ApiRadarModule } from './api-radar.module';
+import { RadarCollector, UnavailableRadarCollector } from './collector/radar-collector.port';
+import { RadarJobsService } from './jobs/radar-jobs.service';
 
 describe('ApiRadarModule', () => {
-  it('est exporté (squelette v1.1, rempli par nestjs-api)', () => {
-    expect(ApiRadarModule).toBeDefined();
+  it('se compile avec le socle, déclare ses jobs et fournit un collecteur sans appel externe par défaut', async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [ApiCoreModule.forRoot(testConfig()), ApiPrismaModule, ApiRadarModule] }).compile();
+    await moduleRef.init();
+    expect(moduleRef.get(RadarJobsService)).toBeInstanceOf(RadarJobsService);
+    const collector = moduleRef.get(RadarCollector, { strict: false });
+    expect(collector).toBeInstanceOf(UnavailableRadarCollector);
+    expect(await collector.discover()).toEqual({ candidates: [], failures: [{ source: 'dexscreener', code: 'RADAR_COLLECTOR_UNAVAILABLE' }] });
+    expect(await collector.check([])).toMatchObject({ results: [] });
+    const registry = moduleRef.get(JobRegistry, { strict: false });
+    expect(registry.get('radar-discover')?.queue).toBe('radar');
+    expect(registry.get('radar-check')?.queue).toBe('radar');
+    expect(registry.get('radar-purge')?.queue).toBe('maintenance');
+    await moduleRef.close();
   });
 });

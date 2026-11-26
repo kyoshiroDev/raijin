@@ -213,6 +213,43 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ WALLET_SCAN_CACHE_TTL_NO_KEY_S: '601' })).toThrow(/WALLET_SCAN_CACHE_TTL_NO_KEY_S/);
   });
 
+  it('radar : défauts sûrs (désactivé en test, actif ailleurs), valeur vide = défaut', () => {
+    const test = loadConfig({ NODE_ENV: 'test' }).radar;
+    expect(test).toEqual({
+      enabled: false,
+      discoverSeconds: 120,
+      checkSeconds: 60,
+      checksPerTick: 4,
+      maxNewPerHour: 60,
+      recheckAfterMinutes: [60, 360],
+      windowHours: 24,
+      refreshMinutes: 5,
+      rugcheckPerMinute: 6,
+      retentionDays: 7,
+    });
+    expect(loadConfig({ ...prodEnv }).radar.enabled).toBe(true);
+    expect(loadConfig({ ...prodEnv, RADAR_ENABLED: '0' }).radar.enabled).toBe(false);
+    expect(loadConfig({ NODE_ENV: 'development' }).radar.enabled).toBe(true);
+    const empty = loadConfig({ NODE_ENV: 'test', RADAR_ENABLED: '', RADAR_CHECKS_PER_TICK: ' ', RADAR_RECHECK_AFTER_MINUTES: '' }).radar;
+    expect(empty).toMatchObject({ enabled: false, checksPerTick: 4, recheckAfterMinutes: [60, 360] });
+    expect(loadConfig({ NODE_ENV: 'test', RADAR_RECHECK_AFTER_MINUTES: ' 30 , 120,600' }).radar.recheckAfterMinutes).toEqual([30, 120, 600]);
+  });
+
+  it('radar : plafonds et cohérence (débit RugCheck, fenêtre, rétention)', () => {
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_CHECKS_PER_TICK: '31' })).toThrow(/RADAR_CHECKS_PER_TICK/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_DISCOVER_SECONDS: '10' })).toThrow(/RADAR_DISCOVER_SECONDS/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_RUGCHECK_PER_MIN: '16' })).toThrow(/RADAR_RUGCHECK_PER_MIN/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_WINDOW_HOURS: '73' })).toThrow(/RADAR_WINDOW_HOURS/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_REFRESH_MINUTES: '0' })).toThrow(/RADAR_REFRESH_MINUTES/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_RECHECK_AFTER_MINUTES: '360,60' })).toThrow(/RADAR_RECHECK_AFTER_MINUTES/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_RECHECK_AFTER_MINUTES: 'une heure' })).toThrow(/RADAR_RECHECK_AFTER_MINUTES/);
+    // 8 contrôles toutes les 60 s > 6 rapports RugCheck par minute.
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_CHECKS_PER_TICK: '8' })).toThrow(/RADAR_CHECKS_PER_TICK : dépasse RADAR_RUGCHECK_PER_MIN/);
+    expect(loadConfig({ NODE_ENV: 'test', RADAR_CHECKS_PER_TICK: '8', RADAR_CHECK_SECONDS: '120' }).radar.checksPerTick).toBe(8);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_WINDOW_HOURS: '6' })).toThrow(/RADAR_RECHECK_AFTER_MINUTES : chaque recontrôle/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_WINDOW_HOURS: '48', RADAR_RETENTION_DAYS: '1' })).toThrow(/RADAR_RETENTION_DAYS/);
+  });
+
   it('refuse les valeurs mal formées', () => {
     expect(() => loadConfig({ NODE_ENV: 'test', API_PORT: 'abc' })).toThrow(ConfigError);
     expect(() => loadConfig({ NODE_ENV: 'test', TRUST_PROXY: 'beaucoup' })).toThrow(/TRUST_PROXY/);

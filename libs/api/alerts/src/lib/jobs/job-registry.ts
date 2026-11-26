@@ -14,8 +14,11 @@ export interface ExtraJob {
   readonly queue: QueueName;
   /** Données revalidées par le traitement lui-même (un job altéré dans Redis ne fait rien d'imprévu). */
   readonly handler: (data: JobData) => Promise<ExtraJobResult>;
-  /** Planification persistante (Job Scheduler BullMQ), retirée avec `JOBS_TEST_TRIGGER=1`. */
-  readonly scheduler?: { readonly pattern: string; readonly tz: string };
+  /**
+   * Planification persistante (Job Scheduler BullMQ) : cron (`pattern`, `tz`) ou période fixe (`everyMs`).
+   * Retirée avec `JOBS_TEST_TRIGGER=1`, et pour un job déclaré sans planification (coupe-circuit d'un module).
+   */
+  readonly scheduler?: { readonly pattern: string; readonly tz: string } | { readonly everyMs: number };
   /** Déclenchable par `POST internal/jobs/:name/run` (tests e2e, jamais en production). */
   readonly manualRun?: boolean;
 }

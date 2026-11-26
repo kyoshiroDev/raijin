@@ -18,7 +18,8 @@ import {
 } from './job-queue';
 
 /** Reprises : envois 5 tentatives (backoff exponentiel), passes 3. */
-const ATTEMPTS: Readonly<Record<QueueName, number>> = { watch: 3, 'watch-holders': 3, 'watch-full': 3, notify: 5, maintenance: 3 };
+/** Radar : passes périodiques, pas de reprise (la passe suivante reprend les entrées dues). */
+const ATTEMPTS: Readonly<Record<QueueName, number>> = { watch: 3, 'watch-holders': 3, 'watch-full': 3, notify: 5, maintenance: 3, radar: 1 };
 /** Résumé hebdomadaire : lundi 08:00 heure de Paris. */
 export const WEEKLY_DIGEST_CRON = '0 8 * * 1';
 
@@ -99,7 +100,10 @@ export class BullJobQueue extends JobQueue implements OnModuleInit, OnApplicatio
     const maintenance = this.queues.get('maintenance');
     if (!watch || !maintenance) return;
     try {
-      const extra = (this.registry?.all() ?? []).filter((job) => job.scheduler);
+      const all = this.registry?.all() ?? [];
+      const extra = all.filter((job) => job.scheduler);
+      // Job déclaré sans planification (ex. RADAR_ENABLED=0) : une planification persistante d'un démarrage précédent est retirée.
+      for (const job of all.filter((candidate) => !candidate.scheduler)) await this.queues.get(job.queue)?.removeJobScheduler(job.name);
       if (this.config.jobs.testTrigger) {
         await watch.removeJobScheduler('watch-planner');
         await maintenance.removeJobScheduler('purge');
@@ -112,7 +116,9 @@ export class BullJobQueue extends JobQueue implements OnModuleInit, OnApplicatio
       await maintenance.upsertJobScheduler('purge', { pattern: this.config.jobs.purgeCron, tz: 'UTC' }, { name: 'purge', data: {} });
       await maintenance.upsertJobScheduler('weekly-digest', { pattern: WEEKLY_DIGEST_CRON, tz: 'Europe/Paris' }, { name: 'weekly-digest', data: {} });
       for (const job of extra) {
-        if (job.scheduler) await this.queues.get(job.queue)?.upsertJobScheduler(job.name, { pattern: job.scheduler.pattern, tz: job.scheduler.tz }, { name: job.name, data: {} });
+        if (!job.scheduler) continue;
+        const repeat = 'everyMs' in job.scheduler ? { every: job.scheduler.everyMs } : { pattern: job.scheduler.pattern, tz: job.scheduler.tz };
+        await this.queues.get(job.queue)?.upsertJobScheduler(job.name, repeat, { name: job.name, data: {} });
       }
     } catch (error) {
       this.logger.error(`Planification des jobs impossible (${errorCode(error)})`);

@@ -310,6 +310,35 @@ WALLET_TOKEN_VERDICT_TTL_S=3600
 WALLET_REUSE_ANALYSIS_MAX_AGE_S=3600
 
 # ---------------------------------------------------------------------
+# Radar des nouveaux tokens (v1.1, Pro et essai Pro, docs/RADAR.md §6) : aucun secret
+#   Sources publiques sans clé : DexScreener (https://docs.dexscreener.com/api/reference, 60 req/min sur
+#   /token-profiles et /community-takeovers) et RugCheck (https://api.rugcheck.xyz/swagger/index.html).
+#   Jamais Helius ni le RPC public. Toutes les variables sont facultatives : vide = valeur par défaut.
+# ---------------------------------------------------------------------
+# Raijin — coupe-circuit manuel : 0 = jobs radar non planifiés et sans effet, écran en « pause » (vide = 1, 0 en test)
+RADAR_ENABLED=
+# Raijin — période du job radar-discover (s, 60 à 3600) : 2 appels DexScreener par passe
+RADAR_DISCOVER_SECONDS=120
+# Raijin — période du job radar-check (s, 30 à 3600)
+RADAR_CHECK_SECONDS=60
+# Raijin — entrées contrôlées au plus par passe (1 rapport RugCheck chacune) ;
+#   RADAR_CHECKS_PER_TICK × 60 / RADAR_CHECK_SECONDS ≤ RADAR_RUGCHECK_PER_MIN, sinon démarrage refusé
+RADAR_CHECKS_PER_TICK=4
+# Raijin — nouvelles entrées au plus par heure glissante (au-delà : ignorées, comptées dans JobRun.details.skipped)
+RADAR_MAX_NEW_PER_HOUR=60
+# Raijin — recontrôles après la découverte (minutes, croissants, 5 au plus, dans la fenêtre) : 3 contrôles par token au total
+RADAR_RECHECK_AFTER_MINUTES=60,360
+# Raijin — fenêtre affichée (heures, 1 à 72) ; au-delà, l'entrée passe en EXPIRED
+RADAR_WINDOW_HOURS=24
+# Raijin — fréquence de rafraîchissement annoncée à l'écran (minutes, 1 à 60)
+RADAR_REFRESH_MINUTES=5
+# RugCheck — débit maximal du radar (rapports par minute, 1 à 15 ; limite publique annoncée : 15) ;
+#   s'ajoute au seau des analyses à la demande
+RADAR_RUGCHECK_PER_MIN=6
+# Raijin — rétention des entrées du radar (jours, 1 à 90 ; ≥ fenêtre), purge par le job radar-purge (PURGE_CRON)
+RADAR_RETENTION_DAYS=7
+
+# ---------------------------------------------------------------------
 # Google — (optionnel en dev : simulation locale, intégrations désactivées si vide ; docs/ARCHITECTURE.md §14.6)
 # ---------------------------------------------------------------------
 # GA4 — https://analytics.google.com/ → Administration → Flux de données → ton flux web (« G-XXXXXXX »)
@@ -393,7 +422,9 @@ SENTRY_ENVIRONMENT=development
   dépasse `HELIUS_DAILY_CREDIT_BUDGET`, ou `WATCH_DAILY_CREDIT_BUDGET + WALLET_DAILY_CREDIT_BUDGET` aussi (phase 5), ou si
   `BILLING_PROVIDER=fake` (phase 6, `loadBillingConfig` de `libs/api/billing` ; `stripe` sans clé valide démarre en mode
   paiement indisponible ; hors production, une clé `sk_live_` est refusée) (ou si `PURGE_CRON` n'est pas un cron à 5 champs, `VAPID_SUBJECT` ni
-  `mailto:` ni `https:`). Les messages
+  `mailto:` ni `https:`). Toujours (tous environnements), le démarrage est refusé si une variable `RADAR_*` sort de ses
+  bornes, si `RADAR_CHECKS_PER_TICK × 60 / RADAR_CHECK_SECONDS` dépasse `RADAR_RUGCHECK_PER_MIN`, si un recontrôle de
+  `RADAR_RECHECK_AFTER_MINUTES` tombe hors de `RADAR_WINDOW_HOURS`, ou si `RADAR_RETENTION_DAYS` ne couvre pas la fenêtre (v1.1). Les messages
   citent le nom de la variable, jamais sa valeur.
 - **Développement / test** : valeurs de repli non secrètes (ports locaux 5433 / 6380 / 1026) ; les
   secrets absents ou factices sont générés aléatoirement à chaque démarrage, avec un avertissement

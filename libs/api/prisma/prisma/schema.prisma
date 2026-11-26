@@ -88,6 +88,15 @@ enum BillingInterval {
   YEAR
 }
 
+/// Cycle d'une entrée du radar (docs/RADAR.md §5) : découverte, contrôlée (verdict), en attente (pas de verdict :
+/// source indisponible ou autorités inconnues), sortie de la fenêtre affichée.
+enum RadarEntryStatus {
+  NEW
+  CHECKED
+  PENDING
+  EXPIRED
+}
+
 // ---------------------------------------------------------------------------
 // Utilisateurs et authentification
 // ---------------------------------------------------------------------------
@@ -547,4 +556,45 @@ model AdminAlert {
   resolvedAt DateTime?
 
   @@index([resolvedAt, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Radar des nouveaux tokens (v1.1, docs/RADAR.md §5)
+// ---------------------------------------------------------------------------
+
+/// Token Solana récent découvert par le job `radar-discover` (DexScreener), contrôlé par `radar-check` (RugCheck +
+/// DexScreener, jamais Helius). Données mutualisées, **aucune donnée personnelle**. Purgé après RADAR_RETENTION_DAYS.
+model RadarEntry {
+  mint            String           @id
+  /// Date de découverte par Raijin : seule clé de tri du radar (décroissante, puis `mint`).
+  discoveredAt    DateTime         @default(now())
+  /// `RadarDiscoverySource` du contrat (`dexscreener_profile` | `dexscreener_takeover`).
+  discoverySource String
+  status          RadarEntryStatus @default(NEW)
+  /// Paire principale DexScreener (adresse validée, identifiant du DEX nettoyé).
+  pairAddress     String?
+  dexId           String?
+  poolCreatedAt   DateTime?
+  /// Liquidité en USD (contrôle de sécurité) ; null sur une courbe de liaison.
+  liquidityUsd    Float?
+  /// Nom et symbole non fiables, nettoyés.
+  name            String?
+  symbol          String?
+  /// `RiskFacts` normalisés : rejouables par le banc sur une variante du moteur.
+  facts           Json?
+  /// `RadarAssessment` du contrat (verdict ou absence de verdict), validé avant écriture.
+  assessment      Json?
+  engineVersion   String?
+  /// Contrôles comptés (au plus 1 + recontrôles de RADAR_RECHECK_AFTER_MINUTES).
+  checkCount      Int              @default(0)
+  lastCheckedAt   DateTime?
+  /// Prochain contrôle dû ; null : plus de contrôle prévu.
+  nextCheckAt     DateTime?
+  /// Code d'erreur seulement (jamais de message ni d'URL).
+  lastErrorCode   String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([discoveredAt(sort: Desc), mint])
+  @@index([status, nextCheckAt])
 }

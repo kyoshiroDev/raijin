@@ -1,6 +1,6 @@
 import { createECDH, randomBytes } from 'node:crypto';
 import * as z from 'zod';
-import { PUBLIC_PLAN_CATALOG } from '@raijin/shared-contracts';
+import { PUBLIC_PLAN_CATALOG, RADAR_REFRESH_MINUTES_MAX, RADAR_REFRESH_MINUTES_MIN, RADAR_WINDOW_HOURS_MAX } from '@raijin/shared-contracts';
 import { parseDuration } from './duration';
 
 /**
@@ -174,6 +174,28 @@ export interface AppConfig {
     /** Rétention des analyses, alertes, événements… en jours. */
     readonly retentionDays: number;
   };
+  /**
+   * Radar des nouveaux tokens (v1.1, docs/RADAR.md §6) : jobs `radar-discover` / `radar-check` (file `radar`) et
+   * `radar-purge`. Sources publiques sans clé (DexScreener, RugCheck), jamais Helius. Jamais déclenché par un utilisateur.
+   */
+  readonly radar: {
+    /** Coupe-circuit manuel : `false` → jobs non planifiés (et sans effet s'ils tournent encore), route en `paused`. */
+    readonly enabled: boolean;
+    readonly discoverSeconds: number;
+    readonly checkSeconds: number;
+    /** Entrées contrôlées au plus par passe (un rapport RugCheck chacune). */
+    readonly checksPerTick: number;
+    /** Nouvelles entrées au plus par heure glissante (au-delà : ignorées, comptées dans `JobRun.details.skipped`). */
+    readonly maxNewPerHour: number;
+    /** Recontrôles après la découverte (minutes, croissants) ; total des contrôles = 1 + longueur. */
+    readonly recheckAfterMinutes: readonly number[];
+    readonly windowHours: number;
+    /** Fréquence annoncée à l'écran (minutes). */
+    readonly refreshMinutes: number;
+    /** Débit radar maximal vers RugCheck (par minute), en plus du seau des analyses. */
+    readonly rugcheckPerMinute: number;
+    readonly retentionDays: number;
+  };
   /** Push web VAPID. `publicKey`/`privateKey` à `null` : push indisponible (`PUSH_NOT_SUPPORTED`). */
   readonly push: {
     readonly provider: 'webpush' | 'fake';
@@ -327,6 +349,25 @@ const envSchema = z.object({
   WALLET_SCAN_CACHE_TTL_NO_KEY_S: z.coerce.number().int().min(5).max(600).default(600),
   WALLET_TOKEN_VERDICT_TTL_S: z.coerce.number().int().min(5).max(86_400).default(3_600),
   WALLET_REUSE_ANALYSIS_MAX_AGE_S: z.coerce.number().int().min(0).max(86_400).default(3_600),
+  // Radar des nouveaux tokens (docs/ENV.md, docs/RADAR.md §6) : sources publiques, aucun secret.
+  RADAR_ENABLED: optionalString,
+  RADAR_DISCOVER_SECONDS: z.coerce.number().int().min(60).max(3_600).default(120),
+  RADAR_CHECK_SECONDS: z.coerce.number().int().min(30).max(3_600).default(60),
+  RADAR_CHECKS_PER_TICK: z.coerce.number().int().min(1).max(30).default(4),
+  RADAR_MAX_NEW_PER_HOUR: z.coerce.number().int().min(0).max(600).default(60),
+  RADAR_RECHECK_AFTER_MINUTES: z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}(?:\s*,\s*\d{1,4}){0,4}$/, { message: 'liste de 1 à 5 durées en minutes attendue (ex. 60,360)' })
+    .transform((value) => value.split(',').map((part) => Number(part.trim())))
+    .refine((list) => list.every((minutes, index) => minutes >= 1 && (index === 0 || minutes > (list[index - 1] as number))), {
+      message: 'durées strictement croissantes, ≥ 1 minute',
+    })
+    .default([60, 360]),
+  RADAR_WINDOW_HOURS: z.coerce.number().int().min(1).max(RADAR_WINDOW_HOURS_MAX).default(24),
+  RADAR_REFRESH_MINUTES: z.coerce.number().int().min(RADAR_REFRESH_MINUTES_MIN).max(RADAR_REFRESH_MINUTES_MAX).default(5),
+  RADAR_RUGCHECK_PER_MIN: z.coerce.number().int().min(1).max(15).default(6),
+  RADAR_RETENTION_DAYS: z.coerce.number().int().min(1).max(90).default(7),
   ALERT_COOLDOWN_MINUTES: z.coerce.number().int().min(0).max(10_080).default(360),
   ALERT_EMAIL_BATCH_DELAY_S: z.coerce.number().int().min(0).max(3_600).default(120),
   ALERT_EMAIL_DAILY_MAX: z.coerce.number().int().min(0).max(500).default(20),
@@ -551,6 +592,17 @@ export function loadConfig(
     problems.push('WATCH_DAILY_CREDIT_BUDGET + WALLET_DAILY_CREDIT_BUDGET : ne doit pas dépasser HELIUS_DAILY_CREDIT_BUDGET');
   }
 
+  // Radar : la cadence de contrôle ne dépasse jamais le débit RugCheck dédié ; recontrôles dans la fenêtre ; purge après la fenêtre.
+  if (e.RADAR_CHECKS_PER_TICK * (60 / e.RADAR_CHECK_SECONDS) > e.RADAR_RUGCHECK_PER_MIN) {
+    problems.push('RADAR_CHECKS_PER_TICK : dépasse RADAR_RUGCHECK_PER_MIN au rythme de RADAR_CHECK_SECONDS');
+  }
+  if (e.RADAR_RECHECK_AFTER_MINUTES.some((minutes) => minutes >= e.RADAR_WINDOW_HOURS * 60)) {
+    problems.push('RADAR_RECHECK_AFTER_MINUTES : chaque recontrôle doit tomber dans RADAR_WINDOW_HOURS');
+  }
+  if (e.RADAR_RETENTION_DAYS * 24 < e.RADAR_WINDOW_HOURS) {
+    problems.push('RADAR_RETENTION_DAYS : doit couvrir au moins RADAR_WINDOW_HOURS');
+  }
+
   // VAPID : les deux clés ou aucune. Sans clés : push indisponible en production ; paire
   // éphémère générée en développement (abonnements perdus au redémarrage), jamais affichée.
   let vapidPublic = isReal(e.VAPID_PUBLIC_KEY) ? e.VAPID_PUBLIC_KEY : null;
@@ -696,6 +748,19 @@ export function loadConfig(
       tickSeconds: e.WATCH_TICK_SECONDS,
       purgeCron: e.PURGE_CRON,
       retentionDays: e.RETENTION_DAYS,
+    },
+    radar: {
+      // Désactivé par défaut en test (aucun appel externe), actif sinon.
+      enabled: parseBoolean(e.RADAR_ENABLED, e.NODE_ENV !== 'test'),
+      discoverSeconds: e.RADAR_DISCOVER_SECONDS,
+      checkSeconds: e.RADAR_CHECK_SECONDS,
+      checksPerTick: e.RADAR_CHECKS_PER_TICK,
+      maxNewPerHour: e.RADAR_MAX_NEW_PER_HOUR,
+      recheckAfterMinutes: Object.freeze([...e.RADAR_RECHECK_AFTER_MINUTES]),
+      windowHours: e.RADAR_WINDOW_HOURS,
+      refreshMinutes: e.RADAR_REFRESH_MINUTES,
+      rugcheckPerMinute: e.RADAR_RUGCHECK_PER_MIN,
+      retentionDays: e.RADAR_RETENTION_DAYS,
     },
     push: {
       provider: e.PUSH_PROVIDER,
