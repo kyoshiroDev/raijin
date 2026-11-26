@@ -6,6 +6,8 @@
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
   "dependencies": {
+    "@raijin/bot-util": "*",
+    "@raijin/shared-contracts": "*",
     "tslib": "^2.3.0"
   }
 }
