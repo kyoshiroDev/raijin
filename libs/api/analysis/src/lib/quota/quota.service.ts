@@ -15,15 +15,24 @@ import { AnalysisClock } from '../ports/facts-collector';
 import { KeyValueStore } from '../store/key-value-store';
 import { hashIp } from './ip-hash';
 
-/** Demandeur d'une analyse : utilisateur connecté, ou visiteur anonyme identifié par son IP. */
-export type QuotaActor = { readonly kind: 'user'; readonly userId: string } | { readonly kind: 'anonymous'; readonly ip: string | null };
+/**
+ * Demandeur d'une analyse : utilisateur connecté, visiteur anonyme identifié par son IP, ou utilisateur Telegram
+ * non lié (bot, `BOT_UNLINKED_ANALYSES_PER_DAY` par `telegramUserId`, docs/BOT.md §6). Un utilisateur Telegram
+ * lié est un `user` : quotas de son plan, partagés avec l'app.
+ */
+export type QuotaActor =
+  | { readonly kind: 'user'; readonly userId: string }
+  | { readonly kind: 'anonymous'; readonly ip: string | null }
+  | { readonly kind: 'telegram'; readonly telegramUserId: string };
 
 /** Politique applicable au demandeur, relue en base à chaque requête (jamais depuis le jeton). */
 export interface QuotaPolicy {
   readonly kind: QuotaKind;
-  readonly subject: 'user' | 'anonymous';
+  readonly subject: 'user' | 'anonymous' | 'telegram';
   readonly userId: string | null;
   readonly ipHash: string | null;
+  /** Sujet `telegram` : identifiant Telegram (texte décimal, validé par le contrat). */
+  readonly telegramUserId?: string | null;
   readonly plan: Plan | null;
   /** `null` : illimité (Pro). */
   readonly limit: number | null;
@@ -78,6 +87,18 @@ export class QuotaService {
    */
   async resolvePolicy(actor: QuotaActor, kind: QuotaKind = 'analysis'): Promise<QuotaPolicy> {
     const limits = planPolicyLimits(this.config);
+    if (actor.kind === 'telegram') {
+      if (!/^[1-9]\d{0,15}$/.test(actor.telegramUserId)) throw new ApiException('VALIDATION_ERROR', HttpStatus.BAD_REQUEST);
+      return {
+        kind,
+        subject: 'telegram',
+        userId: null,
+        ipHash: null,
+        telegramUserId: actor.telegramUserId,
+        plan: null,
+        limit: this.config.bot.unlinkedAnalysesPerDay,
+      };
+    }
     if (actor.kind === 'anonymous') {
       return {
         kind,
@@ -169,11 +190,15 @@ export class QuotaService {
   }
 
   private subjectKey(policy: QuotaPolicy): string {
-    return policy.userId ? `u:${policy.userId}` : `a:${policy.ipHash ?? 'unknown'}`;
+    if (policy.userId) return `u:${policy.userId}`;
+    if (policy.telegramUserId) return `t:${policy.telegramUserId}`;
+    return `a:${policy.ipHash ?? 'unknown'}`;
   }
 
   private subjectWhere(policy: QuotaPolicy): Prisma.Sql {
-    return policy.userId ? Prisma.sql`"userId" = ${policy.userId}::uuid` : Prisma.sql`"ipHash" = ${policy.ipHash}`;
+    if (policy.userId) return Prisma.sql`"userId" = ${policy.userId}::uuid`;
+    if (policy.telegramUserId) return Prisma.sql`"telegramUserId" = ${BigInt(policy.telegramUserId)}`;
+    return Prisma.sql`"ipHash" = ${policy.ipHash}`;
   }
 
   /** Incrément atomique sous la limite (`null` : illimité) ; renvoie `null` si la limite est atteinte. */
@@ -187,7 +212,14 @@ export class QuotaService {
           ON CONFLICT ("userId", "kind", "day")
           DO UPDATE SET "count" = "UsageCounter"."count" + 1 WHERE "UsageCounter"."count" < ${limit}
           RETURNING "count"`
-      : await this.prisma.$queryRaw<{ count: number }[]>`
+      : policy.telegramUserId
+        ? await this.prisma.$queryRaw<{ count: number }[]>`
+          INSERT INTO "UsageCounter" ("id", "userId", "ipHash", "telegramUserId", "kind", "day", "count")
+          VALUES (${id}::uuid, NULL, NULL, ${BigInt(policy.telegramUserId)}, ${kind}, ${day}::date, 1)
+          ON CONFLICT ("telegramUserId", "kind", "day")
+          DO UPDATE SET "count" = "UsageCounter"."count" + 1 WHERE "UsageCounter"."count" < ${limit}
+          RETURNING "count"`
+        : await this.prisma.$queryRaw<{ count: number }[]>`
           INSERT INTO "UsageCounter" ("id", "userId", "ipHash", "kind", "day", "count")
           VALUES (${id}::uuid, NULL, ${policy.ipHash}, ${kind}, ${day}::date, 1)
           ON CONFLICT ("ipHash", "kind", "day")

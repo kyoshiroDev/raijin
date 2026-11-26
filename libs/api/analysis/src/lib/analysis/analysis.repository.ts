@@ -15,7 +15,7 @@ export interface AnalysisEvent {
   readonly degraded: boolean;
   readonly engineVersion: string;
   readonly durationMs: number;
-  readonly subject: 'user' | 'anonymous';
+  readonly subject: 'user' | 'anonymous' | 'telegram';
 }
 
 /** Persistance des analyses (`TokenAnalysis`) et événement produit `analysis_done`. */
@@ -89,6 +89,18 @@ export class AnalysisRepository {
       select: { id: true },
     });
     return row?.id ?? null;
+  }
+
+  /**
+   * `bot_click_full_analysis` (docs/BOT.md §9) : page `/t/<mint>` ouverte depuis le bouton « Full analysis » du bot
+   * (`utm_source=telegram&utm_medium=bot`). Aucune donnée personnelle. Ne lève jamais.
+   */
+  async recordBotClick(chatKind: 'private' | 'group'): Promise<void> {
+    try {
+      await this.prisma.productEvent.create({ data: { type: 'bot_click_full_analysis', userId: null, properties: { chatKind } } });
+    } catch (error) {
+      this.logger.error(`Événement bot_click_full_analysis non enregistré (${errorCode(error)})`);
+    }
   }
 
   /** Événement produit (métriques de l'admin). Ne lève jamais. */

@@ -355,7 +355,8 @@ TELEGRAM_WEBHOOK_SECRET=
 #   Lu par apps/bot, apps/api et la LANDING au build (vide = bloc Telegram masqué sur la landing).
 TELEGRAM_BOT_USERNAME=RaijinShieldBot
 # Raijin — SECRET partagé bot → API (Authorization: Bearer …, routes /api/v1/internal/bot/*), à générer :
-#   openssl rand -hex 32. Même valeur dans l'env de apps/api et de apps/bot.
+#   openssl rand -hex 32. Même valeur dans l'env de apps/api et de apps/bot. 32 caractères au moins : une valeur
+#   factice ou plus courte bloque le démarrage de l'API en production (ignorée avec un avertissement en dev).
 BOT_SERVICE_TOKEN=
 # Raijin — SECRET de hachage des identifiants de chat dans les journaux du bot (HMAC-SHA256), à générer :
 #   openssl rand -hex 32. Lu par apps/bot uniquement.
@@ -380,6 +381,9 @@ BOT_BULLMQ_PREFIX=raijin-bot
 BOT_UNLINKED_ANALYSES_PER_DAY=5
 # Raijin — retard des alertes Telegram du plan Gratuit, en secondes (lu par apps/api ; vide = 600 ; Pro et essai : 0)
 BOT_FREE_ALERT_DELAY_SECONDS=600
+# Raijin — requêtes internes du bot par minute et par utilisateur ou chat Telegram (lu par apps/api ; vide = 30).
+#   Le bot appelle l'API depuis une seule IP : la limite globale par IP ne s'applique pas à /internal/bot/*.
+BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE=
 # Raijin — analyses maximales par heure et par groupe (lu par apps/bot ; vide = 20)
 BOT_GROUP_ANALYSES_PER_HOUR=20
 # Raijin — période de réclamation des alertes dues auprès de l'API (s, 5 à 120 ; vide = 10)

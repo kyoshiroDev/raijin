@@ -7,7 +7,8 @@ import type { QuotaService } from '../quota/quota.service';
 import type { SharePageService } from '../share/share-page.service';
 import { AnalysisController } from './analysis.controller';
 import { MintParamPipe, parseMint } from './mint-param.pipe';
-import { ShareController, sharePageCsp } from './share.controller';
+import { botClickChatKind, ShareController, sharePageCsp } from './share.controller';
+import type { AnalysisRepository } from '../analysis/analysis.repository';
 
 interface FakeResponse {
   headers: Record<string, string>;
@@ -79,17 +80,37 @@ describe('ShareController', () => {
     generic: jest.fn(async () => ({ png: Buffer.from('gen'), etag: '"gen"' })),
   };
   const config = testConfig({ API_URL: 'https://api.raijinshield.com' });
-  const controller = new ShareController(pages as unknown as SharePageService, images as unknown as OgImageService, config);
+  const repository = { recordBotClick: jest.fn(async () => undefined) };
+  const controller = new ShareController(
+    pages as unknown as SharePageService,
+    images as unknown as OgImageService,
+    repository as unknown as AnalysisRepository,
+    config,
+  );
 
   it('page publique : HTML, CSP du document de l’app, mint invalide → page générique', async () => {
     const res = fakeResponse();
-    await controller.page(FIXTURE_MINTS.safe, res as unknown as Response);
+    await controller.page(FIXTURE_MINTS.safe, {}, res as unknown as Response);
     expect(res.headers['Content-Type']).toBe('text/html; charset=utf-8');
     expect(res.headers['Content-Security-Policy']).toBe(sharePageCsp('https://api.raijinshield.com'));
     expect(res.headers['Content-Security-Policy']).toContain("frame-ancestors 'none'");
     expect(res.statusCode).toBe(200);
-    await controller.page('<script>', fakeResponse() as unknown as Response);
+    await controller.page('<script>', {}, fakeResponse() as unknown as Response);
     expect(pages.render).toHaveBeenLastCalledWith(null);
+    expect(repository.recordBotClick).not.toHaveBeenCalled();
+  });
+
+  it('clic « Full analysis » du bot : bot_click_full_analysis (type de chat), jamais mis en cache ; sinon rien', async () => {
+    const res = fakeResponse();
+    await controller.page(FIXTURE_MINTS.safe, { utm_source: 'telegram', utm_medium: 'bot', utm_campaign: 'group' }, res as unknown as Response);
+    expect(repository.recordBotClick).toHaveBeenLastCalledWith('group');
+    expect(res.headers['Cache-Control']).toBe('private, no-store');
+    await controller.page('<script>', { utm_source: 'telegram', utm_medium: 'bot' }, fakeResponse() as unknown as Response);
+    expect(repository.recordBotClick).toHaveBeenCalledTimes(1);
+    expect(botClickChatKind({ utm_source: 'telegram', utm_medium: 'bot', utm_campaign: '<x>' })).toBe('private');
+    expect(botClickChatKind({ utm_source: 'telegram', utm_medium: 'email' })).toBeNull();
+    expect(botClickChatKind({ utm_source: ['telegram'], utm_medium: 'bot' })).toBeNull();
+    expect(botClickChatKind(undefined)).toBeNull();
   });
 
   it('image OG : PNG, cache public, ETag/304, mint invalide → image générique', async () => {

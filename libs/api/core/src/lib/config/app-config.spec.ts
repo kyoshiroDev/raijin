@@ -105,6 +105,44 @@ describe('loadConfig', () => {
     ).toThrow(/COOKIE_SECURE[\s\S]*CORS_ORIGINS[\s\S]*REDIS_URL|REDIS_URL/);
   });
 
+  it('bot Telegram : facultatif (routes internes désactivées), défauts du contrat, jeton faible refusé en production', () => {
+    const none = loadConfig(prodEnv);
+    expect(none.bot).toEqual({
+      serviceToken: null,
+      username: null,
+      available: false,
+      unlinkedAnalysesPerDay: 5,
+      freeAlertDelaySeconds: 600,
+      perSubjectPerMinute: 30,
+    });
+    const token = 'b'.repeat(64);
+    const full = loadConfig({
+      ...prodEnv,
+      BOT_SERVICE_TOKEN: token,
+      TELEGRAM_BOT_USERNAME: 'RaijinShieldBot',
+      BOT_UNLINKED_ANALYSES_PER_DAY: '3',
+      BOT_FREE_ALERT_DELAY_SECONDS: '0',
+      BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE: '10',
+    });
+    expect(full.bot).toMatchObject({ serviceToken: token, username: 'RaijinShieldBot', available: true, unlinkedAnalysesPerDay: 3, freeAlertDelaySeconds: 0, perSubjectPerMinute: 10 });
+    expect(planPolicyLimits(full).telegramAlertDelaySeconds.free).toBe(0);
+    let error: unknown;
+    try {
+      loadConfig({ ...prodEnv, BOT_SERVICE_TOKEN: 'jeton-xyz' });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(String(error)).toContain('BOT_SERVICE_TOKEN');
+    expect(String(error)).not.toContain('jeton-xyz');
+    expect(() => loadConfig({ ...prodEnv, TELEGRAM_BOT_USERNAME: '@RaijinShield' })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...prodEnv, BOT_FREE_ALERT_DELAY_SECONDS: '-1' })).toThrow(ConfigError);
+    const warnings: string[] = [];
+    expect(loadConfig({ NODE_ENV: 'development', BOT_SERVICE_TOKEN: 'changeme' }, (m) => warnings.push(m)).bot.serviceToken).toBeNull();
+    expect(warnings.some((m) => m.includes('BOT_SERVICE_TOKEN'))).toBe(true);
+    expect(loadConfig({ NODE_ENV: 'development', BOT_FREE_ALERT_DELAY_SECONDS: ' ' }).bot.freeAlertDelaySeconds).toBe(600);
+  });
+
   it('production : TRUST_PROXY obligatoire (0 explicite accepté)', () => {
     expect(() => loadConfig({ ...prodEnv, TRUST_PROXY: undefined })).toThrow(/TRUST_PROXY : obligatoire/);
     expect(loadConfig({ ...prodEnv, TRUST_PROXY: '0' }).trustProxy).toBe(false);

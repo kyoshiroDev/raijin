@@ -1,6 +1,13 @@
 import { createECDH, randomBytes } from 'node:crypto';
 import * as z from 'zod';
-import { PUBLIC_PLAN_CATALOG, RADAR_REFRESH_MINUTES_MAX, RADAR_REFRESH_MINUTES_MIN, RADAR_WINDOW_HOURS_MAX } from '@raijin/shared-contracts';
+import {
+  BOT_FREE_ALERT_DELAY_SECONDS,
+  BOT_UNLINKED_ANALYSES_PER_DAY,
+  PUBLIC_PLAN_CATALOG,
+  RADAR_REFRESH_MINUTES_MAX,
+  RADAR_REFRESH_MINUTES_MIN,
+  RADAR_WINDOW_HOURS_MAX,
+} from '@raijin/shared-contracts';
 import { parseDuration } from './duration';
 
 /**
@@ -195,6 +202,25 @@ export interface AppConfig {
     /** Débit radar maximal vers RugCheck (par minute), en plus du seau des analyses. */
     readonly rugcheckPerMinute: number;
     readonly retentionDays: number;
+  };
+  /**
+   * Bot Telegram côté API (docs/BOT.md §4, §6, §7) : routes internes `/api/v1/internal/bot/*` (jeton de service),
+   * liaison depuis l'app (`/api/v1/telegram/*`), redirection `go/pro`. Sans jeton : routes internes en 404 ;
+   * sans jeton ou sans identifiant du bot : liaison indisponible (`available: false`).
+   */
+  readonly bot: {
+    /** `BOT_SERVICE_TOKEN` (≥ 32 caractères) ; `null` : routes internes désactivées. Jamais journalisé. */
+    readonly serviceToken: string | null;
+    /** `TELEGRAM_BOT_USERNAME` sans « @ » ; `null` : deep link impossible. */
+    readonly username: string | null;
+    /** Jeton et identifiant présents : bouton « Connect Telegram » affiché. */
+    readonly available: boolean;
+    /** Analyses par jour d'un utilisateur Telegram non lié (sujet de quota `telegram`). */
+    readonly unlinkedAnalysesPerDay: number;
+    /** Retard Gratuit des alertes Telegram (s), lu par `planPolicyLimits` (décision D4). */
+    readonly freeAlertDelaySeconds: number;
+    /** Requêtes internes par minute et par utilisateur ou chat Telegram (le bot vient d'une seule IP). */
+    readonly perSubjectPerMinute: number;
   };
   /** Push web VAPID. `publicKey`/`privateKey` à `null` : push indisponible (`PUSH_NOT_SUPPORTED`). */
   readonly push: {
@@ -427,6 +453,16 @@ const envSchema = z.object({
     .regex(/^(?:sc-domain:[a-z0-9.-]{1,253}|https:\/\/[^\s]{1,253})$/, { message: 'sc-domain:… ou https://… attendu' })
     .optional()
     .or(z.literal('').transform(() => undefined)),
+  // Bot Telegram (docs/ENV.md « Bot Telegram », docs/BOT.md) : jeton de service et identifiant public du bot.
+  BOT_SERVICE_TOKEN: optionalString,
+  TELEGRAM_BOT_USERNAME: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z][A-Za-z0-9_]{1,28}[Bb][Oo][Tt]$/, { message: 'identifiant de bot Telegram attendu, sans @ (5 à 32 caractères, finit par « bot »)' })
+    .optional(),
+  BOT_UNLINKED_ANALYSES_PER_DAY: z.coerce.number().int().min(1).max(1_000).default(BOT_UNLINKED_ANALYSES_PER_DAY),
+  BOT_FREE_ALERT_DELAY_SECONDS: z.coerce.number().int().min(0).max(86_400).default(BOT_FREE_ALERT_DELAY_SECONDS),
+  BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE: z.coerce.number().int().min(1).max(1_000).default(30),
   // Services consultés seulement pour l'écran Santé de l'admin (présence, jamais la valeur).
   HELIUS_API_KEY: optionalString,
   STRIPE_SECRET_KEY: optionalString,
@@ -603,6 +639,15 @@ export function loadConfig(
     problems.push('RADAR_RETENTION_DAYS : doit couvrir au moins RADAR_WINDOW_HOURS');
   }
 
+  // Jeton de service du bot : facultatif (routes internes en 404 sans lui), mais jamais factice ni court s'il est fourni.
+  let botServiceToken: string | null = null;
+  if (e.BOT_SERVICE_TOKEN !== undefined) {
+    if (isReal(e.BOT_SERVICE_TOKEN) && e.BOT_SERVICE_TOKEN.length >= MIN_SECRET_LENGTH) botServiceToken = e.BOT_SERVICE_TOKEN;
+    else if (isProduction) problems.push(`BOT_SERVICE_TOKEN : factice ou plus courte que ${MIN_SECRET_LENGTH} caractères (openssl rand -hex 32)`);
+    else warn('BOT_SERVICE_TOKEN factice ou trop courte : routes internes du bot désactivées.');
+  }
+  const botUsername = e.TELEGRAM_BOT_USERNAME ?? null;
+
   // VAPID : les deux clés ou aucune. Sans clés : push indisponible en production ; paire
   // éphémère générée en développement (abonnements perdus au redémarrage), jamais affichée.
   let vapidPublic = isReal(e.VAPID_PUBLIC_KEY) ? e.VAPID_PUBLIC_KEY : null;
@@ -761,6 +806,14 @@ export function loadConfig(
       refreshMinutes: e.RADAR_REFRESH_MINUTES,
       rugcheckPerMinute: e.RADAR_RUGCHECK_PER_MIN,
       retentionDays: e.RADAR_RETENTION_DAYS,
+    },
+    bot: {
+      serviceToken: botServiceToken,
+      username: botUsername,
+      available: botServiceToken !== null && botUsername !== null,
+      unlinkedAnalysesPerDay: e.BOT_UNLINKED_ANALYSES_PER_DAY,
+      freeAlertDelaySeconds: e.BOT_FREE_ALERT_DELAY_SECONDS,
+      perSubjectPerMinute: e.BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE,
     },
     push: {
       provider: e.PUSH_PROVIDER,
