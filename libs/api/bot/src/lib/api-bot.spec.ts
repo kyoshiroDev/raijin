@@ -10,6 +10,7 @@ import {
   ANALYSIS_ERROR_MESSAGES,
   BOT_LINK_CODE_LENGTH,
   botAccountSchema,
+  botAlertClaimResponseSchema,
   botChatSchema,
   quotaInfoSchema,
   telegramLinkCodeResponseSchema,
@@ -21,6 +22,7 @@ import request from 'supertest';
 import { MemoryBotDb } from '../testing/memory-bot-db';
 import { BotAccountsService } from './accounts/bot-accounts.service';
 import { BotChatsService } from './chats/bot-chats.service';
+import { BotAlertDeliveriesService } from './deliveries/bot-alert-deliveries.service';
 import { BotEventsService } from './events/bot-events.service';
 import { BOT_AUTH_FAILURES_PER_MINUTE, BotServiceGuard, botThrottleSubject } from './http/bot-service.guard';
 import { GoProController, proRedirectUrl } from './http/go-pro.controller';
@@ -102,6 +104,7 @@ async function createApp(env: Record<string, string> = { BOT_SERVICE_TOKEN: TOKE
       BotChatsService,
       TelegramLinkService,
       TelegramLinkPurgeService,
+      BotAlertDeliveriesService,
     ],
   })
     .overrideGuard(AuthGuard)
@@ -390,5 +393,81 @@ describe('liaison depuis l’app', () => {
     expect(await ctx.purge.purge(NOW)).toEqual({ purged: 1 });
     expect(ctx.db.codes.map((code) => code.userId)).toEqual([OTHER_ID]);
     expect(ctx.registry.get(TELEGRAM_LINK_PURGE_JOB)).toMatchObject({ queue: 'maintenance', manualRun: true });
+  });
+});
+
+describe('boîte d’envoi des alertes (routes internes)', () => {
+  let ctx: Awaited<ReturnType<typeof createApp>>;
+  afterEach(async () => ctx.app.close());
+
+  const DELIVERY_ID = '0195a0c4-0000-7000-8000-000000000101';
+  const ALERT_ID = '0195a0c4-0000-7000-8000-000000000201';
+
+  async function seeded() {
+    ctx = await createApp();
+    ctx.db.addUser({ id: USER_ID, plan: 'PRO' });
+    await ctx.db.telegramAccount.upsert({ where: { telegramUserId: BigInt(TG) }, create: { userId: USER_ID, linkedAt: NOW }, update: {} });
+    ctx.db.alerts.push({
+      id: ALERT_ID,
+      userId: USER_ID,
+      mint: MINT,
+      type: 'mint_reactivated',
+      severity: 'danger',
+      payload: { revokedObservedAt: '2026-11-26T11:00:00.000Z' },
+      token: null,
+      readAt: null,
+      createdAt: NOW,
+    });
+    ctx.db.deliveries.push({
+      id: DELIVERY_ID,
+      alertId: ALERT_ID,
+      telegramUserId: BigInt(TG),
+      delayed: false,
+      status: 'pending',
+      availableAt: NOW,
+      leaseUntil: null,
+      attempts: 0,
+      sentAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+  }
+
+  it('jeton de service requis ; claim → lot au contrat, no-store ; result → 204 puis idempotent', async () => {
+    await seeded();
+    expect((await http(ctx.app).post(internal('alert-deliveries/claim')).send({ limit: 10 })).status).toBe(401);
+    const claim = await http(ctx.app).post(internal('alert-deliveries/claim')).set(AUTH).send({ limit: 10 });
+    expect(claim.status).toBe(200);
+    expect(claim.headers['cache-control']).toBe('no-store');
+    expect(botAlertClaimResponseSchema.parse(claim.body).deliveries).toEqual([
+      expect.objectContaining({ id: DELIVERY_ID, telegramUserId: TG, lang: 'en', delayed: false }),
+    ]);
+    expect((await http(ctx.app).post(internal('alert-deliveries/claim')).set(AUTH).send({ limit: 10 })).body).toEqual({ deliveries: [] });
+    for (let i = 0; i < 2; i += 1) {
+      const res = await http(ctx.app).post(internal(`alert-deliveries/${DELIVERY_ID}/result`)).set(AUTH).send({ status: 'sent' });
+      expect(res.status).toBe(204);
+    }
+    expect(ctx.db.deliveries[0]).toMatchObject({ status: 'sent', sentAt: NOW });
+  });
+
+  it('corps ou identifiant invalides : 400 VALIDATION_ERROR ; 403 Telegram → alertes coupées', async () => {
+    await seeded();
+    for (const body of [{}, { limit: 0 }, { limit: 101 }, { limit: 5, extra: true }]) {
+      const res = await http(ctx.app).post(internal('alert-deliveries/claim')).set(AUTH).send(body);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ code: 'VALIDATION_ERROR', message: expect.any(String) });
+    }
+    expect((await http(ctx.app).post(internal('alert-deliveries/pas-un-uuid/result')).set(AUTH).send({ status: 'sent' })).status).toBe(400);
+    expect((await http(ctx.app).post(internal(`alert-deliveries/${DELIVERY_ID}/result`)).set(AUTH).send({ status: 'retry' })).status).toBe(400);
+    await http(ctx.app).post(internal('alert-deliveries/claim')).set(AUTH).send({ limit: 1 });
+    expect((await http(ctx.app).post(internal(`alert-deliveries/${DELIVERY_ID}/result`)).set(AUTH).send({ status: 'blocked' })).status).toBe(204);
+    expect(ctx.db.accounts.get(BigInt(TG))?.blockedAt).toEqual(NOW);
+    const account = await http(ctx.app).put(internal(`accounts/${TG}`)).set(AUTH).send({});
+    expect(account.body).toMatchObject({ linked: true, alertsEnabled: false });
+  });
+
+  it('limitation : un sujet par livraison pour les résultats, le bot pour la réclamation', () => {
+    expect(botThrottleSubject({ params: { id: DELIVERY_ID }, body: { status: 'sent' } } as never)).toBe(`d:${DELIVERY_ID}`);
+    expect(botThrottleSubject({ params: {}, body: { limit: 10 } } as never)).toBe('service');
   });
 });

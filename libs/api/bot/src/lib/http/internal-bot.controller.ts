@@ -10,6 +10,9 @@ import {
   botAccountParamSchema,
   botAccountUpdateRequestSchema,
   botAccountUpsertRequestSchema,
+  botAlertClaimRequestSchema,
+  botAlertDeliveryParamSchema,
+  botAlertResultRequestSchema,
   botChatParamSchema,
   botChatUpsertRequestSchema,
   botLinkRequestSchema,
@@ -21,6 +24,10 @@ import {
   type BotAccountParam,
   type BotAccountUpdateRequest,
   type BotAccountUpsertRequest,
+  type BotAlertClaimRequest,
+  type BotAlertClaimResponse,
+  type BotAlertDeliveryParam,
+  type BotAlertResultRequest,
   type BotChat,
   type BotChatParam,
   type BotChatUpsertRequest,
@@ -36,6 +43,7 @@ import {
 import type { Response } from 'express';
 import { BotAccountsService } from '../accounts/bot-accounts.service';
 import { BotChatsService } from '../chats/bot-chats.service';
+import { BotAlertDeliveriesService } from '../deliveries/bot-alert-deliveries.service';
 import { BotEventsService } from '../events/bot-events.service';
 import { BotScansService } from '../scans/bot-scans.service';
 import { BotServiceGuard } from './bot-service.guard';
@@ -43,8 +51,7 @@ import { BotServiceGuard } from './bot-service.guard';
 /**
  * Routes internes du bot (`/api/v1/internal/bot/*`, contrat `bot/internal.ts`, docs/BOT.md §4). Jeton de service
  * (`BotServiceGuard`), réseau Docker interne seulement ; pas de CSRF (aucun cookie) ; limite globale par IP remplacée
- * par la limite par utilisateur/chat Telegram de la garde. Hors Swagger. Les livraisons d'alertes
- * (`alert-deliveries/*`) sont ajoutées par B6.
+ * par la limite par utilisateur/chat Telegram de la garde. Hors Swagger.
  */
 @ApiExcludeController()
 @Controller(BOT_INTERNAL_ROUTE_PREFIX)
@@ -59,6 +66,7 @@ export class InternalBotController {
     private readonly events: BotEventsService,
     private readonly watches: WatchesService,
     private readonly prisma: PrismaService,
+    private readonly deliveries: BotAlertDeliveriesService,
   ) {}
 
   @Put('accounts/:telegramUserId')
@@ -140,5 +148,23 @@ export class InternalBotController {
   @HttpCode(204)
   async event(@Body(new ZodValidationPipe(botProductEventSchema)) body: BotProductEvent): Promise<void> {
     await this.events.record(body);
+  }
+
+  /** Boîte d'envoi des alertes (docs/BOT.md §7) : livraisons dues, sous bail exclusif de 5 min. */
+  @Post('alert-deliveries/claim')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  claimAlerts(@Body(new ZodValidationPipe(botAlertClaimRequestSchema)) body: BotAlertClaimRequest): Promise<BotAlertClaimResponse> {
+    return this.deliveries.claim(body.limit);
+  }
+
+  /** Résultat d'envoi (idempotent) : `sent`, `retry`, `failed`, `blocked` (403 de Telegram). */
+  @Post('alert-deliveries/:id/result')
+  @HttpCode(204)
+  async alertResult(
+    @Param(new ZodValidationPipe(botAlertDeliveryParamSchema)) params: BotAlertDeliveryParam,
+    @Body(new ZodValidationPipe(botAlertResultRequestSchema)) body: BotAlertResultRequest,
+  ): Promise<void> {
+    await this.deliveries.result(params.id, body);
   }
 }

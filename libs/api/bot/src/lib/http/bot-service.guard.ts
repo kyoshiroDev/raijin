@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import { APP_CONFIG, ApiException, ipBucket, sha256, safeEqual, type AppConfig } from '@raijin/api-core';
-import { BOT_SERVICE_AUTH_SCHEME, telegramChatIdSchema, telegramUserIdSchema } from '@raijin/shared-contracts';
+import { BOT_SERVICE_AUTH_SCHEME, botAlertDeliveryParamSchema, telegramChatIdSchema, telegramUserIdSchema } from '@raijin/shared-contracts';
 import type { Request } from 'express';
 
 export const BOT_THROTTLER = 'bot';
@@ -13,7 +13,8 @@ const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'forwarded', 'x-re
 
 /**
  * Sujet de limitation d'une requête interne : utilisateur Telegram (`:telegramUserId` ou `telegramUserId` du corps),
- * sinon chat (`:chatId`), sinon le bot lui-même. Valeurs validées par les contrats avant d'entrer dans une clé.
+ * sinon chat (`:chatId`), sinon livraison d'alerte (`alert-deliveries/:id/result` : un résultat par envoi, le débit
+ * d'envoi n'est pas plafonné par la limite du bot), sinon le bot lui-même. Valeurs validées par les contrats avant d'entrer dans une clé.
  */
 export function botThrottleSubject(req: Pick<Request, 'params' | 'body'>): string {
   const params = (req.params ?? {}) as Record<string, unknown>;
@@ -22,6 +23,8 @@ export function botThrottleSubject(req: Pick<Request, 'params' | 'body'>): strin
   if (user.success) return `u:${user.data}`;
   const chat = telegramChatIdSchema.safeParse(params['chatId']);
   if (chat.success) return `c:${chat.data}`;
+  const delivery = botAlertDeliveryParamSchema.safeParse({ id: params['id'] });
+  if (delivery.success) return `d:${delivery.data.id}`;
   return 'service';
 }
 

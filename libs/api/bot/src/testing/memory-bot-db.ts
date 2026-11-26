@@ -48,6 +48,61 @@ interface ChatRow {
 
 type Where = Record<string, unknown>;
 
+export interface MemoryAlertRow {
+  id: string;
+  userId: string;
+  mint: string;
+  type: string;
+  severity: 'warn' | 'danger';
+  payload: unknown;
+  token: unknown;
+  readAt: Date | null;
+  createdAt: Date;
+}
+
+export interface MemoryDeliveryRow {
+  id: string;
+  alertId: string;
+  telegramUserId: bigint;
+  delayed: boolean;
+  status: 'pending' | 'sent' | 'blocked' | 'failed';
+  availableAt: Date;
+  leaseUntil: Date | null;
+  attempts: number;
+  sentAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const time = (value: unknown) => (value instanceof Date ? value.getTime() : value);
+
+/** Filtre Prisma réduit : égalité, `null`, `Date`, `lt`/`lte`/`gt`/`gte`/`in`, `OR`. */
+function matchValue(value: unknown, condition: unknown): boolean {
+  if (condition === null) return value === null || value === undefined;
+  if (condition instanceof Date) return value instanceof Date && value.getTime() === condition.getTime();
+  if (typeof condition === 'object') {
+    for (const [op, arg] of Object.entries(condition as Record<string, unknown>)) {
+      const v = time(value) as number;
+      const a = time(arg) as number;
+      if (op === 'lt' && !(value !== null && v < a)) return false;
+      if (op === 'lte' && !(value !== null && v <= a)) return false;
+      if (op === 'gt' && !(value !== null && v > a)) return false;
+      if (op === 'gte' && !(value !== null && v >= a)) return false;
+      if (op === 'in' && !(arg as unknown[]).includes(value)) return false;
+    }
+    return true;
+  }
+  return value === condition;
+}
+
+function matchRow(row: object, where: Where = {}): boolean {
+  return Object.entries(where).every(([key, condition]) => {
+    if (condition === undefined) return true;
+    if (key === 'OR') return (condition as Where[]).some((part) => matchRow(row, part));
+    return matchValue((row as Record<string, unknown>)[key], condition);
+  });
+}
+
 export class UniqueViolation extends Error {
   readonly code = 'P2002';
 }
@@ -60,6 +115,10 @@ export class MemoryBotDb {
   events: Array<{ type: string; userId: string | null; properties: unknown }> = [];
   audits: Array<{ action: string; userId: string | null; metadata?: unknown }> = [];
   watches: Array<{ id: string; userId: string; mint: string }> = [];
+  alerts: MemoryAlertRow[] = [];
+  deliveries: MemoryDeliveryRow[] = [];
+  /** Appels Prisma de la boîte d'envoi (tests de concurrence). */
+  deliveryUpdates = 0;
   private seq = 0;
 
   addUser(user: Partial<MemoryUser> & { id: string }): MemoryUser {
@@ -85,6 +144,7 @@ export class MemoryBotDb {
   private accountMatches(row: AccountRow, where: Where): boolean {
     if (where['telegramUserId'] !== undefined && row.telegramUserId !== where['telegramUserId']) return false;
     if (where['userId'] !== undefined && row.userId !== where['userId']) return false;
+    if (where['blockedAt'] === null && row.blockedAt !== null) return false;
     const not = where['NOT'] as Where | undefined;
     if (not && not['telegramUserId'] !== undefined && row.telegramUserId === not['telegramUserId']) return false;
     return true;
@@ -192,6 +252,47 @@ export class MemoryBotDb {
     },
   };
 
+  readonly telegramAlertDelivery = {
+    findMany: async ({ where, take }: { where?: Where; take?: number }) =>
+      this.deliveries
+        .filter((row) => matchRow(row, where))
+        .sort((a, b) => a.availableAt.getTime() - b.availableAt.getTime() || a.id.localeCompare(b.id))
+        .slice(0, take)
+        .map((row) => {
+          const account = this.accounts.get(row.telegramUserId);
+          const alert = this.alerts.find((candidate) => candidate.id === row.alertId);
+          // Copies : une réclamation concurrente ne voit pas les écritures de l'autre après sa lecture.
+          return {
+            ...row,
+            alert: alert ? { ...alert } : null,
+            account: account ? { ...account, user: account.userId ? { ...(this.users.get(account.userId) ?? {}) } : null } : null,
+          };
+        }),
+    findUnique: async ({ where }: { where: { id: string } }) => {
+      const row = this.deliveries.find((candidate) => candidate.id === where.id);
+      return row ? { ...row } : null;
+    },
+    updateMany: async ({ where, data }: { where: Where; data: Record<string, unknown> }) => {
+      this.deliveryUpdates += 1;
+      let count = 0;
+      for (const row of this.deliveries) {
+        if (!matchRow(row, where)) continue;
+        for (const [key, value] of Object.entries(data)) {
+          const increment = value && typeof value === 'object' && 'increment' in value ? (value as { increment: number }).increment : null;
+          (row as unknown as Record<string, unknown>)[key] = increment !== null ? Number((row as unknown as Record<string, number>)[key] ?? 0) + increment : value;
+        }
+        count += 1;
+      }
+      return { count };
+    },
+    count: async ({ where }: { where?: Where }) => this.deliveries.filter((row) => matchRow(row, where)).length,
+    deleteMany: async ({ where }: { where?: Where }) => {
+      const before = this.deliveries.length;
+      this.deliveries = this.deliveries.filter((row) => !matchRow(row, where));
+      return { count: before - this.deliveries.length };
+    },
+  };
+
   readonly productEvent = {
     create: async ({ data }: { data: { type: string; userId: string | null; properties: unknown } }) => {
       this.events.push(data);
@@ -209,12 +310,14 @@ export class MemoryBotDb {
     const snapshot = {
       accounts: new Map([...this.accounts].map(([key, row]) => [key, { ...row }])),
       codes: this.codes.map((code) => ({ ...code })),
+      deliveries: this.deliveries.map((row) => ({ ...row })),
     };
     try {
       return await input(this);
     } catch (error) {
       this.accounts = snapshot.accounts;
       this.codes = snapshot.codes;
+      this.deliveries = snapshot.deliveries;
       throw error;
     }
   }

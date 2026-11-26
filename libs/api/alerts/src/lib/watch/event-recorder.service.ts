@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AnalysisClock } from '@raijin/api-analysis';
-import { APP_CONFIG, type AppConfig } from '@raijin/api-core';
+import { APP_CONFIG, planPolicyLimits, type AppConfig } from '@raijin/api-core';
 import { Prisma, PrismaService } from '@raijin/api-prisma';
 import type { TokenMetadata, WatchEvent, WatchSnapshot } from '@raijin/shared-contracts';
 import { JobQueue, jobId } from '../jobs/job-queue';
+import { scheduleTelegramDeliveries } from '../telegram/telegram-outbox';
 
 const SEVERITY_RANK = { warn: 1, danger: 2 } as const;
 
@@ -26,6 +27,8 @@ export interface RecordResult {
   readonly events: number;
   readonly skippedByCooldown: number;
   readonly alerts: number;
+  /** Livraisons Telegram créées (boîte d'envoi du bot, docs/BOT.md §7). */
+  readonly telegramDeliveries: number;
 }
 
 /**
@@ -34,7 +37,8 @@ export interface RecordResult {
  * dedupeKey])`, `ON CONFLICT DO NOTHING`), puis une alerte par suivi **actif** du mint créé avant
  * l'événement (`@@unique([userId, eventId])`). Rejouer une passe ne crée rien de plus. Délai de
  * grâce `ALERT_COOLDOWN_MINUTES` par mint et type, sauf aggravation. Les envois sont mis en file
- * après validation (push par alerte, e-mail groupé par utilisateur).
+ * après validation (push par alerte, e-mail groupé par utilisateur). Les livraisons Telegram des alertes créées
+ * sont écrites dans la même transaction (délai du plan relu à la création).
  */
 @Injectable()
 export class EventRecorderService {
@@ -67,6 +71,7 @@ export class EventRecorderService {
       let events = 0;
       let skipped = 0;
       let created = 0;
+      let telegram = 0;
       const alertIds: { id: string; userId: string; pushedAt: Date | null; emailedAt: Date | null }[] = [];
       for (const event of input.events) {
         const detectedAt = new Date(event.detectedAt);
@@ -111,15 +116,24 @@ export class EventRecorderService {
           created += createdAlerts.count;
         }
         // Toutes les alertes de l'événement encore à livrer (une reprise après coupure les renvoie en file).
-        alertIds.push(
-          ...(await tx.alert.findMany({ where: { eventId: stored.id }, select: { id: true, userId: true, pushedAt: true, emailedAt: true } })),
+        const eventAlerts = await tx.alert.findMany({
+          where: { eventId: stored.id },
+          select: { id: true, userId: true, pushedAt: true, emailedAt: true, createdAt: true },
+        });
+        // Boîte d'envoi Telegram : seulement les alertes créées par cette transaction (une reprise n'envoie pas une
+        // ancienne alerte à un compte lié depuis).
+        telegram += await scheduleTelegramDeliveries(
+          tx,
+          eventAlerts.filter((alert) => alert.createdAt.getTime() === now.getTime()),
+          planPolicyLimits(this.config),
         );
+        alertIds.push(...eventAlerts.map(({ id, userId, pushedAt, emailedAt }) => ({ id, userId, pushedAt, emailedAt })));
       }
-      return { events, skipped, created, alertIds };
+      return { events, skipped, created, telegram, alertIds };
     });
-    if (outcome === null) return { conflict: true, events: 0, skippedByCooldown: 0, alerts: 0 };
+    if (outcome === null) return { conflict: true, events: 0, skippedByCooldown: 0, alerts: 0, telegramDeliveries: 0 };
     await this.dispatch(outcome.alertIds, now);
-    return { conflict: false, events: outcome.events, skippedByCooldown: outcome.skipped, alerts: outcome.created };
+    return { conflict: false, events: outcome.events, skippedByCooldown: outcome.skipped, alerts: outcome.created, telegramDeliveries: outcome.telegram };
   }
 
   /** Même type déjà signalé pour ce mint dans le délai de grâce, sans aggravation. */

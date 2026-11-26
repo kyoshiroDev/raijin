@@ -9,6 +9,7 @@ export * from './lib/jobs/job-run.service';
 export * from './lib/notifications/notification-settings.service';
 export * from './lib/plan/plan-limits.service';
 export * from './lib/purge/purge.service';
+export * from './lib/telegram/telegram-outbox';
 export * from './lib/push/push-subscriptions.service';
 export * from './lib/watch/event-recorder.service';
 export * from './lib/watch/planner.service';
