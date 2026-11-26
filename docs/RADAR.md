@@ -180,7 +180,7 @@ Mobile first 320 → 1440, tokens `libs/brand` uniquement, composants `web-ui` (
 - Vocabulaire : `findForbiddenRadarWords` sur tous les textes du radar (contrat, app, landing, e-mails) + test DOM.
 - Mention visible en haut et en bas ; aucune urgence (« vite », compte à rebours), aucune notification push radar en v1.1.
 - Landing et tarifs (seo-astro) : une ligne « Radar des nouveaux tokens (informatif) » dans la liste Pro, même ton.
-- RGPD : aucune donnée utilisateur stockée par le radar ; GA4 : événement `radar_view` sans paramètre de token.
+- RGPD : aucune donnée utilisateur stockée par le radar ; mesure d'audience : compteurs internes agrégés `radar_views` et `radar_teaser_views` (comptés côté serveur sur `GET radar/access`, sans utilisateur, mint ni cookie), affichés dans l'admin Produit ; pas de GA4 dans l'app (GA4 réservé à la landing).
 
 ## 11. Plan de tests
 
