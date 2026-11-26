@@ -179,7 +179,7 @@ const SKELETON_CARDS = [1, 2, 3, 4, 5, 6] as const;
           }
         }
         @default {
-          <div class="flex flex-col gap-4" aria-busy="true" aria-label="Chargement du radar" data-loading>
+          <div class="flex flex-col gap-4" role="status" aria-busy="true" aria-label="Chargement du radar" data-loading>
             <rj-skeleton class="h-6 w-56 max-w-full" />
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
               @for (card of skeletonCards; track card) {
