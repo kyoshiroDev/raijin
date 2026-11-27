@@ -502,3 +502,9 @@
 - Tests : run-many 178/178 (code en mouvement, à repasser) ; /_design/radar 70/70 aux 5 largeurs ; axe 28/28 après correctif ; e2e web `radar.flow.spec.ts` et API `radar.e2e.spec.ts` écrits (`3d8bf1a`).
 - Sécurité (R9) : aucun critique/important ; 3 mineurs corrigés (no-store, limiteur fermé si Redis en panne en prod, liquidité retirée de la réponse).
 - **Reste (bloqué par Docker, `docker ps` ne répond pas)** : appliquer la migration sur la base séparée `raijin_radar`, exécuter `radar.flow.spec.ts` et `radar.e2e.spec.ts` avec `DATABASE_URL=…/raijin_radar` (API lancée avec la même base), Lighthouse `/radar`, run-many final. Ajouter le bloc « Radar » de docs/ENV.md dans `.env.example` (utilisateur). CGU RugCheck à vérifier (ops-chrome).
+
+### Bilan Bot Telegram (2026-11-27)
+- Fait : B1 `b8f775d` · B2/B3 `ded5e80` · B4 `40f5593` · B5 `37f3c0d` · B6 `f5f293a` · B7 `de8e76c` · B8 `6df22c3` + PATCH alertes `dffdb76` · B9 `c307cb3` · B10 `cfbad56` · B11 `571dc6f` · B12 tests `1d69db1` · perf /radar `6d60d85` · fusions de dev `b8861c5`, `54cea0a`.
+- Tests (B12) : api-e2e bot 9/9, bot réel en mode fake 8/8, carte Telegram 2/2 + responsive/a11y 43/43, radar 117/117 (base séparée `raijin_bot`).
+- Sécurité (B13) : 0 critique, 1 important (exemption internal/bot à réintroduire après la fusion de dev) + 3 mineurs → corrigés `62a4295`.
+- Reste : comptes Telegram (@BotFather, bot prod et bot dev) par l'utilisateur ; Lighthouse /radar et /t à remesurer au calme (74 sur machine chargée) ; intégration à dev après la PR v1.
