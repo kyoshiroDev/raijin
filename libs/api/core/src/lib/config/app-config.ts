@@ -480,7 +480,8 @@ const envSchema = z.object({
     .regex(/^[A-Za-z][A-Za-z0-9_]{1,28}[Bb][Oo][Tt]$/, { message: 'identifiant de bot Telegram attendu, sans @ (5 à 32 caractères, finit par « bot »)' })
     .optional(),
   BOT_UNLINKED_ANALYSES_PER_DAY: z.coerce.number().int().min(1).max(1_000).default(BOT_UNLINKED_ANALYSES_PER_DAY),
-  BOT_FREE_ALERT_DELAY_SECONDS: z.coerce.number().int().min(0).max(86_400).default(BOT_FREE_ALERT_DELAY_SECONDS),
+  // Plafond 1 h : au-delà, l'alerte du plan Gratuit arriverait trop tard pour informer sur le risque (audit B13).
+  BOT_FREE_ALERT_DELAY_SECONDS: z.coerce.number().int().min(0).max(3_600).default(BOT_FREE_ALERT_DELAY_SECONDS),
   BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE: z.coerce.number().int().min(1).max(1_000).default(30),
   // Services consultés seulement pour l'écran Santé de l'admin (présence, jamais la valeur).
   HELIUS_API_KEY: optionalString,

@@ -87,10 +87,13 @@ if grep -q '"database":"up"' "$tmp/body"; then ok "base joignable depuis l'API";
 check api.raijinshield.com /api/v1/health 200 'x-robots-tag: noindex, nofollow' '!^x-powered-by:'
 check app.raijinshield.com /t/DezXAZ8z7PnrnLZxU5PfJLQ1uXWuqxbUzvsCiAq4Sg8D 200 'content-type: text/html' \
   "content-security-policy: default-src 'self'; script-src 'self'" 'cross-origin-opener-policy: same-origin'
-# Routes de service du bot (/api/v1/internal/*) : jamais servies par Traefik, sur les deux noms, quelle que soit la
-# méthode, jeton de service compris (routeur de refus → 404 d'une route inexistante de l'API).
+# Routes de service du bot (/api/v1/internal/*) : jamais servies par Traefik, sur les deux noms, quelles que soient la
+# casse et la méthode, jeton de service compris (routeur de refus → 404 d'une route inexistante de l'API).
 for host in api.raijinshield.com app.raijinshield.com; do
   check "$host" /api/v1/internal/bot/links 404
+  # Casse : Express route sans casse, le routeur de refus aussi (PathRegexp `(?i)^/api/v1/internal/`).
+  check "$host" /api/v1/INTERNAL/bot/links 404
+  check "$host" /API/V1/Internal/Bot/links 404
   METHOD=POST HDR='Authorization: Bearer jeton-factice-ci-0123456789abcdef0123456789' check "$host" /api/v1/internal/bot/scans 404
 done
 

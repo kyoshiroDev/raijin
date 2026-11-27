@@ -9,6 +9,7 @@ export interface MemoryUser {
   trialStartedAt: Date | null;
   trialEndsAt: Date | null;
   trialEndScreenSeenAt: Date | null;
+  email: string;
   emailVerifiedAt: Date | null;
   proGrantedUntil: Date | null;
   suspendedAt: Date | null;
@@ -128,6 +129,7 @@ export class MemoryBotDb {
       trialStartedAt: null,
       trialEndsAt: null,
       trialEndScreenSeenAt: null,
+      email: `${user.id.slice(-4)}@exemple.fr`,
       emailVerifiedAt: new Date('2026-11-01T00:00:00.000Z'),
       proGrantedUntil: null,
       suspendedAt: null,
@@ -207,7 +209,8 @@ export class MemoryBotDb {
   readonly telegramLinkCode = {
     findUnique: async ({ where }: { where: { codeHash: string } }) => {
       const row = this.codes.find((code) => code.codeHash === where.codeHash);
-      return row ? { ...row, user: { suspendedAt: this.users.get(row.userId)?.suspendedAt ?? null } } : null;
+      const user = row ? this.users.get(row.userId) : undefined;
+      return row ? { ...row, user: { suspendedAt: user?.suspendedAt ?? null, email: user?.email ?? '' } } : null;
     },
     updateMany: async ({ where, data }: { where: { id: string; usedAt: null }; data: Partial<LinkCodeRow> }) => {
       const row = this.codes.find((code) => code.id === where.id && code.usedAt === null);

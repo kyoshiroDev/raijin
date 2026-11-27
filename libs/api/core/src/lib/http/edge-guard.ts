@@ -17,13 +17,17 @@ const PREFIX = '/api/v1';
  * - `/api/v1/health` et `/api/v1/health/…` : healthcheck Docker (`fetch http://127.0.0.1:3000/api/v1/health`,
  *   infra/docker/Dockerfile) et healthcheck du load balancer Traefik (`loadbalancer.healthcheck.path`), qui
  *   n'appliquent pas les middlewares Traefik ; aucune donnée sensible ;
- * Aucune autre exemption (audit 5) : l'exemption `/api/v1/internal/bot/…` (appels internes du bot Telegram, sans
- * Traefik) sera réintroduite **avec** la route du bot et son jeton de service, jamais par avance (toute route future
- * sous un préfixe exempté serait joignable sans Traefik).
+ * - `/api/v1/internal/bot` et `/api/v1/internal/bot/…` (exactement ce préfixe, jamais `/api/v1/internal/` en général) :
+ *   appels du bot Telegram sur le réseau interne Docker, sans Traefik (donc sans en-tête). Exemption sûre : chaque
+ *   route de ce préfixe est protégée par `BotServiceGuard` (`libs/api/bot`), qui exige `Authorization: Bearer
+ *   <BOT_SERVICE_TOKEN>` (404 si le jeton n'est pas configuré, 401 sans jeton ou avec un faux, 403 avec un en-tête
+ *   de proxy), et Traefik ne sert jamais ces chemins (routeurs `internal-deny`, insensibles à la casse).
+ *   Toute nouvelle route sous ce préfixe DOIT porter ce garde (docs/SECURITY.md §17).
+ * Aucune autre exemption.
  * Comparaison insensible à la casse (le routeur Express l'est aussi), sur le chemin brut (sans requête).
  */
-export const EDGE_EXEMPT_EXACT: readonly string[] = [`${PREFIX}/health`];
-export const EDGE_EXEMPT_PREFIXES: readonly string[] = [`${PREFIX}/health/`];
+export const EDGE_EXEMPT_EXACT: readonly string[] = [`${PREFIX}/health`, `${PREFIX}/internal/bot`];
+export const EDGE_EXEMPT_PREFIXES: readonly string[] = [`${PREFIX}/health/`, `${PREFIX}/internal/bot/`];
 
 /** En-têtes de transfert ignorés (supprimés) quand l'en-tête secret est absent ou faux. */
 const FORWARDING_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-real-ip', 'forwarded'];

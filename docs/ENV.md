@@ -412,7 +412,8 @@ BOT_REDIS_URL=redis://localhost:6380/4
 BOT_BULLMQ_PREFIX=raijin-bot
 # Raijin — analyses par jour d'un utilisateur Telegram non lié (lu par apps/api ; vide = 5)
 BOT_UNLINKED_ANALYSES_PER_DAY=5
-# Raijin — retard des alertes Telegram du plan Gratuit, en secondes (lu par apps/api ; vide = 600 ; Pro et essai : 0)
+# Raijin — retard des alertes Telegram du plan Gratuit, en secondes, de 0 à 3600 (lu par apps/api ; vide = 600 ;
+#   Pro et essai : 0 ; au-delà de 3600 l'API refuse de démarrer)
 BOT_FREE_ALERT_DELAY_SECONDS=600
 # Raijin — requêtes internes du bot par minute et par utilisateur ou chat Telegram (lu par apps/api ; vide = 30).
 #   Le bot appelle l'API depuis une seule IP : la limite globale par IP ne s'applique pas à /internal/bot/*.

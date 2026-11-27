@@ -9,6 +9,7 @@ import type {
   BotChat,
   BotChatUpsertRequest,
   BotLinkRequest,
+  BotLinkResponse,
   BotProductEvent,
   BotScanRequest,
   BotScanResponse,
@@ -24,7 +25,7 @@ import type {
 export interface RaijinApi {
   upsertAccount(telegramUserId: string, body: BotAccountUpsertRequest): Promise<BotAccount>;
   updateAccount(telegramUserId: string, body: BotAccountUpdateRequest): Promise<BotAccount>;
-  link(body: BotLinkRequest): Promise<BotAccount>;
+  link(body: BotLinkRequest): Promise<BotLinkResponse>;
   unlink(telegramUserId: string): Promise<void>;
   scan(body: BotScanRequest): Promise<BotScanResponse>;
   listWatches(telegramUserId: string): Promise<WatchListResponse>;

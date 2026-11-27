@@ -123,7 +123,7 @@ assert 'ports' not in b and not b.get('volumes')
 api_lab = c['services']['raijin-api']['labels']
 api_lab = api_lab if isinstance(api_lab, dict) else dict(x.split('=', 1) for x in api_lab)
 deny = [v for k, v in api_lab.items() if k.endswith('-internal-deny.rule')]
-assert len(deny) == 2 and all(v.endswith('&& PathPrefix(`/api/v1/internal/`)') for v in deny), deny
+assert len(deny) == 2 and all(v.endswith('&& PathRegexp(`(?i)^/api/v1/internal/`)') for v in deny), deny
 PY2
 accept dev
 python3 - "$work/res.json" raijin-dev api-dev.raijinshield.com <<'PY2' && ok "dev : raijin-dev-bot conforme (192 Mo, webhook hors basicAuth)" || ko "dev : raijin-dev-bot absent ou inattendu"
@@ -204,6 +204,11 @@ reject "priority 99999" dev "$(overlay prio 'services: {raijin-web: {labels: ["t
 reject "option de routeur non listée" dev "$(overlay ropt 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.observability.accesslogs=false"]}}')"
 reject "domaine d'un autre site" dev "$(overlay mtc 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-x.rule=Host(`mytradingcoach.example`)"]}}')"
 reject "HostRegexp" dev "$(overlay regexp 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-x.rule=HostRegexp(`.+`)"]}}')"
+reject "PathRegexp quelconque" dev "$(overlay pre1 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`.*`)"]}}')"
+reject "PathRegexp (?i) avec métacaractère" dev "$(overlay pre2 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`(?i)^/.*`)"]}}')"
+reject "PathRegexp sans (?i)^" dev "$(overlay pre3 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`^/api/`)"]}}')"
+reject "PathRegexp (?i) avec majuscules" dev "$(overlay pre4 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`(?i)^/API/`)"]}}')"
+reject "PathRegexp (?i) avec alternative" dev "$(overlay pre5 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`(?i)^/a|/b`)"]}}')"
 reject "tableau de bord Traefik (api@internal)" dev "$(overlay dash 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.service=api@internal"]}}')"
 reject "routeur au nom de la prod" dev "$(overlay prodname 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-web.rule=Host(`dev.raijinshield.com`)"]}}')"
 reject "middleware forwardAuth" dev "$(overlay fwd 'services: {raijin-web: {labels: ["traefik.http.middlewares.raijin-dev-fa.forwardauth.address=http://x"]}}')"

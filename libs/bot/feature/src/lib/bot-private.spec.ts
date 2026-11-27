@@ -85,9 +85,11 @@ describe('bot en privé', () => {
     });
 
     it('liaison complète par link_<code>, puis code réutilisé refusé', async () => {
-      tb.api.issueLinkCode(LINK_CODE, { plan: 'PRO', trialActive: true });
+      tb.api.issueLinkCode(LINK_CODE, { plan: 'PRO', trialActive: true, maskedEmail: 'g***@raijinshield.com' });
       await send(textUpdate(`/start link_${LINK_CODE}`));
-      expect(tb.telegram.lastText()).toContain('Your Raijin account is linked');
+      // E-mail masqué du compte lié + rappel de /unlink : une liaison forcée se voit tout de suite.
+      expect(tb.telegram.lastText()).toContain('Your Raijin account <b>g***@raijinshield.com</b> is linked');
+      expect(tb.telegram.lastText()).toContain('Not your account? Send /unlink');
       expect(tb.api.accounts.get(String(TEST_USER.id))).toMatchObject({ linked: true, plan: 'PRO', alertsEnabled: true });
       expect(tb.api.events.at(-1)).toEqual({ type: 'bot_start', properties: { payload: 'link', lang: 'en' } });
 
@@ -96,6 +98,17 @@ describe('bot en privé', () => {
       expect(tb.telegram.lastText()).toContain('no longer valid');
       // Le code n'apparaît jamais dans les journaux.
       expect(tb.logs.join('\n')).not.toContain(LINK_CODE);
+    });
+
+    it('liaison : e-mail masqué hostile échappé et tronqué, jamais mis en cache', async () => {
+      const hostile = `<a href="https://evil.example">x</a>&***@${'d'.repeat(60)}.example`;
+      tb.api.issueLinkCode(LINK_CODE, { plan: 'FREE', trialActive: false, maskedEmail: hostile });
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      const html = tb.telegram.lastText();
+      expect(html).not.toContain('<a ');
+      expect(html).toContain('&lt;a href=');
+      expect(html).not.toContain('d'.repeat(60));
+      expect(tb.logs.join('\n')).not.toContain('evil.example');
     });
 
     it('compte Telegram déjà lié : message dédié', async () => {

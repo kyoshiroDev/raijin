@@ -8,7 +8,7 @@ import {
   trustedHtml,
   type StartPayload,
 } from '@raijin/bot-util';
-import { BOT_LANGS, BOT_UNLINKED_ANALYSES_PER_DAY, type BotAccount, type BotLang } from '@raijin/shared-contracts';
+import { BOT_LANGS, BOT_MASKED_EMAIL_MAX_LENGTH, BOT_UNLINKED_ANALYSES_PER_DAY, type BotAccount, type BotLang } from '@raijin/shared-contracts';
 import { truncateMiddle } from '@raijin/shared-util';
 import { Composer, InlineKeyboard } from 'grammy';
 import { runAnalysis } from './analysis';
@@ -93,10 +93,12 @@ function startCommand(toolkit: BotToolkit): Composer<RaijinContext> {
       await toolkit.cache.account(userId, ctx.raijin.languageCode, { fresh: true });
       const lang = await ctx.raijin.lang();
       try {
-        const account = await toolkit.deps.api.link({ code: payload.code, telegramUserId: userId });
+        // L'e-mail masqué n'est ni mis en cache ni journalisé : il sert au seul message de confirmation, pour qu'une
+        // liaison forcée (lien d'un autre compte qu'on m'aurait fait ouvrir) se voie et se corrige par /unlink.
+        const { maskedEmail, ...account } = await toolkit.deps.api.link({ code: payload.code, telegramUserId: userId });
         await toolkit.cache.rememberAccount(account);
         ctx.raijin.outcome = 'linked';
-        await toolkit.replyHtml(ctx, t(account.lang, 'link.success'));
+        await toolkit.replyHtml(ctx, t(account.lang, 'link.success', { email: hostileText(maskedEmail, BOT_MASKED_EMAIL_MAX_LENGTH) ?? '***' }));
       } catch (error) {
         const code = apiErrorCode(error);
         if (code === 'BOT_LINK_CODE_INVALID' || code === 'VALIDATION_FAILED') {

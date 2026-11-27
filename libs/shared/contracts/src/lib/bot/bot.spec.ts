@@ -4,6 +4,7 @@ import {
   BOT_ERROR_CODES,
   BOT_ERROR_MESSAGES,
   BOT_LINK_CODE_LENGTH,
+  BOT_MASKED_EMAIL_MAX_LENGTH,
   BOT_START_LINK_PREFIX,
   BOT_START_PAYLOAD_MAX_LENGTH,
   adminTelegramQuerySchema,
@@ -11,9 +12,11 @@ import {
   botAlertResultRequestSchema,
   botLangFromLanguageCode,
   botLinkCodeSchema,
+  botLinkResponseSchema,
   botProductEventSchema,
   botRefCodeSchema,
   botScanRequestSchema,
+  maskBotEmail,
   telegramChatIdSchema,
   telegramLinkCodeResponseSchema,
   telegramUserIdSchema,
@@ -91,5 +94,17 @@ describe('contrats du bot Telegram', () => {
       expect(BOT_ERROR_MESSAGES[code].length).toBeGreaterThan(0);
     }
     expect(quotaSubjectSchema.safeParse('telegram').success).toBe(true);
+  });
+
+  it('e-mail masqué de la liaison : premier caractère, ***, domaine borné', () => {
+    expect(maskBotEmail('gregory@raijinshield.com')).toBe('g***@raijinshield.com');
+    expect(maskBotEmail('a@b.fr')).toBe('a***@b.fr');
+    expect(maskBotEmail('x.y+z@sous.domaine.fr')).toBe('x***@sous.domaine.fr');
+    const long = maskBotEmail(`a@${'d'.repeat(200)}.fr`);
+    expect(long.length).toBeLessThanOrEqual(BOT_MASKED_EMAIL_MAX_LENGTH);
+    const account = { telegramUserId: '42', lang: 'en', linked: true, plan: 'FREE', trialActive: false, alertsEnabled: true };
+    expect(botLinkResponseSchema.safeParse({ ...account, maskedEmail: 'g***@raijinshield.com' }).success).toBe(true);
+    expect(botLinkResponseSchema.safeParse(account).success).toBe(false);
+    expect(botLinkResponseSchema.safeParse({ ...account, maskedEmail: 'x'.repeat(BOT_MASKED_EMAIL_MAX_LENGTH + 1) }).success).toBe(false);
   });
 });

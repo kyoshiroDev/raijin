@@ -161,6 +161,7 @@ fi
 echo "== Routes internes et bot Telegram du dev"
 # Routes de service du bot : jamais servies par Traefik, même avec le mot de passe du dev (routeur de refus → 404).
 check api-dev.raijinshield.com /api/v1/internal/bot/links 404 '!www-authenticate'
+check api-dev.raijinshield.com /API/V1/Internal/Bot/links 404 '!www-authenticate'
 AUTH=1 check dev.raijinshield.com /api/v1/internal/bot/links 404
 if docker inspect raijin-dev-bot >/dev/null 2>&1; then
   state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' raijin-dev-bot)"
@@ -212,6 +213,12 @@ else
   [[ "$code" == 403 ]] && ok "dev → raijin-api ($prod_ip) en direct : 403" || ko "dev → raijin-api ($prod_ip) en direct : $code au lieu de 403"
   code="$(direct "$prod_ip:3000/api/v1/billing/plans" "$wrong_edge")"
   [[ "$code" == 403 ]] && ok "dev → raijin-api en direct, faux X-Raijin-Edge : 403" || ko "dev → raijin-api, faux en-tête : $code au lieu de 403"
+  # Routes du bot : exemptées de X-Raijin-Edge (appels internes du bot), mais BotServiceGuard exige le jeton de service
+  # de la PROD, que le dev n'a pas : 404 (jeton non configuré) ou 401 (jeton absent), jamais servies.
+  code="$(direct "$prod_ip:3000/api/v1/internal/bot/links")"
+  [[ "$code" == 404 || "$code" == 401 ]] && ok "dev → raijin-api internal/bot en direct sans jeton : $code" || ko "dev → raijin-api internal/bot : $code au lieu de 401/404"
+  code="$(direct "$prod_ip:3000/api/v1/internal/billing")"
+  [[ "$code" == 403 ]] && ok "dev → raijin-api internal/billing en direct : 403 (seul internal/bot est exempté)" || ko "dev → raijin-api internal/billing : $code au lieu de 403"
   code="$(direct "$prod_ip:3000/api/v1/health")"
   [[ "$code" == 200 ]] && ok "dev → raijin-api /health en direct : 200 (santé exemptée)" || ko "dev → raijin-api /health : $code au lieu de 200"
 fi

@@ -21,6 +21,7 @@ import {
   botWatchParamSchema,
   botWatchRequestSchema,
   type BotAccount,
+  type BotLinkResponse,
   type BotAccountParam,
   type BotAccountUpdateRequest,
   type BotAccountUpsertRequest,
@@ -90,7 +91,7 @@ export class InternalBotController {
   @Post('links')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  link(@Body(new ZodValidationPipe(botLinkRequestSchema)) body: BotLinkRequest): Promise<BotAccount> {
+  link(@Body(new ZodValidationPipe(botLinkRequestSchema)) body: BotLinkRequest): Promise<BotLinkResponse> {
     return this.accounts.link(body);
   }
 

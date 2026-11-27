@@ -10,6 +10,8 @@ import {
   type BotAccountUpdateRequest,
   type BotAccountUpsertRequest,
   type BotLinkRequest,
+  type BotLinkResponse,
+  maskBotEmail,
 } from '@raijin/shared-contracts';
 import { BotEventsService } from '../events/bot-events.service';
 import { fromTelegramId, toTelegramId } from './telegram-ids';
@@ -98,19 +100,22 @@ export class BotAccountsService {
    * Telegram déjà lié à un autre compte Raijin : 409 et code non consommé. Un compte Raijin déjà lié à un autre
    * Telegram passe au nouveau (un ↔ un). Alertes activées à la liaison (décision D3).
    */
-  async link(request: BotLinkRequest): Promise<BotAccount> {
+  async link(request: BotLinkRequest): Promise<BotLinkResponse> {
     const now = this.clock.now();
     const telegramId = toTelegramId(request.telegramUserId);
     let row: AccountRow;
+    // E-mail du compte Raijin lié, masqué dans la réponse : le bot l'affiche pour qu'une liaison forcée se voie.
+    let email = '';
     try {
       row = await this.prisma.$transaction(async (tx) => {
         const code = await tx.telegramLinkCode.findUnique({
           where: { codeHash: sha256(request.code) },
-          select: { id: true, userId: true, expiresAt: true, usedAt: true, user: { select: { suspendedAt: true } } },
+          select: { id: true, userId: true, expiresAt: true, usedAt: true, user: { select: { suspendedAt: true, email: true } } },
         });
         if (!code || code.usedAt || code.expiresAt.getTime() <= now.getTime() || code.user.suspendedAt) throw linkCodeInvalid();
         const consumed = await tx.telegramLinkCode.updateMany({ where: { id: code.id, usedAt: null }, data: { usedAt: now } });
         if (consumed.count !== 1) throw linkCodeInvalid();
+        email = code.user.email;
         const existing = await tx.telegramAccount.findUnique({ where: { telegramUserId: telegramId }, select: { userId: true, linkedAt: true } });
         if (existing?.userId && existing.userId !== code.userId) throw alreadyLinked();
         await tx.telegramAccount.updateMany({ where: { userId: code.userId, NOT: { telegramUserId: telegramId } }, data: { userId: null, linkedAt: null } });
@@ -131,7 +136,7 @@ export class BotAccountsService {
       await this.events.link(row.userId);
       await this.audit.record('telegram.linked', row.userId, null, { via: 'bot' });
     }
-    return this.view(row);
+    return { ...this.view(row), maskedEmail: maskBotEmail(email) };
   }
 
   /** `DELETE links/:telegramUserId` (`/unlink`) : idempotent. */

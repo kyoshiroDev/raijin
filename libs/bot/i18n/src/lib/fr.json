@@ -67,7 +67,7 @@
   "start.unlinked": "Tu as un compte Raijin ? Relie-le pour profiter des quotas de ton plan et recevoir tes alertes ici. Sans compte : {limit} analyses par jour.",
   "start.linked": "Ton compte Raijin est relié. Envoie /help pour voir ce que je sais faire.",
 
-  "link.success": "Ton compte Raijin est relié. Les alertes de tes tokens suivis arrivent aussi ici : envoie /alerts off pour les couper.",
+  "link.success": "Ton compte Raijin <b>{email}</b> est relié. Les alertes de tes tokens suivis arrivent aussi ici : envoie /alerts off pour les couper.\nCe n’est pas ton compte ? Envoie /unlink tout de suite.",
   "link.invalid": "Ce lien n’est plus valide. Génère-en un nouveau depuis l’écran Compte de l’app Raijin.",
   "link.already_linked": "Ce compte Telegram est déjà relié à un autre compte Raijin. Envoie d’abord /unlink.",
 

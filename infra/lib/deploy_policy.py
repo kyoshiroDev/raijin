@@ -102,7 +102,9 @@ MAX_SHM = 256 * 1024 ** 2
 # environnement) : refusées avant tout rendu.
 COMPOSE_FILES = ('docker-compose.yml', 'docker-compose.env-dev.yml')
 FILE_KEYS = ('include', 'extends', 'label_file', 'env_file')
-RULE_RE = re.compile(r'^Host\(`([a-z0-9.-]+)`\)((?:\s*&&\s*(?:Path|PathPrefix)\(`/[A-Za-z0-9_./-]*`\))*)$')
+# Chemins : Path/PathPrefix littéraux, ou PathRegexp limité à un préfixe littéral insensible à la casse
+# (`(?i)^/chemin/`, minuscules, sans aucun autre métacaractère : équivaut à un PathPrefix sans casse, routeurs de refus).
+RULE_RE = re.compile(r'^Host\(`([a-z0-9.-]+)`\)((?:\s*&&\s*(?:(?:Path|PathPrefix)\(`/[A-Za-z0-9_./-]*`\)|PathRegexp\(`\(\?i\)\^/[a-z0-9_/-]*`\)))*)$')
 DEV_HOST_RE = re.compile(r'^(dev|[a-z0-9-]+-dev)\.[a-z0-9.-]+$')
 # RAIJIN_DEV_EDGE (docs/DEPLOY.md C2) : option B (défaut) ou option A.
 DEV_EDGES = ('traefik-shared', 'dedicated')
@@ -588,7 +590,7 @@ def check_labels(svc, labels, a):
             elif rest == 'rule':
                 rm = RULE_RE.fullmatch(v)
                 if not rm:
-                    fail(f'{svc} : règle du routeur {obj} refusée (forme stricte Host(`nom`) [&& Path|PathPrefix(`/…`)]…, sans || ni !)')
+                    fail(f'{svc} : règle du routeur {obj} refusée (forme stricte Host(`nom`) [&& Path|PathPrefix(`/…`) | PathRegexp(`(?i)^/…`)]…, sans || ni !)')
                 elif rm.group(1) not in a.hosts:
                     fail(f'{svc} : routeur {obj} : nom de domaine hors de l\'environnement')
             elif rest == 'priority':

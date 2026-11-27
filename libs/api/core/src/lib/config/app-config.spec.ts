@@ -138,6 +138,10 @@ describe('loadConfig', () => {
     expect(String(error)).not.toContain('jeton-xyz');
     expect(() => loadConfig({ ...prodEnv, TELEGRAM_BOT_USERNAME: '@RaijinShield' })).toThrow(ConfigError);
     expect(() => loadConfig({ ...prodEnv, BOT_FREE_ALERT_DELAY_SECONDS: '-1' })).toThrow(ConfigError);
+    // Plafond 3600 s (1 h) : au-delà, refus au démarrage.
+    expect(() => loadConfig({ ...prodEnv, BOT_FREE_ALERT_DELAY_SECONDS: '3601' })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...prodEnv, BOT_FREE_ALERT_DELAY_SECONDS: '86400' })).toThrow(ConfigError);
+    expect(loadConfig({ NODE_ENV: 'development', BOT_FREE_ALERT_DELAY_SECONDS: '3600' }).bot.freeAlertDelaySeconds).toBe(3600);
     const warnings: string[] = [];
     expect(loadConfig({ NODE_ENV: 'development', BOT_SERVICE_TOKEN: 'changeme' }, (m) => warnings.push(m)).bot.serviceToken).toBeNull();
     expect(warnings.some((m) => m.includes('BOT_SERVICE_TOKEN'))).toBe(true);

@@ -10,6 +10,7 @@ import {
   ANALYSIS_ERROR_MESSAGES,
   BOT_LINK_CODE_LENGTH,
   botAccountSchema,
+  botLinkResponseSchema,
   botAlertClaimResponseSchema,
   botChatSchema,
   quotaInfoSchema,
@@ -220,6 +221,9 @@ describe('comptes, liaison et suivis (routes internes)', () => {
     const res = await http(ctx.app).post(internal('links')).set(AUTH).send({ code, telegramUserId: TG });
     expect(res.status).toBe(200);
     expect(botAccountSchema.parse(res.body)).toMatchObject({ linked: true, plan: 'FREE', alertsEnabled: true });
+    // E-mail du compte lié, masqué (repérer une liaison forcée) ; jamais l'adresse complète.
+    expect(botLinkResponseSchema.parse(res.body).maskedEmail).toBe(`${USER_ID.slice(-4)[0]}***@exemple.fr`);
+    expect(JSON.stringify(res.body)).not.toContain(`${USER_ID.slice(-4)}@`);
     expect(ctx.db.events.map((event) => event.type)).toContain('bot_link');
     expect(ctx.db.audits.map((entry) => entry.action)).toContain('telegram.linked');
     // Réutilisation : même erreur qu'un code inconnu.

@@ -67,7 +67,7 @@
   "start.unlinked": "Got a Raijin account? Link it to use your plan’s quotas and get your alerts here. Without an account: {limit} scans per day.",
   "start.linked": "Your Raijin account is linked. Send /help to see what I can do.",
 
-  "link.success": "Your Raijin account is linked. Alerts for your watched tokens now arrive here too: send /alerts off to stop them.",
+  "link.success": "Your Raijin account <b>{email}</b> is linked. Alerts for your watched tokens now arrive here too: send /alerts off to stop them.\nNot your account? Send /unlink right away.",
   "link.invalid": "This link is no longer valid. Generate a new one from the Account screen of the Raijin app.",
   "link.already_linked": "This Telegram account is already linked to another Raijin account. Send /unlink first.",
 

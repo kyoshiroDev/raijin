@@ -88,7 +88,10 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
 1. App, écran Compte : « Connect Telegram » → `POST /api/v1/telegram/link-code` → deep link
    `https://t.me/<TELEGRAM_BOT_USERNAME>?start=link_<code>` (32 car. base64url, 192 bits, haché SHA-256 en base,
    usage unique, 10 min, lié à l'utilisateur ; un nouveau code invalide le précédent).
-2. Bot : `/start link_<code>` → `POST internal/bot/links` → confirmation. Code invalide/expiré/utilisé :
+2. Bot : `/start link_<code>` → `POST internal/bot/links` (réponse `botLinkResponseSchema` : le compte + `maskedEmail`,
+   `g***@domaine`) → confirmation affichant l'e-mail masqué du compte lié et rappelant `/unlink` (liaison forcée :
+   lien d'un autre compte qu'on aurait fait ouvrir à l'utilisateur ; audit B13). L'e-mail masqué est échappé, tronqué,
+   ni mis en cache ni journalisé par le bot. Code invalide/expiré/utilisé :
    même message. Telegram déjà lié à un autre compte → `BOT_ACCOUNT_ALREADY_LINKED`.
 3. Un compte Raijin ↔ un compte Telegram (unicité des deux côtés). Délier : app (`DELETE telegram/link`) ou `/unlink`.
    Alertes on/off : app (`PATCH telegram/link` `{ alertsEnabled }`) ou `/alerts on|off` ; réactiver efface `blockedAt`.
@@ -162,7 +165,7 @@ Procédure complète : docs/DEPLOY.md A16 (et C3, C5, C8 pour le déploiement co
   aucun appel sortant, pas de boucle de redémarrage.
 - Traefik : routeur `raijin-bot-webhook` `Host(API_DOMAIN) && Path(/telegram/webhook)` priorité 200 (le bot répond 405
   hors POST, 401 sans secret) ; aucun nouveau nom DNS. Routeurs de refus `raijin-api-internal-deny` /
-  `raijin-app-internal-deny` (`PathPrefix(/api/v1/internal/)`, priorité 900, sur API_DOMAIN et APP_DOMAIN) qui
+  `raijin-app-internal-deny` (``PathRegexp(`(?i)^/api/v1/internal/`)``, insensible à la casse, priorité 900, sur API_DOMAIN et APP_DOMAIN) qui
   réécrivent le chemin vers une route inexistante (404) : `ipAllowList` n'est pas un middleware admis par
   `infra/lib/deploy_policy.py`. La garde de l'API (en-têtes de proxy, jeton) reste la barrière principale.
 - Redis : utilisateur ACL `raijin-bot` (`REDIS_BOT_PASSWORD`), clés et canaux `raijin-bot:*`.

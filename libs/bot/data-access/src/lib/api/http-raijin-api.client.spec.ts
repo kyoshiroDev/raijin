@@ -73,6 +73,15 @@ describe('HttpRaijinApiClient', () => {
     expect(requests[0]?.url).toBe(`${BASE}/internal/bot/scans`);
   });
 
+  it('liaison : réponse avec l’e-mail masqué du compte lié (contrat), sinon INVALID_RESPONSE', async () => {
+    const linked = { ...ACCOUNT, linked: true, plan: 'FREE', alertsEnabled: true, maskedEmail: 'g***@raijinshield.com' };
+    const { client, requests } = fakeServer(() => json(200, linked));
+    expect((await client.link({ code: 'A'.repeat(32), telegramUserId: '424242' })).maskedEmail).toBe('g***@raijinshield.com');
+    expect(requests[0]?.url).toBe(`${BASE}/internal/bot/links`);
+    const missing = fakeServer(() => json(200, { ...linked, maskedEmail: undefined }));
+    expect((await rejection(missing.client.link({ code: 'A'.repeat(32), telegramUserId: '424242' }))).code).toBe('INVALID_RESPONSE');
+  });
+
   it('rejette une réponse non conforme', async () => {
     const { client } = fakeServer(() => json(200, { ...ACCOUNT, plan: 'ULTRA' }));
     expect((await rejection(client.link({ code: 'A'.repeat(32), telegramUserId: '424242' }))).code).toBe('INVALID_RESPONSE');

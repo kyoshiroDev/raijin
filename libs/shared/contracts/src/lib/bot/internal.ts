@@ -94,6 +94,28 @@ export const botLinkRequestSchema = z
   .strict();
 export type BotLinkRequest = z.infer<typeof botLinkRequestSchema>;
 
+/** Longueur maximale de l'e-mail masqué renvoyé au bot (`g***@` + domaine borné). */
+export const BOT_MASKED_EMAIL_MAX_LENGTH = 72;
+
+/**
+ * Masque l'e-mail du compte Raijin lié pour le message de confirmation du bot (`g***@raijinshield.com`) : premier
+ * caractère, `***`, domaine tronqué à 64 caractères. Permet à l'utilisateur de repérer une liaison forcée (code de
+ * liaison d'un autre compte qu'on lui aurait fait ouvrir) et d'envoyer /unlink. Le bot traite la valeur comme hostile
+ * (échappement HTML, troncature).
+ */
+export function maskBotEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  const local = at > 0 ? email.slice(0, at) : '';
+  const domain = at >= 0 ? email.slice(at + 1, at + 1 + 64) : '';
+  return `${Array.from(local)[0] ?? ''}***@${domain}`;
+}
+
+/** Réponse de `POST internal/bot/links` : le compte, plus l'e-mail masqué du compte Raijin lié. */
+export const botLinkResponseSchema = botAccountSchema.extend({
+  maskedEmail: z.string().min(4).max(BOT_MASKED_EMAIL_MAX_LENGTH),
+});
+export type BotLinkResponse = z.infer<typeof botLinkResponseSchema>;
+
 /** Origine d'une analyse demandée au bot (mesure et anti-abus). */
 export const botScanTriggerSchema = z.enum(['command', 'paste', 'autoscan', 'mention', 'reply', 'rescan']);
 export type BotScanTrigger = z.infer<typeof botScanTriggerSchema>;

@@ -211,7 +211,8 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   `X-Forwarded-*` reçus de clients non approuvés (comportement par défaut) ; avec `EDGE_SHARED_SECRET`,
   `X-Forwarded-*` n'est pris en compte que si l'en-tête `X-Raijin-Edge` de Traefik est valide (§17).
 - **Tests** : `app-config.spec.ts` (TRUST_PROXY requis et borné, EDGE_SHARED_SECRET), `throttler.spec.ts`,
-  `setup-app.spec.ts` (403 sans en-tête ou avec un mauvais, 200 avec le bon, santé seule exemptée, `internal/bot` refusé,
+  `setup-app.spec.ts` (403 sans en-tête ou avec un mauvais, 200 avec le bon, santé et `internal/bot` seuls exemptés :
+  sans en-tête, `internal/bot` atteint le garde du bot qui exige son jeton, `internal/billing` et `internal/botx` → 403,
   `X-Forwarded-For` ignoré sans en-tête valide, contrôle désactivé sans variable).
 - **Risque résiduel** (`docs/DEPLOY.md` §464-467, M7 phase 8) : un conteneur du réseau Traefik partagé avec
   MyTradingCoach peut joindre l'API sans passer par Traefik et forger `X-Forwarded-For` (contournement des
@@ -337,9 +338,17 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
     GitHub), que Traefik pose dans l'en-tête `X-Raijin-Edge` ; dans `raijin-api`, premier middleware
     (`libs/api/core/src/lib/http/edge-guard.ts`, monté par `setupApp` avant les parseurs et le webhook Stripe) :
     sans en-tête valide (comparaison à temps constant des empreintes SHA-256), **403 `FORBIDDEN` neutre**, sauf
-    `/api/v1/health…` (healthchecks Docker et Traefik) ; l'exemption du préfixe `/api/v1/internal/bot/…` a été
-    retirée (audit 5 : aucune route bot sur cette branche, toute route future sous ce préfixe aurait été joignable sans
-    Traefik) et sera réintroduite avec la route du bot et son jeton de service ; sans en-tête valide, `X-Forwarded-*`, `X-Real-IP` et `Forwarded` sont supprimés, donc **`trust proxy` ne
+    `/api/v1/health…` (healthchecks Docker et Traefik) et **exactement** `/api/v1/internal/bot` et
+    `/api/v1/internal/bot/…` (jamais `/api/v1/internal/` en général : `internal/billing` reste à 403), appels du bot
+    Telegram sur le réseau interne Docker, sans Traefik. Exemption sûre (réintroduite avec la route du bot, B13, après
+    son retrait à l'audit 5) : chaque route de ce préfixe porte `BotServiceGuard` (`libs/api/bot`), qui exige
+    `Authorization: Bearer <BOT_SERVICE_TOKEN>` comparé à temps constant (404 si le jeton n'est pas configuré, 401 sans
+    jeton ou avec un faux, 429 après 20 échecs par minute et par IP, 403 si un en-tête de proxy est présent), et Traefik
+    ne sert jamais ces chemins (routeurs `internal-deny` à priorité 900, regex insensible à la casse
+    `(?i)^/api/v1/internal/`, réécriture vers une route inexistante → 404 ; contrôlé par `infra/ci/check-stack.sh`,
+    casse comprise). Un conteneur du dev (option B) qui appelle directement la prod sur ce préfixe n'a pas le jeton de
+    la prod (valeurs distinctes par environnement) : 401/404 (`infra/ci/check-stack-dev.sh`). Toute nouvelle route
+    sous ce préfixe doit porter ce garde ; sans en-tête valide, `X-Forwarded-*`, `X-Real-IP` et `Forwarded` sont supprimés, donc **`trust proxy` ne
     s'applique qu'aux requêtes venues de Traefik** (rate limiting, verrouillage, plafond de l'espace admin, empreinte
     anonyme, audit) ; l'en-tête est retiré de la requête (jamais journalisé ni renvoyé). Variable absente en
     production : démarrage autorisé avec avertissement (déploiement existant non cassé). Même règle pour

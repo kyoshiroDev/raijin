@@ -3,6 +3,7 @@ import {
   BOT_SERVICE_AUTH_SCHEME,
   apiErrorSchema,
   botAccountSchema,
+  botLinkResponseSchema,
   botAccountUpdateRequestSchema,
   botAccountUpsertRequestSchema,
   botAlertClaimRequestSchema,
@@ -30,6 +31,7 @@ import {
   type BotChat,
   type BotChatUpsertRequest,
   type BotLinkRequest,
+  type BotLinkResponse,
   type BotProductEvent,
   type BotScanRequest,
   type BotScanResponse,
@@ -97,8 +99,8 @@ export class HttpRaijinApiClient implements RaijinApi {
     return this.json('PATCH', ['accounts', this.userId(telegramUserId)], botAccountSchema, this.valid(botAccountUpdateRequestSchema, body));
   }
 
-  async link(body: BotLinkRequest): Promise<BotAccount> {
-    return this.json('POST', ['links'], botAccountSchema, this.valid(botLinkRequestSchema, body));
+  async link(body: BotLinkRequest): Promise<BotLinkResponse> {
+    return this.json('POST', ['links'], botLinkResponseSchema, this.valid(botLinkRequestSchema, body));
   }
 
   async unlink(telegramUserId: string): Promise<void> {
