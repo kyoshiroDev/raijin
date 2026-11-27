@@ -77,7 +77,9 @@ fi
 [[ -r "$RAIJIN_API_ENV_FILE" ]] || die "fichier $RAIJIN_API_ENV_FILE absent (modèle : docs/ENV.md)."
 for f in "$RAIJIN_ENV_FILE" "$RAIJIN_API_ENV_FILE"; do
   perms="$(stat -L -c '%a' "$f")"
-  [[ "$perms" == 600 || "$perms" == 400 ]] || warn "$f est lisible par d'autres comptes (droits $perms) : chmod 600 $f"
+  # 640 admis pour le .env du dev (root:deploy-dev, docs/DEPLOY.md C3).
+  [[ "$perms" == 600 || "$perms" == 400 || ( "$perms" == 640 && "$RAIJIN_ENV" == dev && "$f" == "$RAIJIN_ENV_FILE" ) ]] \
+    || warn "$f est lisible par d'autres comptes (droits $perms) : chmod 600 $f"
 done
 
 for key in TRAEFIK_NETWORK TRAEFIK_CERTRESOLVER LANDING_DOMAIN APP_DOMAIN API_DOMAIN \
@@ -107,13 +109,30 @@ if [[ "$RAIJIN_ENV" == dev ]]; then
     host="$(env_get "$RAIJIN_ENV_FILE" "$key" | tr '[:upper:]' '[:lower:]')"
     [[ "$host" =~ ^(dev|[a-z0-9-]+-dev)\.[a-z0-9.-]+$ ]] || die "$key : nom du dev attendu (dev.… ou …-dev.…)."
   done
-  [[ "$(env_get "$RAIJIN_ENV_FILE" TRAEFIK_NETWORK)" == raijin-dev-* ]] \
-    || die "TRAEFIK_NETWORK : réseau d'entrée propre au dev attendu (raijin-dev-edge, docs/DEPLOY.md C2)."
+  # Réseau d'entrée (docs/DEPLOY.md C2) : RAIJIN_DEV_EDGE=traefik-shared (défaut, option B) → réseau du Traefik
+  # existant, comme la prod, sans toucher au conteneur Traefik ; dedicated (option A) → réseau raijin-dev-… propre au
+  # dev, que Traefik doit avoir rejoint (« docker network connect », décision de l'utilisateur).
+  dev_edge="$(env_get "$RAIJIN_ENV_FILE" RAIJIN_DEV_EDGE)"; dev_edge="${dev_edge:-traefik-shared}"
+  dev_net="$(env_get "$RAIJIN_ENV_FILE" TRAEFIK_NETWORK)"
+  case "$dev_edge" in
+    traefik-shared)
+      [[ "$dev_net" != raijin* ]] \
+        || die "TRAEFIK_NETWORK : avec RAIJIN_DEV_EDGE=traefik-shared, réseau du Traefik existant attendu (le même que la prod), jamais raijin-… (docs/DEPLOY.md C2)." ;;
+    dedicated)
+      [[ "$dev_net" == raijin-dev-* ]] \
+        || die "TRAEFIK_NETWORK : avec RAIJIN_DEV_EDGE=dedicated, réseau propre au dev attendu (raijin-dev-edge, docs/DEPLOY.md C2)." ;;
+    *) die "RAIJIN_DEV_EDGE : traefik-shared ou dedicated attendu (docs/DEPLOY.md C2)." ;;
+  esac
+  log "réseau d'entrée du dev : $dev_net (RAIJIN_DEV_EDGE=$dev_edge)."
+  unset dev_edge dev_net
 fi
 
 TRAEFIK_NETWORK="$(env_get "$RAIJIN_ENV_FILE" TRAEFIK_NETWORK)"
 docker network inspect "$TRAEFIK_NETWORK" >/dev/null 2>&1 \
   || die "réseau Traefik « $TRAEFIK_NETWORK » introuvable : vérifie le nom avec « docker network ls » (docs/DEPLOY.md A2)."
+# Traefik doit être relié à ce réseau (option B : le réseau du Traefik existant ; option A : raijin-dev-edge connecté).
+traefik_on_network "$TRAEFIK_NETWORK" \
+  || die "aucun conteneur Traefik n'est relié au réseau « $TRAEFIK_NETWORK » (docs/DEPLOY.md A2, C2)."
 
 active_profiles=()
 if [[ "$bench" == 1 ]]; then

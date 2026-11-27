@@ -5,7 +5,10 @@
 # autre projet, domaine d'un autre site, règle Traefik avec « || » ou casse modifiée, priority, options non listées,
 # tableau de bord Traefik, pull_policy, étiquette d'image, build, ressources ou journalisation manquantes,
 # extra_hosts / dns, env_file de la prod) ; archive avec lien, « .. », chemin absolu ou .env ; image avec label
-# traefik.*, VOLUME ou root ; jeton OIDC (signature, audience, branche, commit, expiration).
+# traefik.*, VOLUME ou root ; jeton OIDC (signature, audience, branche, commit, expiration). Réseau d'entrée du dev
+# (RAIJIN_DEV_EDGE, docs/DEPLOY.md C2) : option B (traefik-shared, défaut : réseau du Traefik de la prod) et option A
+# (dedicated : raijin-dev-edge) acceptées ; réseaux raijin-… en option B, réseau de la prod en option A, Postgres ou
+# Redis sur le réseau d'entrée, valeur inconnue : refusés.
 # Sans démon Docker (seul `docker compose config` est utilisé). Job « infra » de ci.yml ; aussi en local.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -32,10 +35,13 @@ RAIJIN_DB_PASSWORD=$fill
 BENCH_DB_PASSWORD=$fill
 REDIS_PASSWORD=$fill
 EOF
+# Dev, option B (défaut) : même réseau Traefik que la prod (traefik-ci), aucun réseau propre au dev.
 sed -e 's/^LANDING_DOMAIN=.*/LANDING_DOMAIN=landing-dev.raijinshield.com/' -e 's/^APP_DOMAIN=.*/APP_DOMAIN=dev.raijinshield.com/' \
-  -e 's/^API_DOMAIN=.*/API_DOMAIN=api-dev.raijinshield.com/' -e 's/^TRAEFIK_NETWORK=.*/TRAEFIK_NETWORK=raijin-dev-edge/' \
-  "$work/prod.env" >"$work/dev.env"
-printf "RAIJIN_NAME=raijin-dev\nDEV_BASIC_AUTH_USERS='ci:\$apr1\$remplissage'\n" >>"$work/dev.env"
+  -e 's/^API_DOMAIN=.*/API_DOMAIN=api-dev.raijinshield.com/' "$work/prod.env" >"$work/dev.env"
+printf "RAIJIN_NAME=raijin-dev\nRAIJIN_DEV_EDGE=traefik-shared\nDEV_BASIC_AUTH_USERS='ci:\$apr1\$remplissage'\n" >>"$work/dev.env"
+# devenv <nom> <réseau> <mode> : variante du fichier du dev (réseau d'entrée et RAIJIN_DEV_EDGE).
+devenv() { sed -e "s/^TRAEFIK_NETWORK=.*/TRAEFIK_NETWORK=$2/" -e "s/^RAIJIN_DEV_EDGE=.*/RAIJIN_DEV_EDGE=$3/" "$work/dev.env" >"$work/$1.env"; }
+devenv deva raijin-dev-edge dedicated
 mkdir -p "$work/envdir/prod" "$work/envdir/dev"
 : >"$work/envdir/prod/.env.api"; : >"$work/envdir/prod/.env.bench-api"; : >"$work/envdir/dev/.env.api"
 prod_hosts=raijinshield.com,www.raijinshield.com,app.raijinshield.com,api.raijinshield.com,banc.raijinshield.com
@@ -46,19 +52,22 @@ render() {
   local env="$1" extra_flag=() files=(-f "$infra/docker-compose.yml") name=raijin profiles=(--profile tools --profile bot --profile bench)
   shift
   [[ "${1:-}" == --no-interpolate ]] && { extra_flag=(--no-interpolate); shift; }
-  [[ "$env" == dev ]] && { files+=(-f "$infra/docker-compose.env-dev.yml"); name=raijin-dev; profiles=(--profile tools --profile bot); }
+  local envfile="$env"
+  [[ "$env" == dev ]] && { files+=(-f "$infra/docker-compose.env-dev.yml"); name=raijin-dev; profiles=(--profile tools --profile bot); envfile="${DEV_ENVFILE:-dev}"; }
   for extra in "$@"; do files+=(-f "$extra"); done
   env -i PATH="$CLEAN_PATH" HOME="$HOME" RAIJIN_NAME="$name" RAIJIN_TAG="$sha" \
     RAIJIN_API_ENV_FILE="$work/envdir/$env/.env.api" RAIJIN_BENCH_API_ENV_FILE="$work/envdir/$env/.env.bench-api" \
-    docker compose -p "$name" --env-file "$work/$env.env" --project-directory "$infra" "${files[@]}" "${profiles[@]}" \
+    docker compose -p "$name" --env-file "$work/$envfile.env" --project-directory "$infra" "${files[@]}" "${profiles[@]}" \
     config --format json "${extra_flag[@]}"
 }
-# policy_compose <env> <résolu.json> [hôtes] [réseau]
+# policy_compose <env> <résolu.json> [hôtes] [réseau] [mode] : comme la porte (dev : --edge = RAIJIN_DEV_EDGE ;
+# défauts du dev surchargeables par DEV_NET et DEV_EDGE_MODE, comme le fichier choisi par DEV_ENVFILE).
 policy_compose() {
-  local env="$1" file="$2" name=raijin hosts="$prod_hosts" net=traefik-ci
-  [[ "$env" == dev ]] && { name=raijin-dev hosts="$dev_hosts" net=raijin-dev-edge; }
+  local env="$1" file="$2" name=raijin hosts="$prod_hosts" net=traefik-ci edge=()
+  [[ "$env" == dev ]] && { name=raijin-dev hosts="$dev_hosts" net="${DEV_NET:-traefik-ci}"
+    edge=(--edge "${5:-${DEV_EDGE_MODE:-traefik-shared}}" --traefik-network "${DEV_REF-traefik-ci}"); }
   python3 "$policy" compose "$file" --name "$name" --root "$infra" --network "${4:-$net}" --entrypoint websecure \
-    --certresolver ci --tag "$sha" --hosts "${3:-$hosts}"
+    --certresolver ci --tag "$sha" --hosts "${3:-$hosts}" "${edge[@]}"
 }
 # judge <env> [overlay…] : envfiles + resolve + compose, comme la porte.
 judge() {
@@ -126,6 +135,35 @@ assert lab[f'traefik.http.routers.{name}-bot-webhook.rule'] == f'Host(`{api}`) &
 assert 'auth' not in lab[f'traefik.http.routers.{name}-bot-webhook.middlewares']
 assert int(b['mem_limit']) <= 192 * 1024 ** 2
 PY2
+echo "== Réseau d'entrée du dev (RAIJIN_DEV_EDGE, docs/DEPLOY.md C2)"
+if judge dev; then ok "accepté : option B (traefik-shared, réseau du Traefik de la prod, Traefik non modifié)"; else ko "option B refusée à tort : $(head -c 400 "$work/out")"; fi
+if DEV_ENVFILE=deva DEV_NET=raijin-dev-edge DEV_EDGE_MODE=dedicated judge dev; then ok "accepté : option A (dedicated, raijin-dev-edge)"
+else ko "option A refusée à tort : $(head -c 400 "$work/out")"; fi
+devenv bprodint raijin-internal traefik-shared
+DEV_ENVFILE=bprodint DEV_NET=raijin-internal judge dev && ko "option B sur le réseau interne de la prod accepté" \
+  || ok "refusé : option B sur raijin-internal (Postgres et Redis de la prod) ($(head -n 1 "$work/out"))"
+devenv bdevedge raijin-dev-edge traefik-shared
+DEV_ENVFILE=bdevedge DEV_NET=raijin-dev-edge judge dev && ko "option B sur un réseau raijin-dev-… accepté" \
+  || ok "refusé : option B sur un réseau raijin-… ($(head -n 1 "$work/out"))"
+devenv aprod traefik-ci dedicated
+DEV_ENVFILE=aprod DEV_EDGE_MODE=dedicated judge dev && ko "option A sur le réseau Traefik de la prod accepté" \
+  || ok "refusé : option A sur le réseau Traefik de la prod ($(head -n 1 "$work/out"))"
+DEV_EDGE_MODE=autre judge dev && ko "RAIJIN_DEV_EDGE inconnu accepté" || ok "refusé : RAIJIN_DEV_EDGE inconnu ($(head -n 1 "$work/out"))"
+devenv bother autre-reseau traefik-shared
+DEV_ENVFILE=bother DEV_NET=autre-reseau judge dev && ko "option B sur un réseau autre que celui du Traefik de référence accepté" \
+  || ok "refusé : option B sur un réseau existant autre que le réseau de référence ($(head -n 1 "$work/out"))"
+DEV_REF='' judge dev && ko "option B sans réseau de référence accepté" || ok "refusé : option B sans réseau de référence (/var/lib/raijin-deploy/traefik-network)"
+reject "réseau du projet nommé raijin-dev-edge" dev "$(overlay netedge 'services: {raijin-api: {networks: [raijin-internal, traefik, x]}}
+networks: {x: {name: raijin-dev-edge, internal: true}}')"
+reject "réseau du projet au nom du réseau d'entrée" dev "$(overlay netentry 'services: {raijin-api: {networks: [raijin-internal, traefik, x]}}
+networks: {x: {name: traefik-ci, internal: true}}')"
+reject "Mailpit sur le réseau du Traefik" dev "$(overlay mpedge 'services: {raijin-mailpit: {networks: [raijin-internal, traefik]}}')"
+reject "Mailpit sans MP_UI_AUTH" dev "$(overlay mpauth 'services: {raijin-mailpit: {environment: {MP_UI_AUTH: ""}}}')"
+reject "Mailpit routé par Traefik (labels)" dev "$(overlay mplab 'services: {raijin-mailpit: {labels: ["traefik.enable=true"]}}')"
+reject "option B : Postgres du dev sur le réseau du Traefik" dev "$(overlay pgedge 'services: {raijin-postgres: {networks: [raijin-internal, traefik]}}')"
+reject "option B : Redis du dev sur le réseau du Traefik" dev "$(overlay redisedge 'services: {raijin-redis: {networks: [raijin-internal, traefik]}}')"
+reject "option B : réseau interne de la prod ajouté au dev" dev "$(overlay prodnet 'services: {raijin-api: {networks: [raijin-internal, traefik, prodint]}}
+networks: {prodint: {external: true, name: raijin-internal}}')"
 
 echo "== Livraisons dangereuses (dev)"
 reject "privileged" dev "$(overlay privileged 'services: {raijin-web: {privileged: true}}')"
@@ -211,7 +249,13 @@ render dev >"$work/raw2.json" 2>/dev/null
 policy_compose dev "$work/raw2.json" >"$work/out" 2>&1 && ko "config avec build acceptée" || ok "refusé : build dans la config livrée"
 policy_compose dev "$work/res.json" "app.raijinshield.com,api-dev.raijinshield.com,landing-dev.raijinshield.com" >"$work/out" 2>&1 \
   && ko "dev : nom sans « dev » accepté" || ok "refusé : nom du dev sans « dev. » / « -dev. »"
-policy_compose dev "$work/res.json" "" traefik-ci >"$work/out" 2>&1 && ko "dev sur le réseau de la prod accepté" || ok "refusé : dev sur le réseau Traefik de la prod"
+policy_compose dev "$work/res.json" "" raijin-dev-edge >"$work/out" 2>&1 && ko "réseau d'entrée différent de la config accepté" || ok "refusé : réseau d'entrée différent de celui de la configuration"
+judge prod >/dev/null && cp "$work/res.json" "$work/prodres.json"
+judge dev >/dev/null
+python3 "$policy" compose "$work/prodres.json" --name raijin --root "$infra" --network traefik-ci --entrypoint websecure --certresolver ci \
+  --tag "$sha" --hosts "$prod_hosts" --edge traefik-shared >"$work/out" 2>&1 && ko "prod avec --edge acceptée" || ok "refusé : --edge pour la production"
+python3 "$policy" compose "$work/prodres.json" --name raijin --root "$infra" --network traefik-ci --entrypoint websecure --certresolver ci \
+  --tag "$sha" --hosts "$prod_hosts" >"$work/out" 2>&1 && ok "contre-épreuve : la même config de prod sans --edge est acceptée" || ko "config de prod refusée sans --edge : $(head -n 1 "$work/out")"
 
 echo "== Archive livrée"
 mkdir -p "$work/b"
@@ -248,40 +292,94 @@ bundle_case refus extra.tar "avec fichier hors infra/"
 bundle_case refus hardlink.tar "avec lien physique"
 bundle_case refus dotenv.tar "avec fichier .env"
 
-echo "== Images (docker save : étiquettes et configuration)"
+echo "== Images (docker save : étiquettes, structure, configuration)"
 python3 - "$work/b" "$sha" <<'PY'
-import gzip, io, json, os, sys, tarfile
+import gzip, hashlib, io, json, os, sys, tarfile
 d, sha = sys.argv[1], sys.argv[2]
-def save(name, tags, annotation=None, labels=None, volumes=None, user='node'):
+def save(name, tags, labels=None, volumes=None, user='node', extra=None, oci=None, cfg_size=None, manifest_size=None, skip_cfg=False,
+         oci_type='application/vnd.oci.image.config.v1+json', attestation=False, annotation=None):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w') as t:
-        def add(n, obj):
-            data = json.dumps(obj).encode(); ti = tarfile.TarInfo(n); ti.size = len(data); t.addfile(ti, io.BytesIO(data))
-        add('blobs/sha256/cfg', {'config': {'Labels': labels or {}, 'Volumes': volumes, 'User': user}})
-        add('manifest.json', [{'Config': 'blobs/sha256/cfg', 'RepoTags': tags, 'Layers': []}])
-        if annotation:
-            add('index.json', {'schemaVersion': 2, 'manifests': [{'annotations': {'io.containerd.image.name': annotation}}]})
+        def add(n, obj=None, raw=None):
+            data = raw if raw is not None else json.dumps(obj).encode()
+            ti = tarfile.TarInfo(n); ti.size = len(data); t.addfile(ti, io.BytesIO(data))
+        cfg = json.dumps({'architecture': 'amd64', 'os': 'linux', 'config': {'Labels': labels or {}, 'Volumes': volumes, 'User': user}}).encode()
+        if cfg_size:
+            cfg += b' ' * cfg_size
+        cdig = hashlib.sha256(cfg).hexdigest()
+        if not skip_cfg:
+            add(f'blobs/sha256/{cdig}', raw=cfg)
+        if oci is not None:
+            # index.json → manifeste OCI → config (éventuellement une AUTRE config que celle de manifest.json)
+            ocfg = json.dumps({'architecture': 'amd64', 'os': 'linux', 'config': {'Labels': oci, 'User': 'node'}}).encode()
+            odig = hashlib.sha256(ocfg).hexdigest()
+            add(f'blobs/sha256/{odig}', raw=ocfg)
+            man = json.dumps({'schemaVersion': 2, 'config': {'mediaType': oci_type, 'digest': f'sha256:{odig}'}, 'layers': []}).encode()
+            mdig = hashlib.sha256(man).hexdigest()
+            add(f'blobs/sha256/{mdig}', raw=man)
+            descs = [{'digest': f'sha256:{mdig}'}]
+            if attestation:
+                # Comme BuildKit : index d'image = manifeste d'image + manifeste d'attestation dont la config est de type
+                # image OCI, plateforme unknown/unknown, sans utilisateur ni commande (non exécutable).
+                att = json.dumps(attestation if isinstance(attestation, dict) else {'architecture': 'unknown', 'os': 'unknown', 'config': {}, 'rootfs': {'type': 'layers', 'diff_ids': []}}).encode()
+                adig = hashlib.sha256(att).hexdigest()
+                add(f'blobs/sha256/{adig}', raw=att)
+                aman = json.dumps({'schemaVersion': 2, 'config': {'mediaType': 'application/vnd.oci.image.config.v1+json', 'digest': f'sha256:{adig}'}, 'layers': []}).encode()
+                amdig = hashlib.sha256(aman).hexdigest()
+                add(f'blobs/sha256/{amdig}', raw=aman)
+                descs.append({'digest': f'sha256:{amdig}', 'annotations': {'vnd.docker.reference.type': 'attestation-manifest'}})
+            sub = json.dumps({'schemaVersion': 2, 'manifests': descs}).encode()
+            sdig = hashlib.sha256(sub).hexdigest()
+            add(f'blobs/sha256/{sdig}', raw=sub)
+            add('index.json', {'schemaVersion': 2, 'manifests': [{'digest': f'sha256:{sdig}', 'annotations': {'io.containerd.image.name': annotation or f'docker.io/{tags[0]}'}}]})
+        for e in (extra or []):
+            e(t, add)
+        m = [{'Config': f'blobs/sha256/{cdig}', 'RepoTags': tags, 'Layers': []}]
+        if manifest_size:
+            add('manifest.json', raw=json.dumps(m).encode() + b' ' * manifest_size)
+        else:
+            add('manifest.json', m)
     with gzip.open(os.path.join(d, name), 'wb') as g:
         g.write(buf.getvalue())
 ok = [f'raijin-dev/api:{sha}', f'raijin-dev/web:{sha}', f'raijin-dev/bot:{sha}']
-save('img-ok.tar.gz', ok, f'docker.io/raijin-dev/api:{sha}', labels={'org.opencontainers.image.title': 'x'})
+save('img-ok.tar.gz', ok, labels={'org.opencontainers.image.title': 'x', 'com.docker.compose.project': 'raijin-dev'}, oci={})
 save('img-traefik.tar.gz', [f'raijin-dev/api:{sha}', 'traefik:v3.6'])
 save('img-prod.tar.gz', [f'raijin/api:{sha}'])
 save('img-latest.tar.gz', ['raijin-dev/api:latest'])
 save('img-bot-root.tar.gz', [f'raijin-dev/bot:{sha}'], user='root')
 save('img-bot-other.tar.gz', [f'raijin-dev/bots:{sha}'])
-save('img-annot.tar.gz', [f'raijin-dev/api:{sha}'], 'docker.io/library/postgres:17')
+save('img-annot.tar.gz', [f'raijin-dev/api:{sha}'], oci={}, annotation='docker.io/library/postgres:17')
 save('img-label.tar.gz', ok, labels={'traefik.http.routers.raijin-dev-x.rule': 'Host(`app.raijinshield.com`)'})
 save('img-label-case.tar.gz', ok, labels={'Traefik.Enable': 'true'})
 save('img-volume.tar.gz', ok, volumes={'/data': {}})
 save('img-root.tar.gz', ok, user='')
+save('img-oci-label.tar.gz', ok, oci={'traefik.enable': 'true'})
+save('img-attestation.tar.gz', ok, oci={}, attestation=True)
+save('img-fake-attestation.tar.gz', ok, oci={}, attestation={'architecture': 'unknown', 'os': 'unknown', 'config': {'User': 'root', 'Cmd': ['sh']}})
+save('img-numeric-user.tar.gz', ok, user='1000:1000')
+save('img-root-uid.tar.gz', ok, user='0:0')
+save('img-oci-docker-type.tar.gz', ok, oci={'traefik.enable': 'true'}, oci_type='application/vnd.docker.container.image.v1+json')
+save('img-big-config.tar.gz', ok, cfg_size=3 * 1024 * 1024)   # > 2 Mio : lue quand même (plus de budget)
+save('img-huge-manifest.tar.gz', ok, manifest_size=5 * 1024 * 1024)
+save('img-no-config.tar.gz', ok, skip_cfg=True)
+def pad_then_second_manifest(t, add):
+    for i in range(40):
+        add(f'blobs/sha256/{i:064x}', raw=b'x' * (2 * 1024 * 1024 + 1))
+    add('manifest.json', [{'Config': 'blobs/sha256/x', 'RepoTags': ['traefik:v3.6'], 'Layers': []}])
+save('img-dup-manifest.tar.gz', ok, extra=[pad_then_second_manifest])
+def hardlink(t, add):
+    ti = tarfile.TarInfo('repositories'); ti.type = tarfile.LNKTYPE; ti.linkname = 'manifest.json'; t.addfile(ti)
+save('img-hardlink.tar.gz', ok, extra=[hardlink])
+def symlink(t, add):
+    ti = tarfile.TarInfo('blobs/sha256/lien'); ti.type = tarfile.SYMTYPE; ti.linkname = '/etc/shadow'; t.addfile(ti)
+save('img-symlink.tar.gz', ok, extra=[symlink])
 PY
 image_case() {
   local want="$1" file="$2" label="$3" got
-  if python3 "$policy" images "$work/b/$file" raijin-dev "$sha" >"$work/out" 2>&1; then got=ok; else got=refus; fi
+  if python3 "$policy" images "$work/b/$file" raijin-dev "$sha" "$work/expected" >"$work/out" 2>&1; then got=ok; else got=refus; fi
   if [[ "$got" == "$want" ]]; then ok "images $label : $got"; else ko "images $label : $got au lieu de $want ($(head -n 1 "$work/out"))"; fi
 }
-image_case ok img-ok.tar.gz "raijin-dev/{api,web,bot}:<commit>"
+image_case ok img-ok.tar.gz "raijin-dev/{api,web,bot}:<commit> (index OCI suivi)"
 image_case refus img-traefik.tar.gz "avec traefik:v3.6"
 image_case refus img-prod.tar.gz "de la prod (raijin/*)"
 image_case refus img-latest.tar.gz "« latest » au lieu du commit"
@@ -292,6 +390,25 @@ image_case refus img-label.tar.gz "avec LABEL traefik.* (routeur caché dans l'i
 image_case refus img-label-case.tar.gz "avec LABEL Traefik.* (casse)"
 image_case refus img-volume.tar.gz "avec VOLUME"
 image_case refus img-root.tar.gz "sans USER (root)"
+image_case refus img-oci-label.tar.gz "config de l'index OCI avec label traefik.*"
+image_case ok img-attestation.tar.gz "index BuildKit avec manifeste d'attestation (unknown/unknown, sans USER)"
+image_case refus img-fake-attestation.tar.gz "fausse attestation exécutable (Cmd, USER root)"
+image_case ok img-numeric-user.tar.gz "USER 1000:1000"
+image_case refus img-root-uid.tar.gz "USER 0:0"
+image_case refus img-oci-docker-type.tar.gz "config de type Docker via l'index avec label traefik.*"
+image_case ok img-big-config.tar.gz "config de 3 Mio lue en entier"
+image_case refus img-huge-manifest.tar.gz "manifest.json au-delà du plafond"
+image_case refus img-no-config.tar.gz "Config référencée absente"
+image_case refus img-dup-manifest.tar.gz "2e manifest.json après 80 Mio de remplissage"
+image_case refus img-hardlink.tar.gz "lien physique dans l'archive"
+image_case refus img-symlink.tar.gz "lien symbolique dans l'archive"
+python3 "$policy" images "$work/b/img-ok.tar.gz" raijin-dev "$sha" "$work/expected" >/dev/null
+printf 'Loaded image: raijin-dev/api:%s\nLoaded image: raijin-dev/web:%s\nLoaded image: raijin-dev/bot:%s\n' "$sha" "$sha" "$sha" | python3 "$policy" loaded "$work/expected" >/dev/null \
+  && ok "docker load : sortie conforme acceptée" || ko "docker load : sortie conforme refusée"
+printf 'Loaded image: raijin-dev/api:%s\nLoaded image: traefik:v3.6\n' "$sha" | python3 "$policy" loaded "$work/expected" >/dev/null 2>&1 \
+  && ko "docker load : étiquette en trop acceptée" || ok "docker load : étiquette en trop refusée"
+printf 'Loaded image ID: sha256:%064d\n' 0 | python3 "$policy" loaded "$work/expected" >/dev/null 2>&1 \
+  && ko "docker load : image sans étiquette acceptée" || ok "docker load : image sans étiquette refusée"
 
 echo "== Jeton OIDC (clé RSA de test, jamais celle de GitHub)"
 openssl genrsa -out "$work/k.pem" 2048 2>/dev/null

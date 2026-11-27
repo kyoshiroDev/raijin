@@ -795,19 +795,62 @@ tests (`apps/web-e2e/scripts/serve-landing.mjs`) applique la même règle.
 
 # Partie C — Environnements dev/prod et déploiement continu
 
+## Méthode la plus simple : `bash infra/vps-install.sh`
+
+Sur **ton PC**, depuis la racine du dépôt (à jour sur `main`, scripts relus), une seule commande :
+
+```bash
+bash infra/vps-install.sh --check   # aperçu seulement : rien n'est modifié sur le VPS, aucune clé générée
+bash infra/vps-install.sh           # aperçu, « Continuer ? (o/N) », puis installation (un seul mot de passe sudo)
+```
+
+Le lanceur te demande l'adresse du VPS (ou la lit dans la variable d'environnement `DEPLOY_HOST` ; elle n'est écrite
+dans aucun fichier du dépôt) et l'utilisateur SSH (défaut `greg`), puis :
+1. génère au besoin dans `~/.ssh` (droits 600) les clés `raijin-deploy-dev`, `raijin-depot-prod` et
+   `raijin-github-readonly` (C5 étape 1) ;
+2. copie par `scp` une archive (scripts figés de `infra/`, clés publiques, clé de lecture du dépôt) dans un dossier
+   temporaire du VPS, supprimé à la fin ;
+3. lance sur le VPS `sudo bash infra/vps-setup.sh --preview-apply` : aperçu complet, « Continuer ? (o/N) », puis
+   application sans question des blocs non destructifs ; le retrait d'un groupe et les unités systemd restent
+   **toujours demandés**. Réseau d'entrée du dev : option B par défaut (C2), **aucune** modification du conteneur
+   Traefik ; `docker network connect` n'est proposé (et toujours demandé) qu'avec `--dev-edge dedicated` (option A) ;
+4. enregistre l'empreinte du VPS (`~/.ssh/raijin-known-hosts`) après l'avoir comparée à celle lue sur le VPS ;
+5. affiche la liste numérotée des secrets et variables GitHub avec les commandes `gh secret set … < ~/.ssh/raijin-…`
+   et `gh variable set DEPLOY_HOST` prêtes à copier (aucune clé affichée), et propose de les lancer. Il rappelle
+   l'interrupteur `DEPLOY_DEV_AUTO` (C5), qu'il n'active **jamais** lui-même.
+
+Ce que fait `infra/vps-setup.sh` (relançable sans casse, ne supprime rien : une version remplacée est gardée dans
+`/var/lib/raijin-deploy/sauvegardes/`) : paquets (`python3-yaml`, `apache2-utils`…), utilisateurs `deploy-dev` /
+`deploy-prod` (mot de passe verrouillé, hors `docker` et `sudo`), dossiers, verrou, scripts figés (C4), règles sudo
+validées par `visudo -cf`, modèles `/srv/raijin/<env>/env/.env*` en 600 (repris de la partie A s'ils existent),
+**secrets générés sur le VPS** (Postgres, Redis, JWT, cookies, TOTP, empreinte IP, paires VAPID dev et prod) sans
+jamais les afficher, mot de passe basicAuth du dev demandé au clavier, `authorized_keys` à commande forcée, clé de
+lecture GitHub, réseau d'entrée du dev (`RAIJIN_DEV_EDGE`, C2), détection du Traefik (réseau, entrypoint, certresolver, en lecture seule),
+vérifications `passwd -S`, `sshd -T`, isolement de `deploy-dev` et `git ls-remote`. Il termine par un résumé « fait /
+déjà en place / reste à faire » et la liste des variables à remplir toi-même (noms seulement : Helius, Resend,
+Stripe, Google…).
+
+Ce qu'il ne fait **pas** : modifier la configuration de Traefik, de sshd ou des autres projets (il signale seulement
+`AcceptEnv` / `AllowUsers` à corriger), lancer `docker compose down`, `prune` ou `volume rm`, saisir tes clés Helius,
+Stripe, Resend ou Google (elles viennent de tes tableaux de bord), déployer quoi que ce soit (C6).
+
+Sans le lanceur (archive copiée à la main, mode `--check` par défaut) : commandes en tête de `infra/vps-setup.sh`,
+puis `sudo bash infra/vps-setup.sh --apply …`. Testé en CI dans un conteneur jetable (`infra/ci/test-vps-setup.sh`).
+La procédure manuelle ci-dessous (C0 à C10) reste la référence.
+
 ## C0. Vue d'ensemble
 
 | | dev | prod |
 |---|---|---|
-| Déclencheur | push sur `dev`, **après CI verte** : déploiement **automatique** | push sur `main` (fusion de la PR `dev → main`, faite par toi), **après CI verte** : archive **déposée** sur le VPS, puis **activée par toi** (une commande, C6) |
+| Déclencheur | push sur `dev`, **après CI verte** : déploiement **automatique** si la variable GitHub `DEPLOY_DEV_AUTO` vaut `1` (absente = désactivé, C5) | push sur `main` (fusion de la PR `dev → main`, faite par toi), **après CI verte** : archive **déposée** sur le VPS, puis **activée par toi** (une commande, C6) |
 | Noms | `dev.raijinshield.com` (app), `api-dev.raijinshield.com`, `landing-dev.raijinshield.com` | `app.`, `api.`, `raijinshield.com` + `www`, `banc.` |
 | Projet Compose | `raijin-dev` (conteneurs, images, routeurs, réseaux, volumes `raijin-dev-…`) | `raijin` (inchangé) |
-| Réseau d'entrée | `raijin-dev-edge`, propre au dev, rejoint par Traefik (C2) | celui de Traefik (A2) |
+| Réseau d'entrée | `RAIJIN_DEV_EDGE` (C2) : option B `traefik-shared` (défaut) = celui de Traefik, comme la prod ; option A `dedicated` = `raijin-dev-edge` rejoint par Traefik | celui de Traefik (A2) |
 | Postgres / Redis | propres au dev (`raijin-dev-postgres`, `raijin-dev-redis`, volumes `raijin-dev-pgdata` / `-redisdata`) | ceux de la partie A |
 | Accès | mot de passe Traefik (basicAuth) partout, sauf `robots.txt`, la santé, le webhook Stripe et les images OG d'`api-dev` | public |
 | Indexation | `X-Robots-Tag: noindex, nofollow` et `robots.txt` `Disallow: /` partout | normale |
 | Stripe | **mode test** obligatoire (clé live refusée) | test puis réel (A7) |
-| E-mails | jamais envoyés : capturés par Mailpit, `https://dev.raijinshield.com/_mailpit/` | Resend |
+| E-mails | jamais envoyés : capturés par Mailpit (réseau interne du dev seul, mot de passe du dev), lus par tunnel SSH (C3) | Resend |
 | GA4 / Search Console | désactivés | activés |
 | Mémoire max | ≈ 0,9 Go (Postgres 256 Mo, Redis 96 Mo, API 384 Mo, statiques 2 × 48 Mo, Mailpit 64 Mo) ; + 192 Mo avec le bot | ≈ 1,4 Go (A13) ; + 256 Mo avec le bot |
 | Bot Telegram (A16) | bot **distinct** (autre token), webhook `api-dev…/telegram/webhook` hors basicAuth | `api.raijinshield.com/telegram/webhook` |
@@ -838,8 +881,12 @@ Choix et raisons :
 - **Commande forcée et scripts figés** : chaque clé de GitHub ne peut lancer que sa commande (`deploy dev …`,
   `depose prod …`, `status …`). Les scripts qui contrôlent et déploient (`deploy-gate.sh`, `release.sh`, `lib/`) sont
   les copies installées par toi dans `/opt/raijin-deploy` (propriété de root), jamais ceux de la livraison.
-- **Un utilisateur Unix par environnement** : `deploy-dev` (clé du dev) n'a **aucun** accès à `/srv/raijin/prod`
-  ni à `/srv/raijin/incoming/prod` ; `deploy-prod` (clé de dépôt, activation, sauvegardes) n'a rien à faire du dev.
+- **Un utilisateur Unix par environnement, sans accès direct à Docker** : `deploy-dev` (clé du dev) n'a aucun droit
+  de lecture sur `/srv/raijin/prod` ni `/srv/raijin/incoming/prod` ; `deploy-prod` (clé de dépôt, activation) n'a rien
+  à faire du dev. Aucun des deux n'est dans le groupe `docker` : leur seul accès à Docker est
+  `/opt/raijin-deploy/infra/docker-priv.sh` (root, par sudo, environnement fixé par sudoers), qui ne sait que charger
+  des images vérifiées, démarrer la configuration résolue du projet de l'environnement, étiqueter / retirer ses images
+  et lancer l'init de son Postgres. Ni `docker inspect` ni `docker exec` sur la prod depuis `deploy-dev`.
   `docker compose config` lit les fichiers avec les droits de l'utilisateur qui le lance : une livraison du dev ne
   peut donc pas faire lire un secret de la prod (la porte vérifie cet isolement avant chaque déploiement du dev, et
   refuse en plus `include`, `extends`, `label_file` et tout `env_file` autre que les deux modèles du dépôt, avant
@@ -864,8 +911,10 @@ Choix et raisons :
 
 > Limite à connaître : l'accès à Docker équivaut à un accès root sur le VPS. Les contrôles réduisent ce qu'une
 > livraison du dev peut faire (elle reste confinée à ses noms, ses réseaux et ses ressources), mais **quiconque peut
-> pousser sur `dev` fait tourner son code sur le VPS** : garde les droits d'écriture du dépôt pour toi seul. Les images
-> de production, elles, ne viennent que de `deploy.yml` sur `main` (jeton OIDC) et ne démarrent qu'après ton activation.
+> pousser sur `dev` fait tourner son code sur le VPS** (y compris les agents Claude, qui poussent sur `dev`) : garde
+> les droits d'écriture du dépôt pour toi seul, et n'active `DEPLOY_DEV_AUTO=1` qu'en connaissance de cause (C5,
+> `docs/SECURITY.md` §17). Les images de production, elles, ne viennent que de `deploy.yml` sur `main` (jeton OIDC) et
+> ne démarrent qu'après ton activation.
 
 ## C1. Prérequis sur le VPS
 
@@ -879,18 +928,18 @@ git --version         # activation de la prod (git ls-remote)
 free -h               # le dev ajoute ≈ 0,9 Go au maximum (≈ 300 Mo habituels)
 ```
 
-## C2. Utilisateurs `deploy-dev` et `deploy-prod`, réseau d'entrée du dev
+## C2. Utilisateurs `deploy-dev` et `deploy-prod`, accès à Docker, réseau d'entrée du dev
 
-Deux utilisateurs sans mot de passe ni sudo, un par environnement, qui ne partagent que le verrou de déploiement :
+Deux utilisateurs sans mot de passe, **hors du groupe `docker`**, un par environnement :
 
 ```bash
-sudo groupadd raijin-deploy
 sudo adduser --disabled-password --gecos "Raijin deploy dev" deploy-dev
 sudo adduser --disabled-password --gecos "Raijin deploy prod" deploy-prod
-sudo usermod -aG docker,raijin-deploy deploy-dev       # docker : lancer les conteneurs (aucun sudo)
-sudo usermod -aG docker,raijin-deploy deploy-prod
+groups deploy-dev deploy-prod                  # ni « docker » ni « sudo » ne doivent apparaître
 sudo install -d -o root -g root -m 755 /srv/raijin /srv/raijin/incoming
-sudo install -d -o root -g raijin-deploy -m 2770 /srv/raijin/lock                 # verrou commun (dev + prod)
+sudo install -d -o root -g root -m 755 /srv/raijin/lock                          # dossier du verrou (traversable, non inscriptible)
+sudo install -o root -g root -m 0644 /dev/null /srv/raijin/lock/deploy.lock       # verrou dev + prod, lu par les deux
+sudo install -d -o root -g root -m 711 /var/lib/raijin-deploy                     # zone racine (versions importées)
 sudo install -d -o deploy-dev  -g deploy-dev  -m 750 /srv/raijin/dev
 sudo install -d -o deploy-dev  -g deploy-dev  -m 700 /srv/raijin/dev/env ~deploy-dev/.ssh
 sudo install -d -o deploy-prod -g deploy-prod -m 750 /srv/raijin/prod
@@ -898,10 +947,19 @@ sudo install -d -o deploy-prod -g deploy-prod -m 700 /srv/raijin/prod/env /srv/r
 sudo -u deploy-dev ls /srv/raijin/prod        # doit afficher « Permission denied » (sinon la porte refuse le dev)
 ```
 
-Les deux utilisateurs sont dans le groupe `docker` (équivalent root) : la séparation protège contre la **lecture de
-fichiers** par Compose lors du rendu d'une livraison (seule action possible avec la clé du dev, par commande forcée).
-N'ajoute jamais `deploy-dev` au groupe `deploy-prod` ni l'inverse, et ne mets aucun fichier de la prod ailleurs que
-sous `/srv/raijin/prod` et `/srv/raijin/incoming/prod`.
+Accès à Docker par sudo, **uniquement** ce script et avec l'environnement imposé (`sudo visudo -f /etc/sudoers.d/raijin-deploy`) :
+
+```
+Defaults!/opt/raijin-deploy/infra/docker-priv.sh env_reset, !requiretty
+deploy-dev  ALL=(root) NOPASSWD: /opt/raijin-deploy/infra/docker-priv.sh dev *
+deploy-prod ALL=(root) NOPASSWD: /opt/raijin-deploy/infra/docker-priv.sh prod *
+```
+
+`docker-priv.sh` vérifie en plus que l'appelant est bien `deploy-<env>`, n'accepte que ses sous-commandes
+(`sync-init`, `import`, `deploy`, `recover`, `status`), ne lit dans la zone de l'utilisateur que des fichiers
+ordinaires sans lien et à son propriétaire (copiés dans `/var/lib/raijin-deploy/<env>/`), contrôle à nouveau les
+images (structure de l'archive, étiquettes, configuration) puis compare la sortie de `docker load` à la liste attendue.
+Contrôle : `sudo -u deploy-dev docker ps` doit être refusé (« permission denied … docker.sock »).
 
 Vérifications SSH (à faire une fois) :
 
@@ -912,19 +970,49 @@ sudo sshd -T | grep -iE '^(acceptenv|permituserenvironment|allowusers|allowgroup
 #   si allowusers / allowgroups existe : y ajouter deploy-dev et deploy-prod, puis sudo sshd -t && sudo systemctl reload ssh
 ```
 
-**Réseau d'entrée du dev** : les conteneurs exposés du dev ne rejoignent **pas** le réseau de Traefik partagé avec la
-prod et les autres projets, mais un réseau à eux, que Traefik rejoint en plus des siens :
+**Réseau d'entrée du dev** (`RAIJIN_DEV_EDGE` dans `/srv/raijin/dev/env/.env`) : **ta décision**. Le conteneur
+Traefik a été créé par MyTradingCoach, et PROMPT §7 interdit de toucher à MTC ; deux options, la B est le défaut :
+
+| | Option B : `RAIJIN_DEV_EDGE=traefik-shared` (**défaut**) | Option A : `RAIJIN_DEV_EDGE=dedicated` |
+|---|---|---|
+| Principe | les conteneurs exposés du dev (`raijin-dev-api`, `-web`, `-landing` ; jamais Mailpit, Postgres ni Redis) rejoignent le **même réseau Traefik externe que la prod** (`TRAEFIK_NETWORK` = valeur de A2) | réseau `raijin-dev-edge` propre au dev, que Traefik rejoint en plus des siens |
+| Conteneur Traefik de MTC | **jamais modifié** (aucune commande sur lui) | modifié à chaud : `docker network connect raijin-dev-edge <traefik>` (sans toucher à ses fichiers) |
+| Ce que le dev peut joindre directement | l'API, l'app, la landing et le banc de la prod **et** les conteneurs de MTC / XMR Trader présents sur ce réseau (sans passer par Traefik) | rien d'autre que Traefik |
+| Ce qui reste isolé | Postgres et Redis de la prod (réseau interne `raijin-internal`, jamais sur le réseau d'entrée : refusé par la porte), secrets de la prod (`deploy-dev` ne lit rien de `/srv/raijin/prod`), volumes, noms, routeurs Traefik (`Host(`…-dev…`)` seulement) | idem |
+| Fragilité | aucune : rien à refaire si Traefik est recréé | si Traefik est **recréé** (mise à jour de MTC), la connexion disparaît : le dev répond 404/502 jusqu'à ce que tu relances `docker network connect` |
+| Risque | un code malveillant poussé sur `dev` peut appeler l'API de la prod **sans Traefik** : il contourne la basicAuth du banc, les limites Traefik, et peut forger `X-Forwarded-For` (l'API fait confiance à 1 saut, `TRUST_PROXY=1`) donc fausser le comptage par IP. Il reste soumis aux contrôles propres de l'API (sessions, CSRF, rôles, quotas par compte) et du banc (session propriétaire, CSRF). Même exposition que celle déjà acceptée pour MTC sur ce réseau | toucher un conteneur qui n'est pas à Raijin (décision de l'utilisateur à consigner dans `docs/PROGRESS.md`) |
+
+Option B (défaut, rien à faire sur Traefik) : dans `/srv/raijin/dev/env/.env`,
+
+```dotenv
+RAIJIN_DEV_EDGE=traefik-shared
+TRAEFIK_NETWORK=<réseau de Traefik trouvé en A2, le même que la prod>
+```
+
+`infra/vps-setup.sh` les remplit ainsi par défaut, et écrit en root le **réseau de référence**
+`/var/lib/raijin-deploy/traefik-network` (644, = `TRAEFIK_NETWORK` de la prod). Les contrôles
+(`infra/lib/deploy_policy.py`, par la porte puis par `release.sh` avant chaque `up`) exigent en option B que
+`TRAEFIK_NETWORK` du dev soit **exactement** ce réseau de référence (jamais un autre réseau existant ni un réseau
+`raijin-…`), refusent tout réseau externe autre que `TRAEFIK_NETWORK`, tout réseau du projet portant le nom du
+réseau d'entrée ou de `raijin-dev-edge`, et Postgres, Redis ou Mailpit sur un tel réseau (selon son nom, pas
+seulement le drapeau `external`). `infra/deploy.sh` et `release.sh` vérifient qu'un conteneur Traefik est relié au
+réseau d'entrée.
+
+Option A (seulement si tu la choisis, après avoir noté ta décision) : `sudo bash infra/vps-setup.sh --apply
+--dev-edge dedicated` (demande toujours confirmation), ou à la main :
 
 ```bash
 docker network create raijin-dev-edge
-docker network connect raijin-dev-edge <conteneur-traefik>     # nom trouvé en A2 ; ne change rien à sa configuration
+docker network connect raijin-dev-edge <conteneur-traefik>     # nom trouvé en A2 ; modifie le conteneur de MTC
 docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' <conteneur-traefik>   # raijin-dev-edge listé
+# puis dans /srv/raijin/dev/env/.env : RAIJIN_DEV_EDGE=dedicated et TRAEFIK_NETWORK=raijin-dev-edge
 ```
 
-Ainsi le dev ne peut joindre ni l'API de la prod, ni les conteneurs de MTC ou de XMR Trader. Compromis : cette connexion
-est faite à chaud, sans toucher aux fichiers de MTC ; si le conteneur Traefik est **recréé** (mise à jour de MTC), elle
-disparaît et le dev répond 404 ou 502 (la prod n'est pas concernée) : relance la commande `docker network connect`. Le
-déploiement du dev échoue proprement (contrôle de routage) tant qu'elle manque.
+En option A, le déploiement du dev échoue proprement (contrôle de routage) tant que Traefik n'a pas rejoint le réseau.
+Revenir de A à B : remets `RAIJIN_DEV_EDGE=traefik-shared` et `TRAEFIK_NETWORK=<réseau de A2>`, redéploie le dev ;
+`docker network disconnect raijin-dev-edge <traefik>` reste à faire par toi (aucun script ne le fait). Tests : option B
+en CI de bout en bout (`infra/ci/test-dev-env.sh`, `check-stack-dev.sh` : Traefik inchangé, Postgres / Redis de la
+prod injoignables), options A et B et leurs refus dans `infra/ci/test-deploy-policy.sh`.
 
 ## C3. Fichiers de variables
 
@@ -937,11 +1025,18 @@ sudo install -o deploy-prod -g deploy-prod -m 600 /opt/raijin/infra/.env.api    
 sudo install -o deploy-prod -g deploy-prod -m 600 /opt/raijin/infra/.env.bench-api /srv/raijin/prod/env/.env.bench-api   # si le banc tourne
 # (sinon : crée-les avec « sudo -u deploy-prod nano /srv/raijin/prod/env/.env », modèle docs/ENV.md « Production (VPS) »)
 
-# Dev : nouveaux fichiers, valeurs propres au dev (modèle docs/ENV.md « Dev (VPS) », TRAEFIK_NETWORK=raijin-dev-edge)
-sudo -u deploy-dev nano /srv/raijin/dev/env/.env
+# Dev : nouveaux fichiers, valeurs propres au dev (modèle docs/ENV.md « Dev (VPS) » ; RAIJIN_DEV_EDGE et
+# TRAEFIK_NETWORK selon l'option choisie en C2 : par défaut traefik-shared et le réseau de Traefik de la prod)
+# .env du dev : root:deploy-dev 640 (deploy-dev le lit, ne peut pas le modifier ; la porte refuse sinon)
+sudo nano /srv/raijin/dev/env/.env
+sudo chown root:deploy-dev /srv/raijin/dev/env/.env && sudo chmod 640 /srv/raijin/dev/env/.env
 sudo -u deploy-dev nano /srv/raijin/dev/env/.env.api
-sudo chmod 600 /srv/raijin/dev/env/.env* /srv/raijin/prod/env/.env*
+sudo chmod 600 /srv/raijin/dev/env/.env.api /srv/raijin/prod/env/.env*
 ```
+
+Pourquoi : le `.env` du dev fixe son réseau d'entrée, ses domaines et son mot de passe ; la clé du dev (GitHub) ou
+une livraison compromise ne doit pas pouvoir les changer. La porte et `release.sh` refusent un `.env` du dev qui
+n'appartient pas à root avec les droits 640.
 
 Ajoute à `/srv/raijin/prod/env/.env` (activation de la prod, C5) :
 
@@ -953,21 +1048,22 @@ DEPLOY_GIT_REMOTE=git@github.com:<ton-compte>/raijin.git
 - Le banc n'est déployé que si `/srv/raijin/prod/env/.env.bench-api` existe.
 - Le bot Telegram n'est démarré que si `REDIS_BOT_PASSWORD` est renseigné dans `/srv/raijin/<env>/env/.env` (section
   « Bot Telegram », A16) **et** que son image est livrée (variable GitHub `RAIJIN_BOT_IMAGE=1`, après C8).
-- Sauvegardes en prod : `deploy-prod` doit pouvoir écrire dans `BACKUP_DIR` : `sudo chown deploy-prod: /var/backups/raijin`.
-  Si les unités systemd de A9 et A11 tournent, fais-les pointer vers les copies figées et les nouveaux fichiers :
+- Sauvegardes en prod : elles tournent en **root** (accès à Docker), `BACKUP_DIR` reste à root
+  (`sudo chown root: /var/backups/raijin`). Si les unités systemd de A9 et A11 tournent, fais-les pointer vers les
+  copies figées et les nouveaux fichiers :
   ```bash
   sudo systemctl edit raijin-backup.service      # puis colle :
   # [Service]
-  # User=deploy-prod
+  # User=root
   # WorkingDirectory=/opt/raijin-deploy
   # Environment=RAIJIN_ENV_FILE=/srv/raijin/prod/env/.env RAIJIN_API_ENV_FILE=/srv/raijin/prod/env/.env.api
   # ExecStart=
   # ExecStart=/opt/raijin-deploy/infra/backup.sh
   ```
   Même chose pour `raijin-watchdog.service` (avec `ExecStart=/opt/raijin-deploy/infra/watchdog.sh`). La configuration
-  rclone (A9) doit alors être celle de `deploy-prod` : `sudo -u deploy-prod rclone config`.
-- Restauration (A10) : depuis le dépôt cloné (`/opt/raijin`, à jour sur `main`), en `deploy-prod` et avec les fichiers de C3 :
-  `sudo -u deploy-prod env RAIJIN_ENV_FILE=/srv/raijin/prod/env/.env RAIJIN_API_ENV_FILE=/srv/raijin/prod/env/.env.api infra/restore.sh …`.
+  rclone (A9) doit alors être celle de root : `sudo rclone config`.
+- Restauration (A10) : depuis le dépôt cloné (`/opt/raijin`, à jour sur `main`), en root et avec les fichiers de C3 :
+  `sudo env RAIJIN_ENV_FILE=/srv/raijin/prod/env/.env RAIJIN_API_ENV_FILE=/srv/raijin/prod/env/.env.api infra/restore.sh …`.
 
 ### Mot de passe du dev (basicAuth)
 
@@ -975,7 +1071,25 @@ DEPLOY_GIT_REMOTE=git@github.com:<ton-compte>/raijin.git
 htpasswd -nBC 12 kyoshiro        # paquet apache2-utils ; tape un mot de passe DIFFÉRENT de celui du banc
 ```
 
-Copie la ligne **entre apostrophes** dans `DEV_BASIC_AUTH_USERS` de `/srv/raijin/dev/env/.env`.
+Copie la ligne **entre apostrophes** dans `DEV_BASIC_AUTH_USERS` de `/srv/raijin/dev/env/.env` (**un seul**
+utilisateur : la même valeur protège aussi l'interface de Mailpit, `MP_UI_AUTH`).
+
+### Lire les e-mails du dev (Mailpit)
+
+Mailpit n'est que sur le réseau interne du dev (ni Traefik, ni réseau partagé) et demande lui-même le mot de passe
+du dev. Pour l'ouvrir, un relais temporaire sur le VPS, puis un tunnel SSH depuis ton PC :
+
+```bash
+# sur le VPS (ton compte) : relais local 127.0.0.1:18025 → Mailpit, arrêté à la fin
+ip="$(sudo docker inspect -f '{{(index .NetworkSettings.Networks "raijin-dev-internal").IPAddress}}' raijin-dev-mailpit)"
+sudo docker run -d --rm --name raijin-dev-mailpit-tunnel -p 127.0.0.1:18025:8025 alpine/socat \
+  TCP-LISTEN:8025,fork,reuseaddr "TCP:$ip:8025"
+sudo docker network connect raijin-dev-internal raijin-dev-mailpit-tunnel
+# sur ton PC
+ssh -N -L 8025:127.0.0.1:18025 greg@<IP du VPS>        # puis http://localhost:8025/_mailpit/ (mot de passe du dev)
+# sur le VPS, après lecture
+sudo docker stop raijin-dev-mailpit-tunnel
+```
 
 ### Stripe en mode test pour le dev
 
@@ -990,7 +1104,7 @@ Depuis le dépôt cloné de la partie A (à jour sur `main`, après avoir relu l
 ```bash
 cd /opt/raijin && git pull --ff-only
 sudo install -d -o root -g root -m 755 /opt/raijin-deploy/infra/lib
-for f in deploy-gate.sh release.sh backup.sh watchdog.sh; do
+for f in deploy-gate.sh docker-priv.sh release.sh backup.sh watchdog.sh; do
   sudo install -o root -g root -m 755 "infra/$f" "/opt/raijin-deploy/infra/$f"
 done
 sudo install -o root -g root -m 644 infra/lib/common.sh infra/lib/deploy_policy.py /opt/raijin-deploy/infra/lib/
@@ -1035,6 +1149,7 @@ ls -l /opt/raijin-deploy/infra /opt/raijin-deploy/infra/lib     # tout appartien
    | Secrets | `DEPOT_SSH_KEY_PROD` | contenu de `~/raijin-depot-prod` (clé privée, dépôt seulement) |
    | Secrets | `DEPLOY_KNOWN_HOSTS` | contenu de `~/raijin-known-hosts` |
    | Variables | `DEPLOY_HOST` | **obligatoire** : IPv4 du VPS |
+   | Variables | `DEPLOY_DEV_AUTO` | interrupteur du déploiement du dev : **absente = désactivé** (défaut, par prudence) ; `1` = chaque push sur `dev` (CI verte) est déployé ; `0` = suspendu. À mettre à `1` par toi **après** l'installation du VPS (C6 étape 4) : `gh variable set DEPLOY_DEV_AUTO --body 1` |
    | Variables | `GA4_MEASUREMENT_ID`, `GOOGLE_SITE_VERIFICATION` | facultatives, valeurs publiques de la landing de prod |
    | Variables | `DEPLOY_USER_DEV`, `DEPLOY_USER_PROD`, `DEPLOY_PORT` | seulement si différents de `deploy-dev`, `deploy-prod` et `22` |
    | Variables | `RAIJIN_BOT_IMAGE` | `1` pour livrer l'image du bot Telegram, **après** la mise à jour des scripts figés (C8, A16) |
@@ -1077,16 +1192,20 @@ clé de production dans GitHub, jeton OIDC d'une autre branche refusé).
    `alias raijin-approve='sudo -u deploy-prod /opt/raijin-deploy/infra/deploy-gate.sh --approve'`.
    (Pour l'utiliser sans droits sudo complets, une seule règle suffit, via `sudo visudo -f /etc/sudoers.d/raijin` :
    `<ton-utilisateur> ALL=(deploy-prod) NOPASSWD: /opt/raijin-deploy/infra/deploy-gate.sh --approve *`.)
-4. Dev : GitHub → **Actions → Déploiement → Run workflow** → branche `dev`, environnement `dev`. Ensuite, chaque push
-   sur `dev` déploie le dev automatiquement.
+4. Dev : active l'interrupteur (`gh variable set DEPLOY_DEV_AUTO --repo <compte>/raijin --body 1`, ou Settings →
+   Secrets and variables → Actions → Variables), puis GitHub → **Actions → Déploiement → Run workflow** → branche
+   `dev`, environnement `dev`. Ensuite, chaque push sur `dev` déploie le dev automatiquement. Pour **suspendre** :
+   `gh variable set DEPLOY_DEV_AUTO --body 0` (ou supprime la variable). Cet interrupteur arrête le flux normal ; il
+   ne protège pas d'un workflow modifié et poussé sur `dev` (qui peut lire `DEPLOY_SSH_KEY_DEV`) : l'arrêt **sûr** se
+   fait sur le VPS, en commentant la ligne de `~deploy-dev/.ssh/authorized_keys` (`docs/SECURITY.md` §17).
 5. Suivi sur le VPS :
    ```bash
    sudo -u deploy-dev ls -t /srv/raijin/dev/logs | head -3       # journaux des derniers déploiements
-   sudo -u deploy-dev readlink /srv/raijin/dev/current                          # version en service
+   sudo readlink /var/lib/raijin-deploy/dev/current                          # version en service
    sudo -u deploy-prod ls /srv/raijin/incoming/prod                              # archives de prod en attente d'activation (2 au plus)
    ```
 6. Vérifications du dev : `https://dev.raijinshield.com` demande le mot de passe, puis inscription → e-mail visible
-   dans `https://dev.raijinshield.com/_mailpit/` ; `curl -s https://api-dev.raijinshield.com/api/v1/health` répond
+   dans Mailpit par le tunnel de C3 (« Lire les e-mails du dev ») ; `curl -s https://api-dev.raijinshield.com/api/v1/health` répond
    sans mot de passe ; `curl -s https://dev.raijinshield.com/robots.txt` affiche `Disallow: /`.
 
 Déploiement manuel sans GitHub (dépannage) : depuis le dépôt cloné, `infra/deploy.sh --env dev` (fichiers
@@ -1099,18 +1218,18 @@ Déploiement manuel sans GitHub (dépannage) : depuis le dépôt cloné, `infra/
 - **Le retour automatique a échoué** (rare : base indisponible…) : remets en service une version précise (son dossier
   contient sa configuration résolue) :
   ```bash
-  sudo -u deploy-dev /opt/raijin-deploy/infra/release.sh recover dev /srv/raijin/dev/current
-  sudo -u deploy-prod /opt/raijin-deploy/infra/release.sh recover prod /srv/raijin/prod/releases/<commit>-<date>   # version d'avant
+  sudo ls /var/lib/raijin-deploy/dev/releases                     # versions importées (5 dernières)
+  sudo -u deploy-dev sudo -n /opt/raijin-deploy/infra/docker-priv.sh dev recover <commit>-<date>
+  sudo -u deploy-prod sudo -n /opt/raijin-deploy/infra/docker-priv.sh prod recover <commit>-<date>
   ```
-  Après un `recover` vers une version plus ancienne, fais pointer `current` dessus :
-  `sudo -u deploy-<env> ln -sfn /srv/raijin/<env>/releases/<dossier> /srv/raijin/<env>/current`.
+  (`current` est alors déplacé sur cette version.)
 - **Le run GitHub a expiré** (60 min) : le déploiement du dev continue sur le VPS jusqu'au bout ;
   `sudo -u deploy-dev tail -n 50 /srv/raijin/dev/logs/<dernier>.log`.
 - **Migration à défaire** (prod) : restaure la sauvegarde prise juste avant (A10), puis `release.sh recover`.
 
 ## C8. Mettre à jour les scripts figés
 
-Quand une livraison contient un `deploy-gate.sh`, `release.sh`, `backup.sh`, `watchdog.sh`, `lib/common.sh` ou
+Quand une livraison contient un `deploy-gate.sh`, `docker-priv.sh`, `release.sh`, `backup.sh`, `watchdog.sh`, `lib/common.sh` ou
 `lib/deploy_policy.py` différent de la copie du VPS, le déploiement affiche « Scripts de déploiement à mettre à jour ».
 Après avoir relu le changement sur GitHub, refais C4 (le déploiement en cours a utilisé les anciens scripts).
 

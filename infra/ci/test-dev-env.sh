@@ -5,6 +5,7 @@
 # Images : celles de la prod (déjà construites) réétiquetées raijin-dev/<image>:<commit>.
 #   1. refus attendus de la porte (mauvais environnement, commande inconnue, commit invalide, étiquette étrangère) ;
 #   2. premier déploiement dev → succès, version en service ;
+#   (réseau d'entrée : option B, RAIJIN_DEV_EDGE=traefik-shared, Traefik jamais modifié : docs/DEPLOY.md C2) ;
 #   3. deuxième livraison volontairement cassée (santé de l'API inaccessible par Traefik) → échec, retour
 #      automatique à la version 1, toujours en service.
 set -euo pipefail
@@ -19,7 +20,9 @@ done < <(grep -E '^[A-Z_][A-Z0-9_]*=' infra/.env)
 
 export RAIJIN_DEPLOY_BASE="$RUNNER_TEMP/raijin-deploy"
 export RAIJIN_TRAEFIK_ADDR="127.0.0.1:${TRAEFIK_CI_PORT:-8443}"
-export RAIJIN_MIN_FREE_GB=3 RAIJIN_GATE_TEST=1
+export RAIJIN_MIN_FREE_GB=3 RAIJIN_GATE_TEST=1 RAIJIN_POLICY_DIAG=1
+# Partie privilégiée (docker-priv.sh) : sur le VPS, root par sudo ; ici, appel direct (l'utilisateur du runner a Docker).
+export RAIJIN_PRIV_CMD="$PWD/infra/docker-priv.sh" RAIJIN_PRIV_BASE="$RUNNER_TEMP/raijin-priv"
 work="$(mktemp -d)"
 failures=0
 ok() { printf '  ok   %s\n' "$*"; }
@@ -51,14 +54,43 @@ bundle() {
   rm -r -- "$d"
 }
 
-# Réseau d'entrée du dev, rejoint par Traefik (sur le VPS : docs/DEPLOY.md C2) ; la prod reste sur traefik-ci.
-docker network inspect raijin-dev-edge >/dev/null 2>&1 || docker network create raijin-dev-edge >/dev/null
-docker network connect raijin-dev-edge traefik-ci 2>/dev/null || true
+# Réseau d'entrée du dev : option B (RAIJIN_DEV_EDGE=traefik-shared, défaut, docs/DEPLOY.md C2), le réseau du
+# Traefik factice (traefik-ci), comme la prod. Le conteneur Traefik n'est PAS modifié : ses réseaux sont relevés
+# avant et comparés après les déploiements (sur le VPS, c'est le Traefik de MTC).
+traefik_nets() { docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' traefik-ci; }
+traefik_before="$(traefik_nets)"
+grep -qx 'RAIJIN_DEV_EDGE=traefik-shared' "$RAIJIN_DEPLOY_BASE/dev/env/.env" && grep -qx 'TRAEFIK_NETWORK=traefik-ci' "$RAIJIN_DEPLOY_BASE/dev/env/.env" \
+  && ok "dev en option B (traefik-shared, réseau traefik-ci)" || ko "fichier du dev : option B attendue (fake-env.sh)"
+# Réseau de référence du Traefik, écrit par root sur le VPS (infra/vps-setup.sh) : seul réseau d'entrée accepté en B.
+mkdir -p "$RAIJIN_PRIV_BASE"
+printf 'traefik-ci\n' >"$RAIJIN_PRIV_BASE/traefik-network"
+dev_env="$RAIJIN_DEPLOY_BASE/dev/env/.env"
 
 sha1="$(git rev-parse HEAD)"
 mkdir -p "$work/v1"
 git archive --format=tar HEAD infra | tar -x -C "$work/v1"
 bundle "$sha1" "$work/v1/infra" "$work/v1.tar"
+
+echo "== Archive d'images réelle (docker save des images construites par la CI)"
+mkdir -p "$work/real"
+tar -xf "$work/v1.tar" -C "$work/real" images.tar.gz
+# Diagnostic : type, étiquette, plateforme et User de chaque config contrôlée (rien d'autre).
+code=0
+RAIJIN_POLICY_DIAG=1 python3 infra/lib/deploy_policy.py images "$work/real/images.tar.gz" raijin-dev "$sha1" "$work/real/expected" >"$work/out" 2>&1 || code=$?
+grep '^  diag config' "$work/out" || true
+if [[ "$code" == 0 ]]; then
+  ok "images réelles acceptées ($(tr '\n' ' ' <"$work/real/expected"))"
+else
+  ko "images réelles refusées : $(tr '\n' ' ' <"$work/out" | head -c 400)"
+fi
+# Contre-épreuve sur une vraie image : la même, reconstruite avec USER root, est refusée.
+printf 'FROM raijin/web:latest\nUSER root\n' | docker build -q -t "raijin-dev/web:$sha1-root" - >/dev/null
+docker image tag "raijin-dev/web:$sha1-root" "raijin-dev/web:$sha1"
+docker save "raijin-dev/web:$sha1" | gzip -1 >"$work/real/root.tar.gz"
+docker image tag "raijin/web:latest" "raijin-dev/web:$sha1"
+docker image rm "raijin-dev/web:$sha1-root" >/dev/null
+python3 infra/lib/deploy_policy.py images "$work/real/root.tar.gz" raijin-dev "$sha1" >"$work/out" 2>&1 \
+  && ko "image réelle avec USER root acceptée" || ok "image réelle avec USER root refusée"
 
 echo "== Refus de la porte"
 expect_refused "clé dev, environnement prod" "deploy prod $sha1"
@@ -82,6 +114,15 @@ infra/deploy-gate.sh --approve "$sha1" >"$work/out" 2>&1 && ko "activation sans 
 expect_refused "dev déployé par un utilisateur qui lit la prod" "deploy dev $sha1" "$work/v1.tar"
 chmod 000 "$RAIJIN_DEPLOY_BASE/prod"
 [[ -d "$RAIJIN_DEPLOY_BASE/incoming/prod" ]] && chmod 000 "$RAIJIN_DEPLOY_BASE/incoming/prod"
+# .env du dev modifiable par l'utilisateur qui déploie (sur le VPS : deploy-dev) → refus ; puis root:<groupe> 640
+# comme infra/vps-setup.sh (lu par le groupe, jamais modifiable), et la porte le lit toujours.
+expect_refused ".env du dev modifiable par l'utilisateur du dev" "deploy dev $sha1" "$work/v1.tar"
+sudo chown "root:$(id -gn)" "$dev_env" && sudo chmod 640 "$dev_env"
+[[ -r "$dev_env" && ! -w "$dev_env" ]] && ok ".env du dev root 640 : lisible, non modifiable par l'utilisateur du dev" || ko ".env du dev : droits inattendus"
+# Option B : TRAEFIK_NETWORK du dev différent du réseau de référence → refus (aucun démarrage).
+printf 'autre-reseau\n' >"$RAIJIN_PRIV_BASE/traefik-network"
+expect_refused "option B : réseau d'entrée différent du réseau de référence" "deploy dev $sha1" "$work/v1.tar"
+printf 'traefik-ci\n' >"$RAIJIN_PRIV_BASE/traefik-network"
 
 # Étiquette étrangère (ici une image « traefik ») : refusée avant tout docker load.
 d="$(mktemp -d)"
@@ -94,9 +135,20 @@ rm -r -- "$d"
 expect_refused "image d'un autre projet (traefik:…)" "deploy dev $sha1" "$work/pirate.tar"
 if docker image inspect traefik:ci-pirate >/dev/null 2>&1; then ko "image étrangère chargée malgré le refus"; else ok "image étrangère jamais chargée"; fi
 
-echo "== Déploiement dev n° 1 (porte → release.sh)"
+echo "== Partie privilégiée (docker-priv.sh)"
+"$RAIJIN_PRIV_CMD" dev load x >"$work/out" 2>&1 && ko "docker-priv : commande inconnue acceptée" || ok "docker-priv : commande inconnue refusée"
+"$RAIJIN_PRIV_CMD" autre status >"$work/out" 2>&1 && ko "docker-priv : environnement inconnu accepté" || ok "docker-priv : environnement inconnu refusé"
+"$RAIJIN_PRIV_CMD" dev import /etc >"$work/out" 2>&1 && ko "docker-priv : import hors zone accepté" || ok "docker-priv : import hors de /srv/raijin/dev/releases refusé"
+fake_rel="$RAIJIN_DEPLOY_BASE/dev/releases/$sha1-20260101T000000Z"
+mkdir -p "$fake_rel"
+printf '%s\n' "$sha1" >"$fake_rel/SHA"
+ln -s /etc/hostname "$fake_rel/compose.resolved.json"
+"$RAIJIN_PRIV_CMD" dev import "$fake_rel" >"$work/out" 2>&1 && ko "docker-priv : lien symbolique copié" || ok "docker-priv : lien symbolique dans la version refusé"
+rm -r -- "$fake_rel" "$RAIJIN_PRIV_BASE/dev/releases/$sha1-20260101T000000Z" 2>/dev/null || true
+
+echo "== Déploiement dev n° 1 (porte → docker-priv.sh → release.sh)"
 if gate "deploy dev $sha1" <"$work/v1.tar"; then ok "dev $sha1 déployé"; else ko "premier déploiement dev en échec"; fi
-current="$(readlink -f "$RAIJIN_DEPLOY_BASE/dev/current" || true)"
+current="$(readlink -f "$RAIJIN_PRIV_BASE/dev/current" || true)"
 [[ "$(basename "$current")" == "$sha1"-* ]] && ok "version en service : $(basename "$current")" || ko "current ne pointe pas vers $sha1 ($current)"
 gate "status dev" | sed 's/^/    /'
 
@@ -119,7 +171,7 @@ gate "deploy dev $sha2" <"$work/v2.tar" >"$work/out2" 2>&1 || code=$?
 sed 's/^/    /' "$work/out2" | tail -n 25
 [[ "$code" != 0 ]] && ok "livraison cassée refusée (code $code)" || ko "livraison cassée acceptée"
 grep -q "dernière version réussie remise en service" "$work/out2" && ok "retour automatique effectué" || ko "pas de retour automatique"
-current="$(readlink -f "$RAIJIN_DEPLOY_BASE/dev/current" || true)"
+current="$(readlink -f "$RAIJIN_PRIV_BASE/dev/current" || true)"
 [[ "$(basename "$current")" == "$sha1"-* ]] && ok "version 1 toujours en service" || ko "current a changé ($current)"
 # Traefik prend en compte le conteneur recréé en quelques secondes : jusqu'à 30 s d'attente.
 for _ in $(seq 1 15); do
@@ -132,6 +184,8 @@ done
 want="$(docker image inspect -f '{{.Id}}' "raijin-dev/api:$sha1")"
 got="$(docker inspect -f '{{.Image}}' raijin-dev-api)"
 [[ "$want" == "$got" ]] && ok "raijin-dev-api tourne sur l'image de la version 1" || ko "raijin-dev-api : image inattendue"
+[[ "$(traefik_nets)" == "$traefik_before" ]] && ok "option B : réseaux du conteneur Traefik inchangés ($traefik_before)" \
+  || ko "option B : réseaux de Traefik modifiés ($traefik_before → $(traefik_nets))"
 
 chmod 750 "$RAIJIN_DEPLOY_BASE/prod"
 [[ -d "$RAIJIN_DEPLOY_BASE/incoming/prod" ]] && chmod 750 "$RAIJIN_DEPLOY_BASE/incoming/prod"
