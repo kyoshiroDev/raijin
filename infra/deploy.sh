@@ -97,6 +97,15 @@ done
 file_name="$(env_get "$RAIJIN_ENV_FILE" RAIJIN_NAME)"
 [[ -z "$file_name" || "$file_name" == "$RAIJIN_NAME" ]] \
   || die "RAIJIN_NAME=$file_name dans $RAIJIN_ENV_FILE, attendu $RAIJIN_NAME pour l'environnement $RAIJIN_ENV."
+# En-tête X-Raijin-Edge posé par Traefik vers l'API et le banc de la prod (docs/SECURITY.md §17) : secret de la prod
+# seulement (64 hex, généré par infra/vps-setup.sh) ; jamais dans le dev (Traefik y retire l'en-tête). Valeur jamais affichée.
+if [[ "$RAIJIN_ENV" == dev ]]; then
+  [[ -z "$(env_get "$RAIJIN_ENV_FILE" EDGE_SHARED_SECRET)" ]] \
+    || die "EDGE_SHARED_SECRET doit rester vide dans $RAIJIN_ENV_FILE (secret de la prod, docs/SECURITY.md §17)."
+else
+  [[ "$(env_get "$RAIJIN_ENV_FILE" EDGE_SHARED_SECRET)" =~ ^[0-9a-f]{64}$ ]] \
+    || die "EDGE_SHARED_SECRET absent ou invalide dans $RAIJIN_ENV_FILE (64 caractères hexadécimaux : openssl rand -hex 32, ou sudo bash infra/vps-setup.sh --apply)."
+fi
 
 if [[ "$RAIJIN_ENV" == dev ]]; then
   # Le dev ne doit jamais toucher l'argent réel, ni partager un nom ou un secret avec la production.
@@ -133,6 +142,14 @@ docker network inspect "$TRAEFIK_NETWORK" >/dev/null 2>&1 \
 # Traefik doit être relié à ce réseau (option B : le réseau du Traefik existant ; option A : raijin-dev-edge connecté).
 traefik_on_network "$TRAEFIK_NETWORK" \
   || die "aucun conteneur Traefik n'est relié au réseau « $TRAEFIK_NETWORK » (docs/DEPLOY.md A2, C2)."
+# Fuite possible de X-Raijin-Edge (EDGE_SHARED_SECRET) par le Traefik de MTC (docs/SECURITY.md §17, lecture seule) :
+# prod = avertissement (décision de l'utilisateur, Traefik jamais modifié) ; dev = refus (ses conteneurs joignent Traefik).
+traefik_expo=0
+traefik_exposure "$TRAEFIK_NETWORK" || traefik_expo=$?
+if [[ "$env" == dev && "$traefik_expo" != 0 ]]; then
+  die "dev refusé : le Traefik de « $TRAEFIK_NETWORK » exposerait l'en-tête X-Raijin-Edge de la prod (ou contrôle impossible) ; corrige Traefik (docs/DEPLOY.md C2) puis relance."
+fi
+unset traefik_expo
 
 active_profiles=()
 if [[ "$bench" == 1 ]]; then

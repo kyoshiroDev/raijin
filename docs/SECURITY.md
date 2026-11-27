@@ -89,12 +89,18 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   inscription, renvoi, lien magique et mot de passe oublié répondent 202 neutre ; `@AuthThrottle` renforcé sur
   l'auth et la 2FA ; 2FA admin TOTP bloquée après 5 essais, compteur incrémenté avant vérification (I1 phase
   6 bis) ; jetons e-mail hachés, à usage unique, invalidant les précédents (`auth-token.service.ts`) ; banc :
-  verrou par empreinte d'IP 5 / 15 min + global 50, aucune inscription.
+  verrou par empreinte d'IP 5 / 15 min + global 50, aucune inscription ; e-mails d'authentification (inscription
+  d'une adresse existante, renvoi, lien magique, mot de passe oublié) plafonnés à 5 par paire adresse + IP et 20 par
+  adresse, par heure (`allowAuthEmail`, audit 5) : une demande refusée par le plafond de sa paire n'entame pas le
+  plafond global, si bien qu'une IP seule ne peut pas bloquer les envois à la victime.
 - **Tests** : `login-attempts.service.spec.ts`, `auth.service.spec.ts`, `session.service.spec.ts`
   (`AuthTokenService`), `admin-security.e2e.spec.ts` (rafale 2FA), `auth.e2e.spec.ts`.
 - **Risque résiduel** : un tiers peut verrouiller un compte en connaissant son e-mail (accès de secours : lien
   magique) et le verrouillage reste une faible source d'énumération, atténuée par le throttling ; si Redis
-  tombe, les compteurs passent en mémoire (correct en mono-instance seulement).
+  tombe, les compteurs passent en mémoire (correct en mono-instance seulement) ; un tiers disposant d'au moins 4 IP
+  (5 envois chacune, sous les limites par IP de `@AuthThrottle`) peut encore épuiser le plafond global de 20 e-mails
+  d'une adresse et bloquer pendant 1 h ses liens magiques, réinitialisations et renvois (la connexion par mot de
+  passe reste possible ; la réponse neutre ne révèle pas le blocage).
 
 ### 5. Abus des quotas et des crédits Helius
 - **Parades** : quotas par jour (anonyme 3, Gratuit 5, essai 50 ; scan de wallet Pro 20 / essai 10) réservés
@@ -202,12 +208,16 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
 - **Parades** : `TRUST_PROXY` **obligatoire en prod** et égal au nombre exact de proxys (1, Traefik seul : le
   front reste même origine, nginx ne proxifie rien), `app.set('trust proxy', …)`
   (`libs/api/core/src/lib/http/setup-app.ts`, `app-config.ts`, I2 phase 2) ; Traefik remplace les
-  `X-Forwarded-*` reçus de clients non approuvés (comportement par défaut).
-- **Tests** : `app-config.spec.ts` (TRUST_PROXY requis et borné), `throttler.spec.ts`.
+  `X-Forwarded-*` reçus de clients non approuvés (comportement par défaut) ; avec `EDGE_SHARED_SECRET`,
+  `X-Forwarded-*` n'est pris en compte que si l'en-tête `X-Raijin-Edge` de Traefik est valide (§17).
+- **Tests** : `app-config.spec.ts` (TRUST_PROXY requis et borné, EDGE_SHARED_SECRET), `throttler.spec.ts`,
+  `setup-app.spec.ts` (403 sans en-tête ou avec un mauvais, 200 avec le bon, santé seule exemptée, `internal/bot` refusé,
+  `X-Forwarded-For` ignoré sans en-tête valide, contrôle désactivé sans variable).
 - **Risque résiduel** (`docs/DEPLOY.md` §464-467, M7 phase 8) : un conteneur du réseau Traefik partagé avec
   MyTradingCoach peut joindre l'API sans passer par Traefik et forger `X-Forwarded-For` (contournement des
   limites par IP, pas d'accès aux comptes) ; si l'instance Traefik existante a `forwardedHeaders.insecure`, ou
-  si un CDN est ajouté sans ajuster `TRUST_PROXY` et `trustedIPs`, l'en-tête devient falsifiable.
+  si un CDN est ajouté sans ajuster `TRUST_PROXY` et `trustedIPs`, l'en-tête devient falsifiable. Ce contournement
+  direct est fermé dès que `EDGE_SHARED_SECRET` est posé (§17).
 
 ### 13. Chaîne d'approvisionnement
 - **Parades** : `pnpm install --frozen-lockfile` en CI ; scripts d'installation refusés par défaut, chaque
@@ -281,7 +291,13 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   - l'accès à Docker équivaut à root sur un VPS partagé ; un conteneur du dev mal confiné pourrait toucher MTC,
     XMR Trader ou la prod ;
   - réseau d'entrée du dev (option B par défaut, `docs/DEPLOY.md` C2) : le dev partage le réseau Traefik de la
-    prod et de MTC, et peut joindre leurs conteneurs exposés sans passer par Traefik.
+    prod et de MTC, et peut joindre leurs conteneurs exposés sans passer par Traefik ;
+  - **fuite d'`EDGE_SHARED_SECRET` par le Traefik de MTC** (audit 5) : la valeur de
+    `customRequestHeaders.X-Raijin-Edge` est en clair dans la configuration dynamique de Traefik ; elle est lisible
+    depuis tout conteneur relié à Traefik si celui-ci a `--api.insecure` (port 8080) ou une `--api` publiée par un
+    routeur `api@internal` sans middleware, et écrite dans ses journaux avec `--log.level=DEBUG`/`TRACE` ou
+    `--accesslog.fields.headers.defaultmode=keep` / `names.X-Raijin-Edge=keep`. Un conteneur du dev qui la lit
+    contournerait le 403 de `raijin-api` et du banc de la prod.
 - **Parades** :
   - **porte à commande forcée** : chaque clé de GitHub ne lance que `deploy-gate.sh <env>` (`restrict,command=`
     dans `authorized_keys`), copie **figée** dans `/opt/raijin-deploy` (root) : une livraison ne peut modifier ni
@@ -313,22 +329,64 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   - **interrupteur** `DEPLOY_DEV_AUTO` (variable GitHub, absente = désactivé, `0` = suspendu) pour le flux normal ;
     **arrêt sûr** côté VPS : commenter la ligne de `~deploy-dev/.ssh/authorized_keys` (efficace même contre un
     workflow modifié sur `dev`) ;
-  - réseau d'entrée : option B sans modification du conteneur Traefik de MTC (PROMPT §7), option A (réseau
-    `raijin-dev-edge` dédié) disponible sur décision de l'utilisateur ; Traefik relié au réseau vérifié ;
+  - réseau d'entrée : **option B retenue** (relecteur final, `docs/PROGRESS.md`), sans modification du conteneur
+    Traefik de MTC (PROMPT §7) ; option A (réseau `raijin-dev-edge` dédié) jamais appliquée par un script sans le
+    drapeau `--dev-edge dedicated` **et** la phrase « option A » tapée au terminal (`infra/vps-setup.sh`) ; Traefik
+    relié au réseau vérifié ;
+  - **en-tête secret de Traefik** (condition (a) de l'option B) : `EDGE_SHARED_SECRET` (généré sur le VPS, jamais dans
+    GitHub), que Traefik pose dans l'en-tête `X-Raijin-Edge` ; dans `raijin-api`, premier middleware
+    (`libs/api/core/src/lib/http/edge-guard.ts`, monté par `setupApp` avant les parseurs et le webhook Stripe) :
+    sans en-tête valide (comparaison à temps constant des empreintes SHA-256), **403 `FORBIDDEN` neutre**, sauf
+    `/api/v1/health…` (healthchecks Docker et Traefik) ; l'exemption du préfixe `/api/v1/internal/bot/…` a été
+    retirée (audit 5 : aucune route bot sur cette branche, toute route future sous ce préfixe aurait été joignable sans
+    Traefik) et sera réintroduite avec la route du bot et son jeton de service ; sans en-tête valide, `X-Forwarded-*`, `X-Real-IP` et `Forwarded` sont supprimés, donc **`trust proxy` ne
+    s'applique qu'aux requêtes venues de Traefik** (rate limiting, verrouillage, plafond de l'espace admin, empreinte
+    anonyme, audit) ; l'en-tête est retiré de la requête (jamais journalisé ni renvoyé). Variable absente en
+    production : démarrage autorisé avec avertissement (déploiement existant non cassé). Même règle pour
+    `raijin-bench-api` (docs/BENCH.md). Le partage `/t/<mint>` et les images OG passent par Traefik : servis.
+    Côté infrastructure : middlewares `headers.customRequestHeaders.X-Raijin-Edge=${EDGE_SHARED_SECRET}` sur
+    `raijin-api-headers`, `raijin-share-headers` et `raijin-bench-api-headers` (`infra/docker-compose.yml`), valeur
+    interpolée depuis `/srv/raijin/prod/env/.env` (généré par `infra/vps-setup.sh`, 600, jamais affiché ; masqué en
+    CI) ; `deploy_policy.py` exige en prod 64 hex sur l'en-tête **et** dans l'environnement des deux conteneurs, et
+    l'en-tête sur chaque routeur vers eux ; en dev, valeur vide obligatoire (Traefik retire l'en-tête) ;
+    `infra/deploy.sh` fait les mêmes contrôles. Aucun message ne cite la valeur ;
+  - **Traefik qui exposerait l'en-tête** (condition (b) de l'option B, `docs/DEPLOY.md` C2) : contrôle en lecture
+    seule `deploy_policy.py traefik-exposure` (arguments, variables `TRAEFIK_*` équivalentes, fichier de configuration
+    statique monté lu sur l'hôte, labels des routeurs vers `api@internal` ; seuls des noms sont affichés, jamais une
+    valeur, les variables de Traefik contenant des clés de MTC) : `api.insecure`, `log.level` DEBUG/TRACE, en-têtes
+    gardés au journal d'accès, routeur `api@internal` sans middleware. `infra/vps-setup.sh` : avertissement et
+    **option B refusée** (réseau de référence non écrit) ; `release.sh` et `infra/deploy.sh` : **dev refusé** (contrôle
+    impossible = refus), **prod : avertissement**. Traefik n'est **jamais modifié** : le changement (retirer
+    `--api.insecure`, `--log.level=INFO`, en-têtes en `drop`/`redact`, `basicAuth` sur le routeur) touche MTC et reste
+    la décision de l'utilisateur ; ensuite, régénérer `EDGE_SHARED_SECRET`. Tests : `infra/ci/test-vps-setup.sh`
+    étape 6 (Traefik factices exposés → refus, Traefik propre → option B) ;
+  - **limites par compte** en plus des limites par IP : verrouillage par adresse à la connexion
+    (`AUTH_LOCKOUT_*`, existant), compteur par compte des codes 2FA admin (existant), et plafond de **5 e-mails
+    d'authentification par paire adresse + IP et par heure**, et de **20 par adresse** toutes IP confondues
+    (inscription d'une adresse existante, renvoi de vérification, lien magique, mot de passe oublié ; réponse neutre
+    inchangée, `LoginAttemptsService.allowAuthEmail`, risque résiduel au §4) ;
   - **Mailpit du dev** (magic links, réinitialisations) : réseau interne du dev seulement, jamais joignable depuis
     le réseau partagé, interface et API protégées par Mailpit (`MP_UI_AUTH`, mot de passe du dev), lecture par
     tunnel SSH.
 - **Tests** : `infra/ci/test-deploy-policy.sh` (configurations réelles prod, dev option B et option A acceptées ;
   livraisons dangereuses, réseaux `raijin-…` en option B, Postgres / Redis sur le réseau d'entrée, jeton OIDC forgé
-  refusés), `infra/ci/test-dev-env.sh` et `check-stack-dev.sh` (livraison par la porte, retour automatique, Traefik
-  inchangé, Postgres / Redis de la prod injoignables depuis le dev), `infra/ci/test-vps-setup.sh`.
+  refusés ; prod sans `EDGE_SHARED_SECRET` valide, routeur sans l'en-tête, secret retiré du conteneur, secret dans le
+  dev : refusés), `infra/ci/test-dev-env.sh` et `check-stack-dev.sh` (livraison par la porte, retour automatique,
+  Traefik inchangé, Postgres / Redis de la prod injoignables depuis le dev ; appel direct depuis `raijin-dev-api` vers
+  `raijin-api` et `raijin-bench-api` de la prod → 403, avec ou sans faux en-tête ; même chemin via le Traefik factice
+  → 200 pour l'API, 401 sans session pour le banc, jamais 403), `infra/ci/test-vps-setup.sh` (secret généré, jamais
+  affiché, absent du dev ; option A refusée sans confirmation).
+- **Risque résiduel de l'option B** : le dev partage le réseau du Traefik avec les conteneurs de MTC / XMR Trader et
+  peut les joindre sans passer par Traefik (et réciproquement) : risque **déjà accepté pour la prod**, qui est sur le
+  même réseau ; l'API et le banc de la prod n'y sont plus joignables en direct (403).
 - **Risque résiduel** : **tout push sur `dev` s'exécute sur le VPS** quand `DEPLOY_DEV_AUTO=1` (y compris ceux des
   agents), confiné aux noms, réseaux, volumes et ressources du dev ; l'interrupteur GitHub ne résiste pas à un
   workflow modifié sur une branche (secrets lisibles sous GitHub Free) : seul l'arrêt côté VPS le fait ; en
   option B, le code du dev joint directement l'API, l'app, la landing et le banc de la prod ainsi que les
-  conteneurs de MTC présents sur le réseau Traefik (contournement de la basicAuth du banc et des limites Traefik,
-  `X-Forwarded-For` forgeable : menace 12), les contrôles propres de l'API et du banc (sessions, CSRF, rôles,
-  quotas) s'appliquant toujours ; une faille de Docker ou du noyau permettrait de sortir du confinement.
+  conteneurs de MTC présents sur le réseau Traefik (contournement de la basicAuth du banc et des limites Traefik),
+  mais, une fois `EDGE_SHARED_SECRET` posé, l'API et le banc lui répondent **403** (hors santé) et
+  `X-Forwarded-For` n'y est plus forgeable ; sans la variable (avertissement au démarrage), ces contournements
+  restent possibles, les contrôles propres de l'API et du banc (sessions, CSRF, rôles, quotas) s'appliquant toujours ; une faille de Docker ou du noyau permettrait de sortir du confinement.
 
 ## Risques résiduels prioritaires (synthèse)
 

@@ -34,6 +34,13 @@
 #                                 dedicated (option A) : réseau raijin-dev-edge propre au dev, que Traefik rejoint par
 #                                   « docker network connect » (modifie le conteneur de MTC : ta décision explicite).
 #                               Sans l'option : valeur déjà présente dans /srv/raijin/dev/env/.env, sinon traefik-shared.
+#                               L'option A n'est JAMAIS appliquée sans ce drapeau ET la phrase « option A » tapée au
+#                               terminal (décision à consigner d'abord dans docs/PROGRESS.md) ; option B retenue.
+#   --envs <dossier>            valeurs envoyées depuis ton PC (bash infra/vps-install.sh, tirées de .env.dev et
+#                               .env.prod) : <dossier>/dev/.env, .env.api ; <dossier>/prod/.env, .env.api, .env.bench-api.
+#                               Fusion : les variables vides du VPS sont complétées ; une valeur différente n'est
+#                               remplacée qu'après confirmation (ancienne version sauvegardée) ; les secrets générés
+#                               sur le VPS ne sont jamais remplacés. Aucune valeur affichée.
 #
 # Garanties : idempotent (relançable), ne supprime rien (une version remplacée est gardée dans
 # /var/lib/raijin-deploy/sauvegardes/), ne touche qu'à ce qui s'appelle raijin* / deploy-dev / deploy-prod ; jamais de
@@ -67,7 +74,7 @@ GITHUB_ED25519_FP='SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU'
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 MODE=check YES_SAFE=0 PREVIEW_APPLY=0
-REPO='' KEYS_DIR='' DEV_KEY='' PROD_KEY='' RO_KEY='' TRAEFIK='' DEV_EDGE_OPT=''
+REPO='' KEYS_DIR='' ENVS_DIR='' OPTION_A_OK=0 DEV_KEY='' PROD_KEY='' RO_KEY='' TRAEFIK='' DEV_EDGE_OPT=''
 
 usage() { sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 die() { printf '\nERREUR : %s\n' "$*" >&2; exit 1; }
@@ -80,6 +87,7 @@ while (($#)); do
     --preview-apply) PREVIEW_APPLY=1 ;;
     --repo) REPO="${2:-}"; shift ;;
     --keys) KEYS_DIR="${2:-}"; shift ;;
+    --envs) ENVS_DIR="${2:-}"; shift ;;
     --dev-key) DEV_KEY="${2:-}"; shift ;;
     --prod-key) PROD_KEY="${2:-}"; shift ;;
     --readonly-key) RO_KEY="${2:-}"; shift ;;
@@ -103,6 +111,10 @@ if [[ -n "$KEYS_DIR" ]]; then
   [[ -n "$PROD_KEY" || ! -f "$KEYS_DIR/raijin-depot-prod.pub" ]] || PROD_KEY="$KEYS_DIR/raijin-depot-prod.pub"
   [[ -n "$RO_KEY" || ! -f "$KEYS_DIR/raijin-github-readonly" ]] || RO_KEY="$KEYS_DIR/raijin-github-readonly"
 fi
+if [[ -z "$ENVS_DIR" && -d "$SCRIPT_DIR/../envs" ]]; then ENVS_DIR="$SCRIPT_DIR/../envs"; fi
+if [[ -n "$ENVS_DIR" ]]; then
+  [[ -d "$ENVS_DIR" && ! -L "$ENVS_DIR" ]] || die "--envs : dossier introuvable."
+fi
 for f in "${FROZEN_EXEC[@]}" "${FROZEN_LIB[@]}"; do
   [[ -f "$SCRIPT_DIR/$f" ]] || die "fichier manquant à côté du script : infra/$f (copie l'archive complète)."
 done
@@ -110,6 +122,18 @@ done
 # Sudo appelant (pour la règle --approve et l'alias) : seulement un nom d'utilisateur ordinaire.
 CALLER="${SUDO_USER:-}"
 [[ "$CALLER" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$CALLER" != root ]] || CALLER=''
+
+# Option A (réseau propre au dev, « docker network connect » sur le Traefik de MTC) : décision écartée (option B
+# retenue). Garde : drapeau --dev-edge dedicated ET phrase tapée au terminal, sinon rien n'est appliqué.
+if [[ "$DEV_EDGE_OPT" == dedicated ]]; then
+  printf "\nOption A demandée (--dev-edge dedicated) : elle modifie le conteneur Traefik de MTC.\n"
+  printf "Elle ne s'applique que si ta décision est consignée dans docs/PROGRESS.md (option B retenue par défaut).\n"
+  if [[ -t 0 ]]; then
+    r=''; read -r -p "Tape « option A » pour confirmer (autre réponse = option B conservée) : " r || true
+    [[ "$r" == "option A" ]] && OPTION_A_OK=1
+  fi
+  ((OPTION_A_OK)) || { printf "Option A non confirmée : le réseau d'entrée du dev reste en option B.\n"; DEV_EDGE_OPT=''; }
+fi
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Affichage et moteur des blocs. Chaque bloc est une fonction appelée deux fois : passe de lecture (DRY=1 : constats et
@@ -224,14 +248,44 @@ detect_docker() {
   TRAEFIK_CR="$(printf '%s' "$args" | grep -oE -- '--certificatesresolvers\.[A-Za-z0-9_-]+\.' \
     | sed -E 's/--certificatesresolvers\.([A-Za-z0-9_-]+)\./\1/' | sort -u || true)"
   [[ $(printf '%s\n' "$TRAEFIK_CR" | grep -c .) -eq 1 ]] || TRAEFIK_CR=''
+  # Fuite possible de X-Raijin-Edge (EDGE_SHARED_SECRET en clair dans la configuration de Traefik, docs/SECURITY.md §17) :
+  # arguments, variables TRAEFIK_*, fichier statique monté, routeurs api@internal. Lecture seule ; noms seulement.
+  if have python3; then
+    TRAEFIK_EXPO="$(python3 -I "$SCRIPT_DIR/lib/deploy_policy.py" traefik-exposure "$TRAEFIK" 2>&1)" || TRAEFIK_EXPO_RC=$?
+  else
+    TRAEFIK_EXPO_RC=127
+  fi
 }
-TRAEFIK_CANDIDATES='' TRAEFIK_NETS='' TRAEFIK_NETS_ALL=''
+TRAEFIK_CANDIDATES='' TRAEFIK_NETS='' TRAEFIK_NETS_ALL='' TRAEFIK_EXPO='' TRAEFIK_EXPO_RC=0
+# Code 3 : le Traefik exposerait l'en-tête X-Raijin-Edge (api.insecure, log.level DEBUG/TRACE, en-têtes gardés au
+# journal d'accès, routeur api@internal sans middleware) : option B refusée (C2), Traefik jamais modifié.
+traefik_exposed() { [[ -n "$TRAEFIK" ]] && ((TRAEFIK_EXPO_RC == 3)); }
+show_traefik_exposure() {
+  local kind msg
+  while IFS=$'\t' read -r kind msg; do
+    case "$kind" in
+      REFUS) warn "Traefik ($TRAEFIK) : $msg" ;;
+      INFO) info "Traefik ($TRAEFIK) : $msg" ;;
+      '') ;;
+      *) todo "contrôle d'exposition de Traefik : sortie inattendue (${kind:0:120})" ;;
+    esac
+  done <<<"$TRAEFIK_EXPO"
+  if traefik_exposed; then
+    warn "option B refusée : le Traefik de MTC ($TRAEFIK) exposerait l'en-tête X-Raijin-Edge (EDGE_SHARED_SECRET de la prod) aux conteneurs du dev. Ce script ne modifie JAMAIS Traefik : les changements ci-dessus touchent MTC et sont ta décision ; ensuite relance --check, puis régénère EDGE_SHARED_SECRET dans $BASE/prod/env/.env (il a pu fuiter) et redéploie la prod (docs/DEPLOY.md C2, docs/SECURITY.md §17)."
+  elif ((TRAEFIK_EXPO_RC == 127)); then
+    todo "python3 absent : contrôle d'exposition de Traefik non fait (relance après le bloc Paquets, docs/SECURITY.md §17)."
+  elif ((TRAEFIK_EXPO_RC)); then
+    todo "contrôle d'exposition de Traefik impossible (code $TRAEFIK_EXPO_RC) : vérifie api.insecure, log.level et accessLog.fields.headers à la main (docs/SECURITY.md §17)."
+  else
+    ok "Traefik ($TRAEFIK) : ni API sans protection, ni journal DEBUG, ni en-têtes gardés au journal d'accès (§17)"
+  fi
+}
 # Mode du réseau d'entrée du dev (C2) : --dev-edge, sinon le .env du dev, sinon traefik-shared (option B).
+# Option A seulement si confirmée dans CE lancement (drapeau + phrase) : un .env qui dit « dedicated » ne suffit pas.
 dev_edge_mode() {
-  local v="$DEV_EDGE_OPT"
-  [[ -n "$v" ]] || v="$(env_value "$BASE/dev/env/.env" RAIJIN_DEV_EDGE)"
-  [[ "$v" == dedicated ]] && echo dedicated || echo traefik-shared
+  ((OPTION_A_OK)) && echo dedicated || echo traefik-shared
 }
+dev_edge_file_mode() { env_value "$BASE/dev/env/.env" RAIJIN_DEV_EDGE; }
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Blocs
@@ -430,6 +484,8 @@ RAIJIN_DB_PASSWORD=
 BENCH_DB_PASSWORD=
 REDIS_PASSWORD=
 REDIS_BENCH_PASSWORD=
+# Secret de l'en-tête X-Raijin-Edge posé par Traefik vers raijin-api et raijin-bench-api (généré, jamais affiché)
+EDGE_SHARED_SECRET=
 # Bot Telegram (docs/DEPLOY.md A16, facultatif) : vide = raijin-bot non démarré. REDIS_BOT_PASSWORD : openssl rand -hex 32
 # (distinct des autres) ; token chez @BotFather ; BOT_SERVICE_TOKEN identique dans .env.api.
 REDIS_BOT_PASSWORD=
@@ -658,7 +714,7 @@ block_env() {
 
   f="$BASE/prod/env/.env"
   fill_pg "$f" raijin-pgdata
-  fill_env "$f" REDIS_PASSWORD:hex REDIS_BENCH_PASSWORD:hex
+  fill_env "$f" REDIS_PASSWORD:hex REDIS_BENCH_PASSWORD:hex EDGE_SHARED_SECRET:hex
   fill_public "$f" TRAEFIK_NETWORK "$TRAEFIK_NET" "réseau du Traefik détecté (A2)"
   fill_public "$f" TRAEFIK_ENTRYPOINT "$TRAEFIK_EP" "entrypoint :443 détecté"
   fill_public "$f" TRAEFIK_CERTRESOLVER "$TRAEFIK_CR" "certresolver détecté"
@@ -670,6 +726,9 @@ block_env() {
   fill_pg "$f" raijin-dev-pgdata
   fill_env "$f" REDIS_PASSWORD:hex
   local mode; mode="$(dev_edge_mode)"
+  if [[ "$mode" != dedicated && "$(dev_edge_file_mode)" == dedicated ]]; then
+    warn "$f : RAIJIN_DEV_EDGE=dedicated (option A) sans --dev-edge dedicated confirmé : rien n'est appliqué pour l'option A ; option B retenue (C2), mets RAIJIN_DEV_EDGE=traefik-shared et TRAEFIK_NETWORK = réseau de la prod."
+  fi
   fill_public "$f" RAIJIN_DEV_EDGE "$mode" "réseau d'entrée du dev, C2"
   if [[ "$mode" == dedicated ]]; then
     fill_public "$f" TRAEFIK_NETWORK "$DEV_EDGE" "option A : réseau propre au dev"
@@ -703,6 +762,72 @@ block_env() {
     vk=''
   done
 }
+
+# --- Valeurs envoyées depuis ton PC (.env.dev / .env.prod, bash infra/vps-install.sh) ------------------------------
+# Jamais remplacées quand elles sont déjà renseignées sur le VPS : secrets générés (ou demandés) par ce script, et le
+# choix du réseau d'entrée du dev (option A : drapeau et confirmation, jamais par fichier).
+PROTECTED_KEYS=" POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD BENCH_DB_PASSWORD REDIS_PASSWORD REDIS_BENCH_PASSWORD
+  REDIS_BOT_PASSWORD EDGE_SHARED_SECRET JWT_ACCESS_SECRET COOKIE_SECRET IP_HASH_SECRET TOTP_ENCRYPTION_KEY VAPID_PUBLIC_KEY
+  VAPID_PRIVATE_KEY DEV_BASIC_AUTH_USERS RAIJIN_DEV_EDGE "
+PROTECTED_KEYS="$(printf '%s' "$PROTECTED_KEYS" | tr -s ' \n' '  ')"
+declare -A MERGE_BACKED=()
+# Valeur brute (guillemets compris) de la dernière ligne KEY=, jamais affichée.
+env_raw() { RJ_KEY="$2" awk 'BEGIN{k=ENVIRON["RJ_KEY"]; v=""} index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { printf "%s", v }' "$1"; }
+incoming_keys() { awk '/^[A-Z][A-Z0-9_]*=/ { sub(/=.*/, ""); print }' "$1" | sort -u; }
+merge_fill_one() { local raw; raw="$(env_raw "$3" "$2")"; RJ_VALUE="$raw" set_var "$1" "$2"; raw=''; }
+merge_replace_one() { # fichier, clé, source : remplace toutes les lignes KEY= (sauvegarde du fichier une fois)
+  local file="$1" key="$2" raw tmp
+  if [[ -z "${MERGE_BACKED[$file]:-}" ]]; then backup_file "$file"; MERGE_BACKED[$file]=1; fi
+  raw="$(env_raw "$3" "$key")"
+  tmp="$(mktemp "$(dirname "$file")/.vps-setup.XXXXXX")"
+  RJ_KEY="$key" RJ_VALUE="$raw" awk 'BEGIN{k=ENVIRON["RJ_KEY"]; v=ENVIRON["RJ_VALUE"]; done=0}
+    index($0, k "=") == 1 { if (!done) print k "=" v; done = 1; next }
+    { print }
+    END { if (!done) print k "=" v }' "$file" >"$tmp"
+  raw=''
+  chown --reference="$file" "$tmp"; chmod --reference="$file" "$tmp"; mv -f -- "$tmp" "$file"
+}
+# Parcourt les fichiers reçus : $1 = fill (compléter les vides, bloc sûr) | replace (valeurs différentes, demandé).
+merge_pass() {
+  local what="$1" e n src dst k new cur same
+  if [[ -z "$ENVS_DIR" ]]; then
+    if [[ "$what" == fill ]]; then info "aucune valeur envoyée depuis le PC (bash infra/vps-install.sh propose .env.dev et .env.prod)."; fi
+    return 0
+  fi
+  for e in dev prod; do
+    for n in .env .env.api .env.bench-api; do
+      src="$ENVS_DIR/$e/$n" dst="$BASE/$e/env/$n"
+      [[ -f "$src" && ! -L "$src" ]] || continue
+      [[ "$n" != .env.bench-api || "$e" == prod ]] || continue
+      if [[ -L "$dst" ]]; then warn "$dst est un lien symbolique : valeurs du PC non fusionnées."; continue; fi
+      if [[ ! -e "$dst" ]]; then
+        [[ "$what" == fill ]] || continue
+        if ((!DRY)) && ! [[ -d "$BASE/$e/env" ]]; then printf '  [passé]    %s (dossier absent)\n' "$dst"; continue; fi
+        act "créer $dst ($(env_owner "$e" "$n"), valeurs du PC)" create_env_file "$dst" "$(env_owner "$e" "$n")" true
+      fi
+      same=0
+      while IFS= read -r k; do
+        [[ "$k" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
+        new="$(env_value "$src" "$k")"
+        [[ -n "$new" ]] || continue
+        cur="$(env_value "$dst" "$k")"
+        if [[ -z "$cur" ]]; then
+          if [[ "$what" == fill ]]; then act "compléter $k dans $dst (valeur du PC, jamais affichée)" merge_fill_one "$dst" "$k" "$src"; fi
+        elif [[ "$cur" == "$new" ]]; then same=$((same + 1))
+        elif [[ " $PROTECTED_KEYS " == *" $k "* ]]; then
+          if [[ "$what" == fill ]]; then info "$e $n : $k garde la valeur du VPS (secret ou choix du serveur, jamais remplacé)"; fi
+        else
+          if [[ "$what" == replace ]]; then act "remplacer $k dans $dst par la valeur du PC (ancienne version sauvegardée)" merge_replace_one "$dst" "$k" "$src"; fi
+        fi
+        new='' cur=''
+      done < <(incoming_keys "$src")
+      if [[ "$what" == fill ]] && ((same)); then ok "$e $n : $same valeur(s) du PC déjà identiques"; fi
+    done
+  done
+  return 0
+}
+block_merge_fill() { merge_pass fill; }
+block_merge_replace() { merge_pass replace; }
 
 # --- Clés SSH (C5) ----------------------------------------------------------------------------------------------------
 pub_line() { # fichier .pub -> « type base64 » validé, ou vide
@@ -795,7 +920,10 @@ block_traefik_ref() {
   local want cur=''
   want="$(env_value "$BASE/prod/env/.env" TRAEFIK_NETWORK)"; want="${want:-$TRAEFIK_NET}"
   [[ -f "$TRAEFIK_REF" && ! -L "$TRAEFIK_REF" ]] && cur="$(head -n 1 "$TRAEFIK_REF" | tr -d '[:space:]')"
-  if [[ -z "$want" ]]; then
+  if traefik_exposed; then
+    warn "option B refusée : $TRAEFIK_REF n'est pas écrit tant que Traefik ($TRAEFIK) expose l'en-tête X-Raijin-Edge (voir le bloc Traefik)."
+    [[ -z "$cur" ]] || info "$TRAEFIK_REF existant laissé en place (rien n'est supprimé) : release.sh refuse les livraisons du dev tant que Traefik expose l'en-tête."
+  elif [[ -z "$want" ]]; then
     todo "réseau de Traefik inconnu : renseigne TRAEFIK_NETWORK (A2) dans $BASE/prod/env/.env puis relance ($TRAEFIK_REF)."
   elif [[ ! "$want" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ || "$want" == raijin* ]]; then
     warn "TRAEFIK_NETWORK de la prod (« $want ») invalide comme réseau de référence (C2)."
@@ -825,8 +953,9 @@ block_traefik() { # constats ; option A seulement : « docker network connect »
   [[ -n "$TRAEFIK_EP" ]] || todo "entrypoint HTTPS non détecté (configuration en fichier ?) : renseigne TRAEFIK_ENTRYPOINT (A2) dans les deux .env."
   [[ -n "$TRAEFIK_CR" ]] || todo "certresolver non détecté : renseigne TRAEFIK_CERTRESOLVER (A2) dans les deux .env."
   [[ -n "$TRAEFIK_NET" ]] || todo "réseau de Traefik à choisir : renseigne TRAEFIK_NETWORK (A2) dans $BASE/prod/env/.env."
+  show_traefik_exposure
   if [[ "$(dev_edge_mode)" != dedicated ]]; then
-    ok "option B : le conteneur Traefik ($TRAEFIK) n'est pas modifié ; le dev utilise ${TRAEFIK_NET:-son réseau (à choisir)}"
+    traefik_exposed || ok "option B : le conteneur Traefik ($TRAEFIK) n'est pas modifié ; le dev utilise ${TRAEFIK_NET:-son réseau (à choisir)}"
     if printf '%s\n' "$TRAEFIK_NETS_ALL" | grep -qx "$DEV_EDGE"; then
       info "Traefik est encore relié à $DEV_EDGE (option A d'une installation précédente) : rien n'est retiré automatiquement (C2)."
     fi
@@ -926,6 +1055,10 @@ block_verify() {
       timeout 30 git ls-remote "$remote" refs/heads/main >/dev/null 2>&1; then ok "git ls-remote de main avec la clé de lecture"
     else todo "git ls-remote refusé : ajoute la clé de lecture dans GitHub (Settings → Deploy keys, SANS écriture), puis relance --check."; fi
   fi
+  # X-Raijin-Edge (docs/SECURITY.md §17) : rappel du constat du bloc Traefik.
+  if traefik_exposed; then
+    warn "vérification : Traefik ($TRAEFIK) exposerait EDGE_SHARED_SECRET : option B refusée, livraisons du dev refusées, prod en avertissement (C2)."
+  fi
 }
 
 # --- Variables restant à remplir (noms seulement, jamais de valeur) ---------------------------------------------------
@@ -998,6 +1131,8 @@ run_all() {
   run_block "Scripts figés /opt/raijin-deploy (C4, C8)" safe block_frozen
   run_block "Règles sudo (C2, C6)" safe block_sudoers
   run_block "Fichiers de variables (C3)" safe block_env
+  run_block "Valeurs du PC : compléter les variables vides" safe block_merge_fill
+  run_block "Valeurs du PC : remplacer les valeurs différentes (toujours demandé)" ask block_merge_replace
   run_block "Clés SSH et GitHub (C5)" safe block_keys
   run_block "Réseau du Traefik de référence (C2)" safe block_traefik_ref
   run_block "Réseau d'entrée du dev (C2, option $(dev_edge_mode))" safe block_network

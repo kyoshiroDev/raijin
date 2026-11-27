@@ -35,6 +35,7 @@ declare -A compose_vars=(
   # l'application complète (webhook, sans réseau) est testée par infra/ci/check-bot-offline.sh.
   [TELEGRAM_BOT_TOKEN]=""
   [TELEGRAM_BOT_USERNAME]=RaijinShieldBot
+  [EDGE_SHARED_SECRET]="$(rand_hex)"
   [GA4_MEASUREMENT_ID]=""
   [GOOGLE_SITE_VERIFICATION]=""
   [BACKUP_DIR]="$RUNNER_TEMP/raijin-backups"
@@ -44,7 +45,7 @@ declare -A compose_vars=(
 : >infra/.env
 for key in "${!compose_vars[@]}"; do
   value="${compose_vars[$key]}"
-  [[ "$key" == *PASSWORD ]] && echo "::add-mask::$value"
+  [[ "$key" == *PASSWORD || "$key" == EDGE_SHARED_SECRET ]] && echo "::add-mask::$value"
   printf '%s=%s\n' "$key" "$value" >>infra/.env
   printf '%s=%s\n' "$key" "$value" >>"$GITHUB_ENV"
 done

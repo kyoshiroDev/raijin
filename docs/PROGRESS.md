@@ -1,7 +1,7 @@
 # PROGRESS — Raijin Shield
 
 ## ACTION REQUISE (vide si rien)
-- **Décision réseau du dev (relecture tour 4, point 3)** : option B (défaut, `RAIJIN_DEV_EDGE=traefik-shared` : le dev rejoint le réseau Traefik de la prod, le Traefik de MTC n'est pas modifié ; risque : le code du dev peut joindre directement l'API/app/banc de la prod et les conteneurs de MTC présents sur ce réseau) ou option A (`dedicated` : réseau `raijin-dev-edge` relié au Traefik de MTC par `docker network connect`). Voir docs/DEPLOY.md C2.
+- ~~Décision réseau du dev~~ : **option B** (`traefik-shared`), choisie par le relecteur final à la demande de l'utilisateur (« pour le choix demande au relecteur », 2026-11-27) : conforme à PROMPT §7 (aucune modification du Traefik de MTC). Conditions exigées : (a) en-tête secret injecté par Traefik et exigé par raijin-api et raijin-bench-api de la prod (403 sinon, sauf santé ; TRUST_PROXY seulement si l'en-tête est valide), (b) test CI appel direct dev→prod = 403 / via Traefik = 200, (c) option A jamais appliquée sans décision consignée ; DEPLOY.md C2 et SECURITY.md §17 à jour.
 - **Docker local bloqué** : `sudo systemctl restart docker` (terminal à part), puis « docker ok » (captures admin, e2e radar/bot).
 - ~~Clés Helius~~ : `HELIUS_API_KEY` et `BENCH_HELIUS_API_KEY` copiées dans `.env` par l'utilisateur (2026-11-26), cochées dans SECRETS-CHECKLIST.md.
 - Comptes existants (réponse du 2026-11-21) : **Helius uniquement**. Les autres services restent en simulation locale (Mailpit, BillingProvider simulé, Google désactivé).
@@ -492,6 +492,10 @@
 - Tests : job images vert sur `e6c6074` (run 45903906430 : premier déploiement dev, refus de la porte, OIDC forgé refusé, retour automatique, archive réelle conforme) ; test d'installation du VPS vert sur `579edf7` (run 45907541488 : --check sans écriture, --apply, 2e passe idempotente).
 - Services configurés via ops-chrome : Zoho (MX/SPF/DKIM/DMARC, tests de réception OK), DNS vers le VPS (prod + dev, CAA), Google (Search Console, GA4 `G-PT7KBL87SH` / propriété 566021245, Cloud `raijin-admin`, compte de service lecteur), Stripe en mode test (produit, prix, portail, webhooks prod/dev). Clés Helius et Google copiées par l'utilisateur.
 - Tour 4 de la relecture finale (`19664f3`) : **REFUSÉ** (6 points : tableaux admin md/xl, filtres Utilisateurs, réseau dev relié au Traefik de MTC, audits non consignés — fait ci-dessus, menace « déploiement continu » absente de SECURITY.md, lignes manquantes dans SECRETS-CHECKLIST.md). Corrections en cours.
+- Tour 5 de la relecture finale (`cb1422d`) : **REFUSÉ** (3 points : cartes de l'admin de hauteurs inégales ; audit du lot 579edf7..cb1422d manquant ; Stripe test de bout en bout ou décision de report de l'utilisateur).
+- **Audit 5 (security-reviewer) sur 579edf7..cb1422d** : 0 critique, 1 important (fuite possible d'EDGE_SHARED_SECRET via l'API, les journaux DEBUG ou les journaux d'accès du Traefik de MTC → contrôle à ajouter dans vps-setup.sh, refus de l'option B si Traefik expose sa config), 3 mineurs (exemption internal/bot à retirer jusqu'à la route du bot, quota d'e-mails épuisable par un tiers à documenter, rotation des sauvegardes .env.bak-*). Corrections en cours.
+
+- **Rappel fusion bot** : l'exemption `/api/v1/internal/bot…` a été retirée de `libs/api/core/src/lib/http/edge-guard.ts` sur dev (audit 5) ; à réintroduire dans la branche `feat/bot-telegram` lors de la prochaine fusion, avec la route du bot, son jeton de service et son test.
 
 ### Bilan v1.1 Radar (2026-11-26)
 - Fait : R1 collecte `6644a04` · R2 table/jobs/config `9a6e378` · R3 droits `e939f10` (+ R7 landing) · R5 service `7968d76` · R6 écran `b1361b8` · R4 route + coupe-circuit `b035c92` · page Abonnement `69b4f90` · compteurs admin `e988cb7` · mineurs audit `f9d64f0` · axe chargement `25fcdac`.

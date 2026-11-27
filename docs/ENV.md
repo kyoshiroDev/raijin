@@ -1,5 +1,31 @@
 # Variables d'environnement — Raijin Shield
 
+## Où mettre quoi
+
+| Fichier (à la racine du dépôt, jamais commité, droits 600) | Pour quoi | Envoyé où |
+|---|---|---|
+| `.env` | **ta machine** (développement local : `pnpm nx serve …`) | nulle part |
+| `.env.dev` | **serveur dev** (dev.raijinshield.com) | sur le VPS, dans `/srv/raijin/dev/env/` |
+| `.env.prod` | **serveur prod** (app.raijinshield.com, le banc) | sur le VPS, dans `/srv/raijin/prod/env/` |
+| `.env.example` | modèle commité, valeurs factices | — |
+
+Pour ranger ces fichiers (aucune valeur n'est affichée, seulement des noms) :
+
+```bash
+bash tools/env/organiser-env.sh            # sauvegarde .env (.env.bak-<date>), le range, crée/complète .env.dev et .env.prod
+bash tools/env/organiser-env.sh --check    # n'écrit rien : liste les variables obligatoires encore vides
+bash tools/env/organiser-env.sh --example  # régénère aussi .env.example
+```
+
+Chaque fichier est rangé en sections numérotées (base, sécurité, Helius, Google, Stripe, e-mails, bot, radar…,
+réglages avancés à la fin), avec une ligne par variable : à quoi elle sert, si elle est obligatoire ou secrète, où
+l'obtenir. Les valeurs existantes sont toutes gardées (variables inconnues comprises, dans « Autres (à vérifier) »).
+Dans `.env.dev` / `.env.prod`, les clés communes (Helius, Stripe test, Google en prod…) sont reprises de `.env`, et
+les secrets du serveur restent vides : ils sont **générés par l'installation du VPS**. Ensuite,
+`bash infra/vps-install.sh` propose d'envoyer `.env.dev` et `.env.prod` : sur le VPS, les variables vides sont
+complétées, une valeur différente n'est remplacée qu'après confirmation (ancienne version sauvegardée) et les secrets
+générés sur le VPS ne sont jamais remplacés. Modèle de référence de toutes les variables : `tools/env/env-schema.mjs`.
+
 Modèle du `.env.example` racine (valeurs **factices** uniquement).
 
 > Le fichier `.env.example` n'a pas pu être créé par les agents : `.claude/settings.json`
@@ -79,6 +105,10 @@ AUTH_LOCKOUT_DURATION=15m
 #   0 si l'API est exposée sans proxy. Jamais plus que le nombre réel de proxys (IP falsifiable).
 #   Vide en dev.
 TRUST_PROXY=
+# Secret partagé avec Traefik, posé par lui dans l'en-tête X-Raijin-Edge (docs/SECURITY.md §17). Prod : généré sur le
+#   VPS (openssl rand -hex 32), jamais dans le dépôt ni dans GitHub. Défini : 403 sans en-tête valide (sauf /api/v1/health…
+#   et /api/v1/internal/bot/…), X-Forwarded-For ignoré sans en-tête valide. Vide en local, en test et en dev.
+EDGE_SHARED_SECRET=
 # Raijin — clé AES-256-GCM des secrets TOTP de la 2FA admin (32 octets en base64). À générer : openssl rand -base64 32
 #   OBLIGATOIRE en production (l'API refuse de démarrer si absente, factice ou ≠ 32 octets) ; vide en dev = clé éphémère
 #   (2FA à réactiver après chaque redémarrage). La perdre en production = réactiver la 2FA :
@@ -508,6 +538,24 @@ complète dans `docs/DEPLOY.md`, partie A. En déploiement continu (partie C), l
 | `infra/.env.api` | conteneur `raijin-api` (`env_file`) | variables applicatives : blocs ci-dessus (secrets JWT, cookies, Resend, Stripe, Helius, VAPID, Google…) |
 | `infra/.env.bench-api` | conteneur `raijin-bench-api` (`infra/deploy.sh --bench`) | variables du banc : bloc « Banc » ci-dessous |
 
+**En-tête secret de Traefik** (`EDGE_SHARED_SECRET`, docs/SECURITY.md §17, condition (a) de l'option B du réseau du
+dev) : **générée sur le VPS** pour la production (`openssl rand -hex 32`, jamais dans le dépôt ni dans GitHub), fournie
+au conteneur `raijin-api` et à Traefik, qui pose la même valeur dans l'en-tête **`X-Raijin-Edge`** de chaque requête
+relayée (câblage : `infra/` et `docs/DEPLOY.md`). Comportement de l'API (`libs/api/core/src/lib/http/edge-guard.ts`,
+premier middleware) :
+- définie : toute requête sans en-tête valide reçoit **403** `{ code: "FORBIDDEN", message: "Accès refusé." }`
+  (`no-store`), sauf **`/api/v1/health`** et **`/api/v1/health/…`** (healthcheck Docker de l'image et healthcheck du
+  load balancer Traefik, qui n'appliquent pas les middlewares) et le préfixe **`/api/v1/internal/bot/…`** (appels
+  internes du bot, protégés par leur propre jeton de service ; exemption par préfixe, que ces routes existent ou non) ;
+- sans en-tête valide (routes exemptées comprises), `X-Forwarded-For`, `X-Forwarded-Host/Proto/Port`, `X-Real-IP` et
+  `Forwarded` sont **supprimés** : l'IP retenue (rate limiting, verrouillage, plafond de l'espace admin, empreinte
+  anonyme, journal d'audit) est celle de la socket, même avec `TRUST_PROXY=1` ;
+- comparaison à temps constant sur l'empreinte SHA-256 ; l'en-tête est retiré de la requête après contrôle (jamais
+  journalisé ni renvoyé) ;
+- absente, vide ou factice : contrôle **désactivé** (local, tests, dev) ; en production, le démarrage reste autorisé
+  (ne casse pas un déploiement existant) avec un **avertissement** au démarrage ; définie : 32 à 256 caractères
+  ASCII visibles, sinon refus de démarrer.
+
 **Imposées par `infra/docker-compose.yml`** (inutile de les mettre dans `infra/.env.api`, elles seraient ignorées) :
 `NODE_ENV=production`, `API_PORT=3000`, `APP_URL`, `LANDING_URL`, `API_URL`, `CORS_ORIGINS` (calculées depuis les
 domaines), `DATABASE_URL`, `REDIS_URL`, `BULLMQ_PREFIX=raijin`, `TRUST_PROXY=1` (un seul proxy : Traefik),
@@ -563,6 +611,9 @@ REDIS_BENCH_PASSWORD=
 #     Obligatoire pour infra/deploy.sh --bot, différent des deux autres. Injecté dans BOT_REDIS_URL par le compose.
 #     Déploiement continu : renseigné = raijin-bot démarré (si son image est livrée, docs/DEPLOY.md A16).
 REDIS_BOT_PASSWORD=
+# En-tête X-Raijin-Edge posé par Traefik vers raijin-api et raijin-bench-api (option B du dev, docs/SECURITY.md §17) :
+#   64 hex, généré par infra/vps-setup.sh (openssl rand -hex 32), PROD seulement (vide ou absent dans le dev, sinon refus).
+EDGE_SHARED_SECRET=changeme-factice-hex
 
 # ---------------------------------------------------------------------
 # Bot Telegram (conteneur raijin-bot, docs/DEPLOY.md A16). Seules ces variables sont transmises au bot.
@@ -701,6 +752,16 @@ Le conteneur du banc ne reçoit aucune variable de Raijin (fichier distinct) ; s
 `raijin_bench`), `BENCH_REDIS_URL` (utilisateur ACL `raijin-bench`, mot de passe `REDIS_BENCH_PASSWORD` de `infra/.env`),
 `BULLMQ_PREFIX=raijin-bench` (clés `raijin-bench:<file>:*`), `TRUST_PROXY=1`, `COOKIE_SECURE=true`.
 Les migrations (`raijin-bench-migrate`, profil `tools`) reçoivent la même `BENCH_DATABASE_URL`.
+
+**En-tête secret de Traefik** (`EDGE_SHARED_SECRET`, docs/SECURITY.md §17, option B du réseau du dev) : même
+variable et même règle que l'API de Raijin, fournie au conteneur du banc par `infra/` (même valeur que celle que
+Traefik pose dans l'en-tête `X-Raijin-Edge`). Si elle est définie, toute requête sans en-tête valide reçoit un 403
+neutre (`{ code: "UNAUTHORIZED" }`), sauf `GET`/`HEAD /api/health` (sondes) ; sans en-tête valide, `X-Forwarded-*`
+est ignoré (IP de la socket, même avec `TRUST_PROXY=1`). Comparaison à temps constant sur l'empreinte SHA-256 ; la
+valeur n'est jamais journalisée ni renvoyée (l'en-tête est retiré de la requête après contrôle). Absente ou vide :
+contrôle désactivé ; en production, simple **avertissement** au démarrage. Définie en production : 32 à 256
+caractères ASCII visibles, non factice (`openssl rand -hex 32`), sinon refus de démarrer. La session et le TOTP du
+banc ne changent pas : l'en-tête ne remplace aucune authentification.
 
 ### Socle : compte, sessions, mode, notifications (T6)
 
