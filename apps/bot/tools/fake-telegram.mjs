@@ -6,6 +6,8 @@
 //                curl -s localhost:8081/_raijin/added        (ajout du bot à un groupe)
 //                curl -s localhost:8081/_raijin/click -d '{"data":"r:<mint>"}'
 //                curl -s localhost:8081/_raijin/sent         (tout ce que le bot a envoyé)
+//                curl -s localhost:8081/_raijin/fail -d '{"methods":["sendMessage"],"code":403,"times":1}'
+//                                                            (prochains envois en échec : 403 bloqué, 429 avec retry_after)
 // Écoute sur 127.0.0.1 seulement. Aucune donnée réelle : utilisateurs, groupe et token sont factices.
 import { createServer } from 'node:http';
 
@@ -30,6 +32,8 @@ const waiters = [];
 let updateId = 1;
 let messageId = 100;
 let fileSeq = 0;
+/** Échecs simulés (tests de bout en bout : 403 « bot bloqué », 429 « trop de requêtes ») : méthode → réglage. */
+const failures = new Map();
 
 function now() {
   return Math.floor(Date.now() / 1000);
@@ -94,8 +98,26 @@ function record(method, payload) {
   for (const button of buttons) console.log(`  [${button.text}] ${button.url ?? button.callback_data ?? ''}`);
 }
 
+function simulatedFailure(method) {
+  const failure = failures.get(method);
+  if (!failure || failure.times <= 0) return null;
+  failure.times -= 1;
+  if (failure.times <= 0) failures.delete(method);
+  const description = failure.code === 403 ? 'Forbidden: bot was blocked by the user' : failure.code === 429 ? `Too Many Requests: retry after ${failure.retryAfter}` : 'Bad Request';
+  return Object.assign(new Error(description), {
+    code: failure.code,
+    description,
+    ...(failure.code === 429 ? { parameters: { retry_after: failure.retryAfter } } : {}),
+  });
+}
+
 async function botMethod(method, payload) {
   const chat = Number(payload.chat_id) < 0 ? GROUP : PRIVATE;
+  const failure = simulatedFailure(method);
+  if (failure) {
+    sent.push({ at: new Date().toISOString(), method, chat_id: payload.chat_id, failed: failure.code });
+    throw failure;
+  }
   switch (method) {
     case 'getMe':
       return BOT;
@@ -188,6 +210,13 @@ async function control(path, body) {
       return { ok: true };
     case '/_raijin/sent':
       return { ok: true, sent };
+    case '/_raijin/fail': {
+      const code = [403, 429].includes(Number(body.code)) ? Number(body.code) : 400;
+      const times = Math.max(1, Math.min(Number(body.times ?? 1) || 1, 100));
+      const retryAfter = Math.max(1, Math.min(Number(body.retry_after ?? 1) || 1, 60));
+      for (const method of Array.isArray(body.methods) ? body.methods : []) failures.set(String(method), { code, times, retryAfter });
+      return { ok: true };
+    }
     default:
       return null;
   }
@@ -212,7 +241,12 @@ const server = createServer(async (request, response) => {
     try {
       return reply(200, { ok: true, result: await botMethod(match[1], parsePayload(request, raw)) });
     } catch (error) {
-      return reply(error.code ?? 500, { ok: false, error_code: error.code ?? 500, description: error.description ?? 'Internal Server Error' });
+      return reply(error.code ?? 500, {
+        ok: false,
+        error_code: error.code ?? 500,
+        description: error.description ?? 'Internal Server Error',
+        ...(error.parameters ? { parameters: error.parameters } : {}),
+      });
     }
   } catch {
     return reply(400, { ok: false, error_code: 400, description: 'Bad Request' });

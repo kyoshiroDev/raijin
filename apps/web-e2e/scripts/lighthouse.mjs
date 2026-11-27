@@ -60,6 +60,8 @@ const ALL_PAGES = [
   { site: 'app', name: 'analyse', path: '/analyse' },
   { site: 'app', name: 'analyse-bonk', path: `/analyse/${BONK}` },
   { site: 'app', name: 't-bonk', path: `/t/${BONK}` },
+  // v1.1 : radar des nouveaux tokens, vu par un visiteur (accroche Pro, aucune donnée de token, docs/RADAR.md §9).
+  { site: 'app', name: 'radar', path: '/radar' },
   { site: 'landing', name: 'landing-accueil', path: '/' },
   { site: 'landing', name: 'landing-tarifs', path: '/tarifs' },
   { site: 'landing', name: 'landing-guide-rug-pull', path: '/guides/rug-pull-solana' },

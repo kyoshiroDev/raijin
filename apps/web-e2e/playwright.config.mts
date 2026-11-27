@@ -146,6 +146,10 @@ export default defineConfig({
         // Phase 6 bis (admin.flow.spec.ts, écrans admin des suites responsive et axe) : GA4 et Search Console
         // simulés (« Données simulées » ; refusé en production), comme api-e2e.
         ANALYTICS_PROVIDER: 'fake',
+        // Bot Telegram (telegram.flow.spec.ts) : jeton de service de test (valeur publique, banc local seulement, même
+        // valeur que E2E_BOT_SERVICE_TOKEN d'api-e2e) et identifiant du bot : carte Telegram du Compte disponible.
+        BOT_SERVICE_TOKEN: process.env['E2E_BOT_SERVICE_TOKEN'] ?? 'e2e-bot-service-token-banc-local-0123456789abcdef',
+        TELEGRAM_BOT_USERNAME: 'RaijinShieldBot',
       },
     },
     {

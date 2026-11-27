@@ -328,13 +328,16 @@ test.describe('largeurs, axe et cibles (liste simulée)', () => {
       await expect(cards(page)).toHaveCount(6);
       expect(await axe(page), 'axe liste').toEqual([]);
 
-      const visitor = await browser.newPage({ viewport: { width, height: 900 } });
+      // @axe-core/playwright exige une page issue de browser.newContext() (browser.newPage() refusé : « Please use
+      // browser.newContext() »).
+      const visitorContext = await browser.newContext({ viewport: { width, height: 900 } });
       try {
+        const visitor = await visitorContext.newPage();
         await openRadar(visitor);
         await expect(teaser(visitor, 'signed-out')).toBeVisible();
         expect(await axe(visitor), 'axe accroche visiteur').toEqual([]);
       } finally {
-        await visitor.close();
+        await visitorContext.close();
       }
     });
   }
