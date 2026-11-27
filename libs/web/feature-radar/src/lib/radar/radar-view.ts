@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { RADAR_DISCLAIMER, trialOfferText, type RadarItem, type RadarMeta, type RadarSourceState, type RadarVerdictFilter } from '@raijin/shared-contracts';
+import type { RadarItem, RadarMeta, RadarSourceState, RadarVerdictFilter } from '@raijin/shared-contracts';
 import type { ClientError, RadarStatus } from '@raijin/web-data-access';
 import { RjButton, RjCard, RjEmptyState, RjErrorState, RjIcon, RjMascot, RjSkeleton } from '@raijin/web-ui';
+import { RADAR_DISCLAIMER, trialOfferText } from './labels';
 import { VERDICT_FILTERS, filterLabel, formatFullDate, formatRelative, plural, troubledSourcesText } from './format';
 import { RjRadarItemCard } from './radar-item-card';
 

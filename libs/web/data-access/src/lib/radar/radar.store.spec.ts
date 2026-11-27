@@ -3,8 +3,10 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { findForbiddenRadarWords, radarAccessResponseSchema, radarListResponseSchema } from '@raijin/shared-contracts';
 import { loadContracts } from '../contracts';
+import { SKIP_SESSION_REFRESH } from '../http/context';
 import { fakeRadarAccess, fakeRadarItem, fakeRadarItems, fakeRadarMeta, fakeRadarPage } from '../testing/radar-fixtures';
 import { radarListParams } from './radar-api';
+import { adoptEarlyRadarAccess, takeEarlyRadarAccess } from './radar-prefetch';
 import {
   RADAR_PAGE_SIZE,
   RADAR_REFRESH_FALLBACK_MS,
@@ -106,6 +108,63 @@ describe('RadarStore', () => {
     expect(store.status()).toBe('plan-required');
     expect(store.items()).toEqual([]);
     expect(store.windowHours()).toBe(24);
+  });
+
+  it('droits anticipés : repris pour un visiteur ou si allowed, relus pour un compte connecté refusé', async () => {
+    const { store, ctrl } = await setup();
+    // Visiteur : la réponse anticipée (sans refresh de session) fait foi, une seule requête.
+    store.prefetchAccess();
+    store.prefetchAccess();
+    const early = ctrl.expectOne(accessUrl);
+    expect(early.request.context.get(SKIP_SESSION_REFRESH)).toBe(true);
+    early.flush(fakeRadarAccess(false));
+    await store.start({ anonymous: true });
+    expect(store.status()).toBe('plan-required');
+
+    // Connecté, `allowed: false` anticipé (access token peut-être expiré) : droits relus avec refresh.
+    store.prefetchAccess();
+    ctrl.expectOne(accessUrl).flush(fakeRadarAccess(false));
+    const relu = store.start();
+    await tick();
+    const second = ctrl.expectOne(accessUrl);
+    expect(second.request.context.get(SKIP_SESSION_REFRESH)).toBe(false);
+    second.flush(fakeRadarAccess(true));
+    await tick();
+    ctrl.expectOne(listUrl).flush(fakeRadarPage());
+    await relu;
+    expect(store.status()).toBe('ready');
+
+    // Anticipée en échec (401 sans refresh) : droits relus normalement.
+    store.prefetchAccess();
+    ctrl.expectOne(accessUrl).flush({ code: 'AUTH_SESSION_EXPIRED' }, { status: 401, statusText: 'Unauthorized' });
+    const again = store.start();
+    await tick();
+    ctrl.expectOne(accessUrl).flush(fakeRadarAccess(false));
+    await again;
+    ctrl.expectNone(listUrl);
+    expect(store.status()).toBe('plan-required');
+  });
+
+  it('droits lancés avec le HTML : repris sans seconde requête, appliqués sans attendre une fois reçus', async () => {
+    const { store, ctrl } = await setup();
+    adoptEarlyRadarAccess(Promise.resolve({ status: 200, body: fakeRadarAccess(false) }));
+    await tick();
+    store.prefetchAccess();
+    // Visiteur : accroche appliquée de façon synchrone (premier rendu), aucune requête.
+    void store.start({ anonymous: true });
+    expect(store.status()).toBe('plan-required');
+    expect(store.windowHours()).toBe(24);
+    ctrl.expectNone(accessUrl);
+
+    // Réponse anticipée en erreur (ex. 401) : droits relus normalement.
+    adoptEarlyRadarAccess(Promise.resolve({ status: 401, body: null }));
+    store.prefetchAccess();
+    expect(takeEarlyRadarAccess()).toBeNull();
+    const started = store.start({ anonymous: true });
+    await tick();
+    ctrl.expectOne(accessUrl).flush(fakeRadarAccess(false));
+    await started;
+    expect(store.status()).toBe('plan-required');
   });
 
   it('Pro : première page validée, filtre par verdict, « Charger plus » sans doublon', async () => {

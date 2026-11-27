@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { RADAR_DISCLAIMER, findForbiddenRadarWords, type PublicUser, type RadarListResponse } from '@raijin/shared-contracts';
-import { AUTH_INTERCEPTORS, AuthStore, CsrfToken, fakeRadarAccess, fakeRadarItems, fakeRadarPage, fakeSession, loadContracts } from '@raijin/web-data-access';
+import { AUTH_INTERCEPTORS, AuthStore, CsrfToken, SKIP_SESSION_REFRESH, fakeRadarAccess, fakeRadarItems, fakeRadarPage, fakeSession, loadContracts } from '@raijin/web-data-access';
 import { webFeatureRadarRoutes } from '../lib.routes';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -86,6 +86,7 @@ describe('RadarPage', () => {
 
   it('visiteur : accroche sans aucune donnée, inscription avec retour, une seule action jaune', async () => {
     const { ctrl, stable, $, $$, host } = await open('anonymous');
+    // Une seule requête de droits, lancée sans attendre la session : elle fait foi pour un visiteur.
     (await expectRequest(ctrl, ACCESS)).flush(fakeRadarAccess(false));
     await waitFor(() => $('[data-access="signed-out"]') !== null, 'accroche');
     await stable();
@@ -103,6 +104,10 @@ describe('RadarPage', () => {
 
   it('Gratuit : accroche vers l’offre Pro ; essai terminé : texte dédié', async () => {
     const { ctrl, stable, $ } = await open({ plan: 'FREE', emailVerified: true, trial: { status: 'ended', startedAt: '2026-11-10T10:00:00.000Z', endsAt: '2026-11-17T10:00:00.000Z' } });
+    // Requête anticipée (sans refresh), puis relecture : connecté et `allowed: false` peut venir d'un access token expiré.
+    const early = await expectRequest(ctrl, ACCESS);
+    expect(early.request.context.get(SKIP_SESSION_REFRESH)).toBe(true);
+    early.flush(fakeRadarAccess(false));
     (await expectRequest(ctrl, ACCESS)).flush(fakeRadarAccess(false));
     await waitFor(() => $('[data-access="trial-ended"]') !== null, 'accroche');
     await stable();
@@ -173,6 +178,8 @@ describe('RadarPage', () => {
 
   it('erreur réseau : Rai alerte et Réessayer', async () => {
     const env = await open();
+    // Requête anticipée en échec : droits relus une fois (avec refresh), puis écran d'erreur.
+    (await expectRequest(env.ctrl, ACCESS)).error(new ProgressEvent('error'));
     (await expectRequest(env.ctrl, ACCESS)).error(new ProgressEvent('error'));
     await waitFor(() => env.$('rj-error-state') !== null, 'erreur');
     await env.stable();

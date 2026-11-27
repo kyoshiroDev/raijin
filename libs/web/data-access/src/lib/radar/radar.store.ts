@@ -1,8 +1,10 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import type { RadarAccessResponse, RadarItem, RadarMeta, RadarSourceState, RadarVerdictFilter } from '@raijin/shared-contracts';
-import { toClientError, type ClientError } from '../http/api-error';
+import type { ClientError } from '../http/api-error';
 import { RadarApi } from './radar-api';
+import { readRadarAccess } from './radar-access-shape';
+import { takeEarlyRadarAccess, type EarlyResponse } from './radar-prefetch';
 
 /**
  * États de l'écran radar :
@@ -37,6 +39,16 @@ export function radarRefreshDelayMs(meta: RadarMeta | null, nowMs: number): numb
   const next = meta.nextRefreshAt ? Date.parse(meta.nextRefreshAt) : Number.NaN;
   if (Number.isFinite(next) && next > nowMs) return clamp(next - nowMs + RADAR_REFRESH_MARGIN_MS);
   return clamp(period);
+}
+
+/** Droits d'une réponse lancée avec le HTML : seul un 200 conforme au contrat est retenu (`null` sinon). */
+function earlyAccess(response: EarlyResponse): RadarAccessResponse | null {
+  if (response.status !== 200) return null;
+  try {
+    return readRadarAccess(response.body);
+  } catch {
+    return null;
+  }
 }
 
 /** Vrai si `a` vient après `b` dans l'ordre du radar (date de découverte décroissante, puis mint). */
@@ -74,6 +86,9 @@ export class RadarStore {
   /** Échéance passée pendant que l'onglet était caché : relecture au retour. */
   private due = false;
   private refreshing: Promise<void> | null = null;
+  /** Droits demandés par `prefetchAccess()`, repris (une fois) par `start()` ; `earlyValue` dès qu'ils sont connus. */
+  private early: Promise<RadarAccessResponse> | null = null;
+  private earlyValue: RadarAccessResponse | null = null;
 
   private readonly currentStatus = signal<RadarStatus>('idle');
   private readonly currentItems = signal<readonly RadarItem[]>([]);
@@ -119,11 +134,51 @@ export class RadarStore {
     });
   }
 
-  /** Entrée de l'écran : droits, puis première page si le plan le permet. */
-  async start(): Promise<void> {
+  /**
+   * Lance `GET radar/access` tout de suite, en parallèle de `GET auth/session` (sans rafraîchissement de
+   * session : un 401 est simplement ignoré). `start()` reprend cette réponse quand elle vaut pour la session
+   * connue : visiteur (aucun cookie, l'API répond comme sans session) ou `allowed: true` (jeton valide).
+   * Sinon (compte connecté et `allowed: false`, possible si l'access token avait expiré), les droits sont relus.
+   * L'accroche du visiteur s'affiche ainsi un aller-retour plus tôt (élément LCP de `/radar`). Sur une arrivée
+   * directe, la requête lancée avec le HTML (`takeEarlyRadarAccess`) est reprise au lieu d'être renvoyée.
+   */
+  prefetchAccess(): void {
+    if (this.early) return;
+    const adopted = takeEarlyRadarAccess();
+    this.earlyValue = adopted?.response ? earlyAccess(adopted.response) : null;
+    const request = adopted ? adopted.promise.then((response) => earlyAccess(response) ?? Promise.reject(new Error('radar/access'))) : this.api.access({ refresh: false });
+    const tracked: Promise<RadarAccessResponse> = request.then((access) => {
+      if (this.early === tracked) this.earlyValue = access;
+      return access;
+    });
+    this.early = tracked;
+    tracked.catch(() => undefined);
+  }
+
+  /**
+   * Entrée de l'écran : droits, puis première page si le plan le permet. `anonymous` : la session est
+   * connue et vide (visiteur), la réponse anticipée de `prefetchAccess()` fait foi même si `allowed: false`.
+   */
+  async start(options: { anonymous?: boolean } = {}): Promise<void> {
+    const early = this.early;
+    const known = this.earlyValue;
+    this.early = null;
+    this.earlyValue = null;
+    // Droits anticipés déjà reçus et valables : appliqués sans attendre (accroche dès le premier rendu).
+    if (known && (known.allowed || options.anonymous)) {
+      this.currentAccess.set(known);
+      if (!known.allowed) {
+        this.toPlanRequired();
+        return;
+      }
+      await this.fetchFirstPage(this.begin());
+      return;
+    }
     const id = this.begin();
     try {
-      const access = await this.api.access();
+      let access = early ? await early.catch(() => null) : null;
+      if (id !== this.sequence) return;
+      if (!access || (!access.allowed && !options.anonymous)) access = await this.api.access();
       if (id !== this.sequence) return;
       this.currentAccess.set(access);
       if (!access.allowed) {
@@ -131,7 +186,8 @@ export class RadarStore {
         return;
       }
     } catch (error) {
-      if (id === this.sequence) this.fail(error);
+      const client = await this.toClientError(error);
+      if (id === this.sequence) this.fail(client);
       return;
     }
     await this.fetchFirstPage(id);
@@ -170,9 +226,10 @@ export class RadarStore {
       this.currentMeta.set(page.meta);
       this.pagesLoaded++;
     } catch (error) {
+      const client = await this.toClientError(error);
       if (id !== this.sequence) return;
-      if (this.isPlanRequired(error)) this.toPlanRequired();
-      else this.loadMoreError.set(toClientError(error));
+      if (client.code === 'RADAR_PLAN_REQUIRED') this.toPlanRequired();
+      else this.loadMoreError.set(client);
     } finally {
       if (id === this.sequence) this.loadingMoreState.set(false);
     }
@@ -207,12 +264,13 @@ export class RadarStore {
       this.currentRefreshError.set(null);
       this.schedule(radarRefreshDelayMs(page.meta, Date.now()));
     } catch (error) {
+      const client = await this.toClientError(error);
       if (id !== this.sequence) return;
-      if (this.isPlanRequired(error)) {
+      if (client.code === 'RADAR_PLAN_REQUIRED') {
         this.toPlanRequired();
         return;
       }
-      this.currentRefreshError.set(toClientError(error));
+      this.currentRefreshError.set(client);
       this.schedule(radarRefreshDelayMs(this.currentMeta(), Date.now()));
     }
   }
@@ -231,9 +289,10 @@ export class RadarStore {
       this.currentStatus.set('ready');
       this.schedule(radarRefreshDelayMs(page.meta, Date.now()));
     } catch (error) {
+      const client = await this.toClientError(error);
       if (id !== this.sequence) return;
-      if (this.isPlanRequired(error)) this.toPlanRequired();
-      else this.fail(error);
+      if (client.code === 'RADAR_PLAN_REQUIRED') this.toPlanRequired();
+      else this.fail(client);
     }
   }
 
@@ -247,9 +306,9 @@ export class RadarStore {
     return ++this.sequence;
   }
 
-  private fail(error: unknown): void {
+  private fail(client: ClientError): void {
     this.clearTimer();
-    this.currentError.set(toClientError(error));
+    this.currentError.set(client);
     this.currentStatus.set('error');
   }
 
@@ -271,8 +330,13 @@ export class RadarStore {
     this.currentStatus.set('plan-required');
   }
 
-  private isPlanRequired(error: unknown): boolean {
-    return toClientError(error).code === 'RADAR_PLAN_REQUIRED';
+  /**
+   * Erreur client (code et message) : `http/api-error` importe les schémas Zod des contrats, il est donc
+   * chargé à la demande, à la première erreur, et jamais avec l'écran (accroche du visiteur sans Zod).
+   */
+  private async toClientError(error: unknown): Promise<ClientError> {
+    const { toClientError } = await import('../http/api-error');
+    return toClientError(error);
   }
 
   private schedule(delayMs: number): void {

@@ -117,6 +117,11 @@ describe('takeEarlyStartup', () => {
     expect(takeEarlyStartup(view)).toBeNull();
     view.__rjStartup = { kind: 'latest', mint: FAKE_MINTS.safe, startedAt: 1 };
     expect(takeEarlyStartup(view)).toBeNull();
+    // `/radar` : session et droits, sans mint.
+    view.__rjStartup = { kind: 'radar', startedAt: 1, session: analysis, access: analysis };
+    expect(takeEarlyStartup(view)).toMatchObject({ kind: 'radar', session: analysis, access: analysis });
+    view.__rjStartup = { kind: 'radar', startedAt: 1, session: analysis, access: {} };
+    expect(takeEarlyStartup(view)).toBeNull();
     expect(takeEarlyStartup(null)).toBeNull();
   });
 });

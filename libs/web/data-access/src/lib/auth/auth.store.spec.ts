@@ -52,6 +52,25 @@ describe('AuthStore', () => {
     ctrl.expectNone(`${API}/auth/refresh`);
   });
 
+  it('session lancée avec le HTML (/radar) : reprise si vide, relue par le client HTTP sinon', async () => {
+    const anonymous = setup();
+    anonymous.store.adoptEarlySession(Promise.resolve({ status: 200, body: { authenticated: false } }));
+    expect(anonymous.store.status()).toBe('loading');
+    await anonymous.store.whenReady();
+    expect(anonymous.store.status()).toBe('anonymous');
+    anonymous.ctrl.expectNone(`${API}/auth/session`);
+
+    // Session ouverte (ou 401 à rafraîchir) : jamais reprise telle quelle, relue avec validation et refresh.
+    TestBed.resetTestingModule();
+    const { store, ctrl } = setup();
+    store.adoptEarlySession(Promise.resolve({ status: 401, body: { code: 'AUTH_SESSION_EXPIRED' } }));
+    const ready = store.whenReady();
+    await flushMicrotasks();
+    ctrl.expectOne(`${API}/auth/session`).flush(fakeSessionState(fakeSession()));
+    await ready;
+    expect(store.isAuthenticated()).toBe(true);
+  });
+
   it('réponse de session hors contrat (sans `authenticated`) : état error', async () => {
     const { store, ctrl } = setup();
     const ready = store.init();

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { SAFE_VERDICT_REMINDER, type RadarItem } from '@raijin/shared-contracts';
+import type { RadarItem } from '@raijin/shared-contracts';
+import { SAFE_VERDICT_REMINDER } from './labels';
 import { RjAddressChip, RjButton, RjCard, RjIcon, RjVerdictBadge } from '@raijin/web-ui';
 import { coverageText, formatFullDate, formatRelative, hasName, keyChecks, originText, pendingText, tokenLabel, tokenSymbol } from './format';
 

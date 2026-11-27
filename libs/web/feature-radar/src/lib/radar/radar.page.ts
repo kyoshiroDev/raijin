@@ -65,15 +65,17 @@ export class RadarPage {
   });
 
   constructor() {
-    // Session lue une fois (idempotent), puis droits.
+    // Droits demandés tout de suite, en parallèle de la session (lue une fois, idempotent) : l'accroche du
+    // visiteur n'attend pas un aller-retour de plus (élément LCP de `/radar`, docs/ARCHITECTURE.md §10.8).
+    this.store.prefetchAccess();
     void this.auth.whenReady();
-    // Droits demandés une fois la session connue (le visiteur reçoit aussi `allowed: false`, sans donnée).
+    // Droits retenus une fois la session connue (le visiteur reçoit aussi `allowed: false`, sans donnée).
     effect(() => {
       const ready = !this.auth.isLoading() && this.auth.status() !== 'error';
       untracked(() => {
         if (ready && !this.started) {
           this.started = true;
-          void this.store.start();
+          void this.store.start({ anonymous: this.auth.status() === 'anonymous' });
         }
       });
     });

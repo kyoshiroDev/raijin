@@ -1,18 +1,14 @@
-import {
-  ANALYSIS_CHECK_IDS,
-  RADAR_CHECK_STATUS_LABELS,
-  RADAR_DISCOVERY_SOURCE_LABELS,
-  RADAR_KEY_CHECK_IDS,
-  RADAR_UNVERIFIED_REASON_LABELS,
-  type AnalysisCheckId,
-  type RadarAssessment,
-  type RadarCheckStatus,
-  type RadarItem,
-  type RadarPendingReason,
-  type RadarSourceState,
-  type RadarVerdictFilter,
-  type TokenMetadata,
+import type {
+  AnalysisCheckId,
+  RadarAssessment,
+  RadarCheckStatus,
+  RadarItem,
+  RadarPendingReason,
+  RadarSourceState,
+  RadarVerdictFilter,
+  TokenMetadata,
 } from '@raijin/shared-contracts';
+import { ANALYSIS_CHECK_IDS, RADAR_CHECK_STATUS_LABELS, RADAR_DISCOVERY_SOURCE_LABELS, RADAR_KEY_CHECK_IDS, RADAR_UNVERIFIED_REASON_LABELS } from './labels';
 import { truncateMiddle } from '@raijin/shared-util';
 
 const NBSP = '\u00a0';

@@ -13,7 +13,7 @@ import {
   type ResetPasswordRequest,
 } from '@raijin/shared-contracts';
 import { firstValueFrom } from 'rxjs';
-import { AuthApi } from './auth-api';
+import { AuthApi, isAnonymousState } from './auth-api';
 import { CsrfToken } from './csrf-token';
 
 /**
@@ -75,6 +75,23 @@ export class AuthStore {
       );
     }
     return this.ready;
+  }
+
+  /**
+   * Reprend un `GET auth/session` lancé avec le HTML (`analyse-prefetch.js`, `/radar`, docs/ARCHITECTURE.md §10.8).
+   * Seule une session **vide** (200 `{ authenticated: false }`, aucun cookie de session) est reprise telle quelle ;
+   * tout autre cas (session ouverte, 401 à rafraîchir, réseau, 5xx) relance `init()` par le client HTTP habituel
+   * (validation par le contrat, refresh, maintenance). Sans effet si la session est déjà demandée.
+   */
+  adoptEarlySession(early: Promise<{ readonly status: number; readonly body: unknown }>): void {
+    if (this.ready) return;
+    this.currentStatus.set('loading');
+    this.ready = early
+      .then(
+        (response) => response.status === 200 && isAnonymousState(response.body),
+        () => false,
+      )
+      .then((anonymous) => (anonymous ? this.clear() : this.init(true)));
   }
 
   /** Attend que l'état de session soit connu (gardes de route). Lance `init` si besoin. */
