@@ -32,6 +32,42 @@ const TG_USER = '424242';
 const TG_GROUP = '-1001234567890';
 /** Redis du bot pour ce banc (base 4, jamais celle de l'API) : anti-spam remis à zéro avant le parcours. */
 const BOT_REDIS_URL = process.env['BOT_REDIS_URL'] ?? 'redis://localhost:6380/4';
+
+/**
+ * Le nettoyage efface des clés par motif : refusé hors d'un Redis local (hôte `localhost` ou `127.0.0.1`) et hors de
+ * la base 4 dédiée au banc, pour qu'une `BOT_REDIS_URL` mal renseignée ne vide jamais un Redis partagé ou distant.
+ */
+function assertLocalBenchRedis(raw: string): void {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('BOT_REDIS_URL invalide : nettoyage du banc refusé');
+  }
+  const local = url.protocol === 'redis:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+  if (!local || url.pathname !== '/4') {
+    throw new Error(`BOT_REDIS_URL doit viser un Redis local, base 4 (reçu : ${url.protocol}//${url.hostname}${url.pathname}) : nettoyage du banc refusé`);
+  }
+}
+
+/** Efface les clés correspondant aux motifs, par `SCAN` (jamais `KEYS`, bloquant), sur le Redis local du banc. */
+async function deleteBenchKeys(patterns: readonly string[]): Promise<void> {
+  assertLocalBenchRedis(BOT_REDIS_URL);
+  const redis = new Redis(BOT_REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1 });
+  await redis.connect();
+  try {
+    for (const pattern of patterns) {
+      let cursor = '0';
+      do {
+        const [next, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 200);
+        cursor = next;
+        if (keys.length > 0) await redis.del(...keys);
+      } while (cursor !== '0');
+    }
+  } finally {
+    await redis.quit();
+  }
+}
 const DISCLAIMER = 'Analyse de risque, pas un conseil en investissement.';
 /** Groupe : langue du groupe (`en` tant qu'un admin n'a pas fait `/lang fr`). */
 const DISCLAIMER_ANY = /Analyse de risque, pas un conseil en investissement\.|Risk analysis, not investment advice\./;
@@ -117,11 +153,7 @@ const buttons = (entry: SentEntry) => entry.reply_markup?.inline_keyboard?.flat(
  * sinon 5 demandes dans la même minute. L'anti-spam n'est pas l'objet de ce banc (couvert par les tests unitaires).
  */
 async function resetUserRateLimit(): Promise<void> {
-  const redis = new Redis(BOT_REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1 });
-  await redis.connect();
-  const keys = [...(await redis.keys(`*spam:user:${TG_USER}:*`)), ...(await redis.keys(`*spam:mute:${TG_USER}`))];
-  if (keys.length > 0) await redis.del(...keys);
-  await redis.quit();
+  await deleteBenchKeys([`*spam:user:${TG_USER}:*`, `*spam:mute:${TG_USER}`]);
 }
 
 async function runJob(client: ApiClient, name: string, mints?: string[]) {
@@ -142,11 +174,7 @@ describe('Bot Telegram en mode fake contre l’API réelle (base raijin_bot)', (
     // Anti-spam d'un passage précédent (même groupe, mêmes tokens < 10 min) et `update_id` déjà réservés (anti-doublon,
     // 1 h) : effacés, base Redis dédiée au banc. Le faux serveur renumérote ses mises à jour à partir de 1 à chaque
     // démarrage : sans cela, un second passage dans l'heure verrait toutes ses mises à jour ignorées comme doublons.
-    const redis = new Redis(BOT_REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1 });
-    await redis.connect();
-    const keys = [...(await redis.keys('*spam:*')), ...(await redis.keys('*update:*'))];
-    if (keys.length > 0) await redis.del(...keys);
-    await redis.quit();
+    await deleteBenchKeys(['*spam:*', '*update:*']);
     // Utilisateur factice du faux serveur : délié d'un passage précédent.
     expect((await internal('DELETE', `/links/${TG_USER}`)).status).toBe(204);
     await startProcess('fake-telegram', ['apps/bot/tools/fake-telegram.mjs'], { FAKE_TELEGRAM_PORT: String(FAKE_PORT), FAKE_TELEGRAM_LANG: 'fr' }, 'Faux Telegram');
