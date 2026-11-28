@@ -9,7 +9,7 @@
 
 - ~~`.env.example`~~ : fait (créé par toi, commité `2289dc9`).
 
-## Statut : phase 10 — Relecture finale et livraison — VALIDÉE (tour 9), PR ouverte vers main (phases 1 à 9 terminées ; 8 ter reportée faute de comptes)
+## Statut : v1.0 fusionnée dans main (PR #1) ; v1.1 (radar + bot) intégrée à dev et vérifiée — mise en ligne en attente des actions de l'utilisateur (phases 1 à 9 terminées ; 8 ter reportée faute de comptes)
 
 ## Compréhension et plan (10 lignes)
 1. Raijin Shield : SaaS anti-rug pour memecoins Solana ; on colle un mint, on obtient Sain / Prudence / Danger, sourcé et déterministe.
@@ -520,4 +520,7 @@
 
 - **PR #1 fusionnée par l'utilisateur** (2026-11-28, `bff3eb1`). `feat/bot-telegram` (radar v1.1 + bot) intégrée à dev : `0e8cad2` (CI 46147654312 verte). Vérification locale impossible (machine saturée par d'autres projets) → vérifications sur GitHub Actions.
 - **Audit 8 (security-reviewer) sur origin/main..0e8cad2** : 0 critique, 0 important, 6 mineurs, tous corrigés : liaison Telegram avec bouton de confirmation, `/forget`, purge des comptes non liés (90 j), déduplication des `update_id` dans Redis (`4709e29`, telegram-bot) ; export RGPD + suppression du compte Telegram avec le compte (`bb37ca2`, nestjs-api) ; clics publics filtrés (robots) et dédupliqués (`982a532`, admin-analytics) ; `release.sh` refuse un mot de passe Redis du bot égal à ceux de l'API ou du banc et valide le secret du webhook (`930bd75`, architect). `pnpm audit` à faire passer en CI (ajout de `grammy`).
-- Reste : e2e, images et Lighthouse (/radar, /t) en lancement manuel sur dev ; comptes Telegram (@BotFather, prod et dev) par l'utilisateur.
+- **Vérifications v1.1 sur GitHub Actions** (dev `68f0da2`) : CI push 46158066206 verte ; e2e 46158917795 vert (tous les jobs, dont bot-fake après `9dc92ab` build du bot préalable et `68f0da2` api-e2e en série) ; images 46152533820 vertes ; Lighthouse 46153444143 : /radar 97, /t 100, A11y/BP/SEO 100.
+- Note : en local, billing.e2e passe en mode Stripe réel (test) à cause des clés de `.env` ; la CI fait foi.
+- Question ouverte (utilisateur) : le clic « Confirmer la liaison » doit-il compter dans l'anti-spam (5/min) ? Proposition : non.
+- Reste : comptes Telegram (@BotFather, prod et dev) par l'utilisateur, puis secrets du bot dans `.env.prod` / `.env.dev`.
