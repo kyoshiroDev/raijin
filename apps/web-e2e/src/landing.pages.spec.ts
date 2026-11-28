@@ -369,17 +369,26 @@ test.describe('landing : démonstration et événements GA4', () => {
     await openLanding(page, '/faq', 'granted');
     const first = page.locator('main details[data-faq-id]').first();
     const id = await first.getAttribute('data-faq-id');
+    const faqOpened = async () => (await ga4Events(page)).filter((event) => event.name === 'faq_ouverte');
     await first.locator('summary').focus();
     await page.keyboard.press('Enter');
     await expect(first).toHaveAttribute('open', '');
     await expect(first.locator('p')).toBeVisible();
+    // `toggle` part dans une tâche à part, et deux bascules rapprochées n'en produisent qu'un (fusion, spécification
+    // HTML) : on attend l'événement de l'ouverture, puis le `toggle` de la fermeture, avant de rouvrir. Sans ces
+    // attentes, ouverture et fermeture fusionnaient parfois (CI) et un seul `faq_ouverte` était compté.
+    await expect.poll(faqOpened).toEqual([{ name: 'faq_ouverte', params: { faq_id: id } }]);
+    await first.evaluate((details) =>
+      details.addEventListener('toggle', () => details.setAttribute('data-e2e-toggled', ''), { once: true }),
+    );
     await page.keyboard.press('Enter');
     await expect(first).not.toHaveAttribute('open', '');
+    await expect(first).toHaveAttribute('data-e2e-toggled', '');
     // Espace ouvre aussi un <summary>.
     await page.keyboard.press(' ');
     await expect(first).toHaveAttribute('open', '');
     await expect
-      .poll(async () => (await ga4Events(page)).filter((event) => event.name === 'faq_ouverte'))
+      .poll(faqOpened)
       .toEqual([
         { name: 'faq_ouverte', params: { faq_id: id } },
         { name: 'faq_ouverte', params: { faq_id: id } },

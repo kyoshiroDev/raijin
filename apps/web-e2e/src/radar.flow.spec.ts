@@ -397,7 +397,7 @@ const SHELL_STATES: { name: string; open: (page: Page) => Promise<void> }[] = [
       await openRadar(page);
       await expect(cards(page)).toHaveCount(6);
       // Cartes visibles sous la coque (en-tête collant, barre d'onglets) : attribution RugCheck et DexScreener comprise.
-      await expect(cards(page).first().getByRole('link', { name: /^Voir .+ sur RugCheck/ })).toBeVisible();
+      await expect(cards(page).first().getByRole('link', { name: /^Voir sur RugCheck/ })).toBeVisible();
       await page.locator('[data-items]').evaluate((list) => {
         list.scrollIntoView({ block: 'start' });
         window.scrollBy(0, -88);
