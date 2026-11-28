@@ -70,6 +70,9 @@
   "link.success": "Ton compte Raijin <b>{email}</b> est relié. Les alertes de tes tokens suivis arrivent aussi ici : envoie /alerts off pour les couper.\nCe n’est pas ton compte ? Envoie /unlink tout de suite.",
   "link.invalid": "Ce lien n’est plus valide. Génère-en un nouveau depuis l’écran Compte de l’app Raijin.",
   "link.already_linked": "Ce compte Telegram est déjà relié à un autre compte Raijin. Envoie d’abord /unlink.",
+  "link.confirm": "Relier ce compte Telegram au compte Raijin <b>{email}</b> ?\nConfirme seulement si c’est le tien : ce que tu suis et les alertes que tu reçois ici appartiendraient à ce compte. Cette demande expire dans 5 min.",
+  "link.cancelled": "Liaison annulée. Rien n’a changé.",
+  "link.confirm_expired": "Cette confirmation n’est plus valide. Rouvre le lien depuis l’écran Compte de l’app Raijin.",
 
   "button.open_app": "Ouvrir Raijin Shield",
   "button.create_account": "Créer un compte",
@@ -80,6 +83,8 @@
   "button.pro": "Découvrir Raijin Pro",
   "button.add_to_group": "Ajouter à un groupe",
   "button.link_account": "Relier mon compte",
+  "button.link_confirm": "Confirmer la liaison à {email}",
+  "button.link_cancel": "Annuler",
 
   "scan.usage": "Envoie une adresse de token ou un lien, par exemple :\n<code>/scan EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v</code>",
   "scan.invalid": "Je ne trouve pas d’adresse de token Solana ici. Envoie une adresse de mint (32 à 44 caractères) ou un lien DexScreener, pump.fun, Solscan ou Birdeye.\nExemple : <code>/scan EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v</code>",
@@ -130,8 +135,9 @@
 
   "unlink.done": "Ton compte Raijin est délié. Les alertes Telegram sont coupées.",
   "unlink.not_linked": "Aucun compte Raijin n’est relié à ce compte Telegram.",
+  "forget.done": "Tes données Telegram sont effacées de Raijin : langue, liaison à ton compte et alertes Telegram en attente. Ton compte Raijin et ses tokens suivis restent dans l’app. Envoie /start quand tu veux.",
 
-  "help.private": "<b>Commandes de Raijin Shield</b>\n/scan [adresse ou lien] : analyse de risque d’un token (une adresse seule marche aussi)\n/watch [adresse] · /unwatch [adresse] · /watchlist : tokens suivis (compte relié)\n/alerts on|off : alertes de risque ici\n/pro : le plan Pro et son essai de 7 jours\n/lang en|fr : langue\n/unlink : délier ton compte Raijin\n<i>Analyse de risque, pas un conseil en investissement. Le risque zéro n’existe pas.</i>",
+  "help.private": "<b>Commandes de Raijin Shield</b>\n/scan [adresse ou lien] : analyse de risque d’un token (une adresse seule marche aussi)\n/watch [adresse] · /unwatch [adresse] · /watchlist : tokens suivis (compte relié)\n/alerts on|off : alertes de risque ici\n/pro : le plan Pro et son essai de 7 jours\n/lang en|fr : langue\n/unlink : délier ton compte Raijin\n/forget : effacer tes données Telegram de Raijin\n<i>Analyse de risque, pas un conseil en investissement. Le risque zéro n’existe pas.</i>",
   "help.group": "<b>Raijin Shield dans un groupe</b>\n/scan [adresse ou lien], une mention ou une réponse à mon message : analyse de risque d’un token\n/autoscan on|off (admins) : analyse de chaque adresse postée. Ça ne marche que si je suis admin du groupe, ou si le mode confidentialité est désactivé pour moi dans @BotFather (ajoute-moi ensuite de nouveau au groupe).\n/lang en|fr (admins) : langue du groupe\n/pro : le plan Pro\n<i>Analyse de risque, pas un conseil en investissement. Le risque zéro n’existe pas.</i>",
 
   "group.welcome": "<b>Raijin Shield</b> vérifie le risque des tokens Solana dans ce groupe.\nUtilise /scan suivi d’une adresse ou d’un lien, et /help pour le reste.\n<i>Analyse de risque, pas un conseil en investissement.</i>",
@@ -149,6 +155,7 @@
   "commands.lang": "Changer la langue (en, fr)",
   "commands.autoscan": "Analyser chaque adresse postée (admins)",
   "commands.unlink": "Délier ton compte Raijin",
+  "commands.forget": "Effacer tes données Telegram de Raijin",
   "commands.help": "Commandes et mode d’emploi",
 
   "bot.short_description": "Raijin Shield vérifie le risque des tokens Solana avant que tu signes. Pas un conseil en investissement.",

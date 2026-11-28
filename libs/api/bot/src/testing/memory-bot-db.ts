@@ -204,6 +204,17 @@ export class MemoryBotDb {
       }
       return { count };
     },
+    /** Filtre générique (`matchRow`) ; livraisons d'alertes supprimées en cascade, comme la contrainte de la base. */
+    deleteMany: async ({ where }: { where?: Where }) => {
+      let count = 0;
+      for (const [key, row] of [...this.accounts]) {
+        if (!matchRow(row, where)) continue;
+        this.accounts.delete(key);
+        this.deliveries = this.deliveries.filter((delivery) => delivery.telegramUserId !== key);
+        count += 1;
+      }
+      return { count };
+    },
   };
 
   readonly telegramLinkCode = {

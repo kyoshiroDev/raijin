@@ -69,6 +69,21 @@ function requestMiddleware(toolkit: BotToolkit) {
 }
 
 /**
+ * Doublons de livraison (renvoi de Telegram après un délai, redémarrage, deux instances) : `update_id` réservé dans
+ * Redis (`SET NX EX 3600`, repli en mémoire) avant tout traitement ; un renvoi est ignoré sans réponse. Le dispatcher du
+ * webhook écarte déjà les renvois vus par ce processus ; ceci couvre aussi le polling et le multi-instance.
+ */
+function dedupeMiddleware(deps: BotDeps) {
+  return async (ctx: RaijinContext, next: () => Promise<void>): Promise<void> => {
+    if (!(await deps.state.claimUpdate(ctx.update.update_id))) {
+      deps.logger.log('update kind=duplicate result=ignored');
+      return;
+    }
+    await next();
+  };
+}
+
+/**
  * Bot grammY de Raijin Shield (docs/BOT.md §5) : commandes, analyses privé/groupe, boutons, présence
  * dans les groupes. Aucun bouton d'achat, aucune connexion de wallet. Le transport (polling, webhook,
  * faux serveur) est choisi par `BotRuntime`.
@@ -95,6 +110,7 @@ export function createRaijinBot(deps: BotDeps, options: CreateBotOptions = {}): 
     }
   };
 
+  bot.use(dedupeMiddleware(deps));
   bot.use(requestMiddleware(toolkit));
   // Toute erreur d'un composer est rattrapée ici (webhook comme polling) : réponse neutre, aucun crash.
   const guarded = bot.errorBoundary(onError);

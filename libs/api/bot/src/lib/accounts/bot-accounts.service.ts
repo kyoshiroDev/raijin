@@ -9,6 +9,7 @@ import {
   type BotAccount,
   type BotAccountUpdateRequest,
   type BotAccountUpsertRequest,
+  type BotLinkPreviewResponse,
   type BotLinkRequest,
   type BotLinkResponse,
   maskBotEmail,
@@ -95,7 +96,24 @@ export class BotAccountsService {
   }
 
   /**
-   * `POST links` (`/start link_<code>`) : code haché retrouvé, non expiré, non utilisé, puis consommé (`UPDATE … WHERE
+   * `POST links/preview` (`/start link_<code>`, avant confirmation) : même contrôle que la liaison (code inconnu, expiré,
+   * utilisé ou compte suspendu : `BOT_LINK_CODE_INVALID` ; Telegram déjà lié à un autre compte : 409), **sans consommer
+   * le code** ni rien écrire. Le bot affiche l'e-mail masqué et ne consomme le code qu'après « Confirmer ».
+   */
+  async preview(request: BotLinkRequest): Promise<BotLinkPreviewResponse> {
+    const now = this.clock.now();
+    const code = await this.prisma.telegramLinkCode.findUnique({
+      where: { codeHash: sha256(request.code) },
+      select: { userId: true, expiresAt: true, usedAt: true, user: { select: { suspendedAt: true, email: true } } },
+    });
+    if (!code || code.usedAt || code.expiresAt.getTime() <= now.getTime() || code.user.suspendedAt) throw linkCodeInvalid();
+    const existing = await this.prisma.telegramAccount.findUnique({ where: { telegramUserId: toTelegramId(request.telegramUserId) }, select: { userId: true } });
+    if (existing?.userId && existing.userId !== code.userId) throw alreadyLinked();
+    return { maskedEmail: maskBotEmail(code.user.email), expiresAt: code.expiresAt.toISOString() };
+  }
+
+  /**
+   * `POST links` (confirmation de `/start link_<code>`) : code haché retrouvé, non expiré, non utilisé, puis consommé (`UPDATE … WHERE
    * usedAt IS NULL`) dans la même transaction que la liaison. Inconnu, expiré, utilisé ou compte suspendu : même erreur.
    * Telegram déjà lié à un autre compte Raijin : 409 et code non consommé. Un compte Raijin déjà lié à un autre
    * Telegram passe au nouveau (un ↔ un). Alertes activées à la liaison (décision D3).
@@ -139,12 +157,41 @@ export class BotAccountsService {
     return { ...this.view(row), maskedEmail: maskBotEmail(email) };
   }
 
-  /** `DELETE links/:telegramUserId` (`/unlink`) : idempotent. */
+  /**
+   * `DELETE links/:telegramUserId` (`/unlink`) : idempotent. Rien d'utile ne reste sans choix de langue explicite
+   * (`/lang`) : la ligne est alors supprimée (livraisons d'alertes en cascade) ; sinon seule la liaison est retirée.
+   */
   async unlink(telegramUserId: string): Promise<void> {
-    const row = await this.prisma.telegramAccount.findUnique({ where: { telegramUserId: toTelegramId(telegramUserId) }, select: { userId: true } });
+    const id = toTelegramId(telegramUserId);
+    const row = await this.prisma.telegramAccount.findUnique({ where: { telegramUserId: id }, select: { userId: true } });
     if (!row?.userId) return;
-    await this.prisma.telegramAccount.update({ where: { telegramUserId: toTelegramId(telegramUserId) }, data: { userId: null, linkedAt: null } });
+    await this.prisma.$transaction([
+      this.prisma.telegramAccount.deleteMany({ where: { telegramUserId: id, langExplicit: false } }),
+      this.prisma.telegramAccount.updateMany({ where: { telegramUserId: id }, data: { userId: null, linkedAt: null } }),
+    ]);
     await this.audit.record('telegram.unlinked', row.userId, null, { via: 'bot' });
+  }
+
+  /**
+   * `DELETE accounts/:telegramUserId` (`/forget`) : efface les données Telegram de l'utilisateur (compte, langue,
+   * parrainage, livraisons d'alertes en cascade ; liaison retirée, auditée si elle existait). Idempotent. Le compteur
+   * de quota du jour (`UsageCounter`, purgé avec les autres) est gardé : `/forget` ne remet pas le quota à zéro.
+   */
+  async forget(telegramUserId: string): Promise<void> {
+    const id = toTelegramId(telegramUserId);
+    const row = await this.prisma.telegramAccount.findUnique({ where: { telegramUserId: id }, select: { userId: true } });
+    if (!row) return;
+    await this.prisma.telegramAccount.deleteMany({ where: { telegramUserId: id } });
+    if (row.userId) await this.audit.record('telegram.unlinked', row.userId, null, { via: 'bot_forget' });
+  }
+
+  /**
+   * Suppression du compte Raijin : compte Telegram lié effacé (la relation est en `SetNull`), livraisons en cascade.
+   * Appelable dans la transaction de suppression (`tx`). `UsersService.deleteAccount` fait déjà l'équivalent en ligne.
+   */
+  async forgetRaijinUser(userId: string, tx: Pick<Prisma.TransactionClient, 'telegramAccount'> = this.prisma): Promise<number> {
+    const { count } = await tx.telegramAccount.deleteMany({ where: { userId } });
+    return count;
   }
 
   /** Compte Raijin lié (routes de suivi), sinon 403 `BOT_ACCOUNT_NOT_LINKED`. */

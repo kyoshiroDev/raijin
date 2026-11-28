@@ -7,6 +7,7 @@ export * from './lib/events/bot-events.service';
 export * from './lib/http/bot-service.guard';
 export * from './lib/http/go-pro.controller';
 export * from './lib/http/internal-bot.controller';
+export * from './lib/jobs/telegram-account-purge.service';
 export * from './lib/jobs/telegram-delivery-purge.service';
 export * from './lib/jobs/telegram-link-purge.service';
 export * from './lib/link/telegram-link.service';

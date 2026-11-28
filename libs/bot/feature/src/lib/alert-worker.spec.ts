@@ -255,6 +255,7 @@ describe('AlertDeliveryWorker', () => {
       setIfAbsent: (key, value, ttl) => tb.store.setIfAbsent(key, value, ttl),
       increment: (key, ttl) => tb.store.increment(key, ttl),
       delete: (key) => tb.store.delete(key),
+      take: (key) => tb.store.take(key),
       releaseLease: async () => undefined,
       acquireLease: async () => {
         throw new Error('ECONNREFUSED');

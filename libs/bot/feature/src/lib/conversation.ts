@@ -1,11 +1,11 @@
-import { tPlain } from '@raijin/bot-i18n';
-import { parseCallbackData } from '@raijin/bot-util';
-import type { BotScanTrigger } from '@raijin/shared-contracts';
+import { t, tPlain } from '@raijin/bot-i18n';
+import { hostileText, parseCallbackData, parseLinkCallbackData, trustedHtml, type LinkCallback } from '@raijin/bot-util';
+import { BOT_MASKED_EMAIL_MAX_LENGTH, type BotLang, type BotScanTrigger } from '@raijin/shared-contracts';
 import { Composer } from 'grammy';
 import type { Message, MessageEntity } from 'grammy/types';
 import { runAnalysis } from './analysis';
 import type { RaijinContext } from './bot-deps';
-import { admit, watchErrorText } from './commands';
+import { admit, replyLinkError, watchErrorText } from './commands';
 import { describeError } from './messenger';
 import { mintFrom, type BotToolkit } from './toolkit';
 
@@ -68,7 +68,50 @@ function textMessages(toolkit: BotToolkit): Composer<RaijinContext> {
   return composer;
 }
 
-/** Boutons « Watch » (`w:<mint>`) et « Rescan » (`r:<mint>`, 1 par minute et par token). */
+/**
+ * Boutons « Confirmer » / « Annuler » d'une liaison (`/start link_<code>`) : privé seulement, rendus par l'état du bot
+ * uniquement à l'utilisateur et au chat qui ont ouvert le lien, à usage unique, 5 min au plus. Le code de liaison n'est
+ * consommé (`POST links`) qu'ici, après « Confirmer ».
+ */
+async function linkCallback(toolkit: BotToolkit, ctx: RaijinContext, lang: BotLang, callback: LinkCallback, answer: (text?: string, alert?: boolean) => Promise<void>): Promise<void> {
+  ctx.raijin.kind = `callback:${callback.action}`;
+  const chat = ctx.raijin.chat;
+  const userId = ctx.raijin.userId;
+  if (chat.kind !== 'private' || !userId) {
+    ctx.raijin.outcome = 'invalid';
+    return answer(tPlain(lang, 'callback.invalid'));
+  }
+  if (!(await admit(toolkit, ctx))) return answer();
+  const pending = await toolkit.deps.state.takeLinkConfirmation(callback.nonce, { telegramUserId: userId, chatId: chat.id });
+  if (!pending) {
+    ctx.raijin.outcome = 'expired';
+    return answer(tPlain(lang, 'link.confirm_expired'), true);
+  }
+  const messageId = ctx.callbackQuery?.message?.message_id;
+  // Remplace le message de confirmation (boutons retirés) ; à défaut, nouveau message.
+  const show = async (html: string): Promise<void> => {
+    if (messageId !== undefined && (await toolkit.messenger.edit(ctx.api, chat, messageId, html))) return;
+    await toolkit.replyHtml(ctx, html);
+  };
+  if (callback.action === 'link_cancel') {
+    ctx.raijin.outcome = 'cancelled';
+    await answer();
+    await show(t(lang, 'link.cancelled'));
+    return;
+  }
+  await answer();
+  try {
+    // L'e-mail masqué n'est ni mis en cache ni journalisé : il rappelle quel compte vient d'être relié (/unlink sinon).
+    const { maskedEmail, ...account } = await toolkit.deps.api.link({ code: pending.code, telegramUserId: userId });
+    await toolkit.cache.rememberAccount(account);
+    ctx.raijin.outcome = 'linked';
+    await show(t(account.lang, 'link.success', { email: hostileText(maskedEmail, BOT_MASKED_EMAIL_MAX_LENGTH) ?? trustedHtml('***') }));
+  } catch (error) {
+    if (!(await replyLinkError(toolkit, ctx, lang, error))) throw error;
+  }
+}
+
+/** Boutons « Watch » (`w:<mint>`), « Rescan » (`r:<mint>`, 1 par minute et par token) et confirmation de liaison. */
 function callbacks(toolkit: BotToolkit): Composer<RaijinContext> {
   const composer = new Composer<RaijinContext>();
   composer.on('callback_query:data', async (ctx) => {
@@ -76,6 +119,8 @@ function callbacks(toolkit: BotToolkit): Composer<RaijinContext> {
     const chat = ctx.raijin.chat;
     const lang = await ctx.raijin.lang();
     const answer = (text?: string, alert = false) => toolkit.messenger.answerCallback(ctx.api, chat, query.id, text, alert);
+    const link = parseLinkCallbackData(query.data);
+    if (link) return linkCallback(toolkit, ctx, lang, link, answer);
     const callback = parseCallbackData(query.data);
     if (!callback) {
       ctx.raijin.kind = 'callback';

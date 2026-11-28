@@ -1,11 +1,13 @@
 import { BOT_FIXTURE_MINTS } from '@raijin/bot-util';
-import { BotState } from './bot-state';
+import { BOT_LINK_CONFIRM_TTL_SECONDS, BOT_UPDATE_DEDUPE_SECONDS } from '@raijin/shared-contracts';
+import { BOT_UPDATE_MEMORY_IDS, BotState, LINK_CONFIRM_NONCE_PATTERN } from './bot-state';
 import {
   ACQUIRE_LEASE_SCRIPT,
   INCREMENT_WITH_TTL_SCRIPT,
   MemoryBotStateStore,
   RELEASE_LEASE_SCRIPT,
   RedisBotStateStore,
+  TAKE_SCRIPT,
   type RedisLike,
 } from './bot-state-store';
 
@@ -146,9 +148,80 @@ describe('bail exclusif (une seule instance active)', () => {
     const store = new RedisBotStateStore(redis);
     await expect(store.acquireLease('lock:x', 'a', 30)).resolves.toBe(true);
     await store.releaseLease('lock:x', 'a');
+    // take : GET + DEL atomique ; une réponse non textuelle vaut « absent ».
+    await expect(store.take('link:confirm:x')).resolves.toBeNull();
     expect(calls).toEqual([
       [ACQUIRE_LEASE_SCRIPT, 'raijin-bot:lock:x', 'a', 30],
       [RELEASE_LEASE_SCRIPT, 'raijin-bot:lock:x', 'a'],
+      [TAKE_SCRIPT, 'raijin-bot:link:confirm:x'],
     ]);
+  });
+});
+
+describe('BotState : mises à jour en double et confirmations de liaison', () => {
+  const CODE = 'abcdefghijklmnopqrstuvwxyzABCDEF';
+  const who = { telegramUserId: '424242', chatId: '424242' };
+
+  it('update_id : SET NX EX 3600 sous update:<id>, renvoi écarté, libre après 1 h', async () => {
+    const clock = { now: 0 };
+    const store = new MemoryBotStateStore(() => clock.now);
+    const state = new BotState(store, () => clock.now);
+    expect(await state.claimUpdate(7)).toBe(true);
+    expect(await state.claimUpdate(7)).toBe(false);
+    expect(await state.claimUpdate(8)).toBe(true);
+    expect(await store.get('update:7')).toBe('1');
+    clock.now += BOT_UPDATE_DEDUPE_SECONDS * 1000;
+    expect(await state.claimUpdate(7)).toBe(true);
+  });
+
+  it('Redis indisponible : repli en mémoire, toujours dédupliqué', async () => {
+    const down = new MemoryBotStateStore();
+    down.setIfAbsent = async () => {
+      throw new Error('ECONNREFUSED');
+    };
+    const state = new BotState(down);
+    expect(await state.claimUpdate(1)).toBe(true);
+    expect(await state.claimUpdate(1)).toBe(false);
+    for (let id = 2; id <= BOT_UPDATE_MEMORY_IDS + 2; id += 1) await state.claimUpdate(id);
+    // Mémoire bornée : le plus ancien est oublié.
+    expect(await state.claimUpdate(1)).toBe(true);
+  });
+
+  it('confirmation : usage unique, liée à l’utilisateur et au chat, scellée (ni code ni jeton en clair)', async () => {
+    const store = new MemoryBotStateStore();
+    const state = new BotState(store);
+    const nonce = await state.createLinkConfirmation({ code: CODE, ...who });
+    expect(nonce).toMatch(LINK_CONFIRM_NONCE_PATTERN);
+    const dump = JSON.stringify([...(store as unknown as { entries: Map<string, unknown> }).entries]);
+    expect(dump).not.toContain(CODE);
+    expect(dump).not.toContain(nonce);
+    expect(await state.takeLinkConfirmation(nonce, { telegramUserId: '515151', chatId: '515151' })).toBeNull();
+    expect(await state.takeLinkConfirmation(nonce, { telegramUserId: '424242', chatId: '-100123' })).toBeNull();
+    expect(await state.takeLinkConfirmation(nonce, who)).toEqual({ code: CODE, ...who });
+    expect(await state.takeLinkConfirmation(nonce, who)).toBeNull();
+    expect(await state.takeLinkConfirmation('not-a-nonce', who)).toBeNull();
+  });
+
+  it('confirmation : 5 min au plus, jamais au-delà de l’expiration du code ; valeur altérée refusée', async () => {
+    const clock = { now: 1_000_000 };
+    const store = new MemoryBotStateStore(() => clock.now);
+    const state = new BotState(store, () => clock.now);
+    const short = await state.createLinkConfirmation({ code: CODE, ...who }, clock.now + 60_000);
+    const long = await state.createLinkConfirmation({ code: CODE, ...who }, clock.now + 3_600_000);
+    clock.now += 61_000;
+    expect(await state.takeLinkConfirmation(short, who)).toBeNull();
+    clock.now += BOT_LINK_CONFIRM_TTL_SECONDS * 1000;
+    expect(await state.takeLinkConfirmation(long, who)).toBeNull();
+    const tampered = await state.createLinkConfirmation({ code: CODE, ...who });
+    const entries = (store as unknown as { entries: Map<string, { value: string }> }).entries;
+    for (const entry of entries.values()) entry.value = `${entry.value.slice(0, -2)}AA`;
+    expect(await state.takeLinkConfirmation(tampered, who)).toBeNull();
+  });
+
+  it('take : lit et supprime en une fois', async () => {
+    const store = new MemoryBotStateStore();
+    await store.set('k', 'v', 60);
+    expect(await store.take('k')).toBe('v');
+    expect(await store.take('k')).toBeNull();
   });
 });

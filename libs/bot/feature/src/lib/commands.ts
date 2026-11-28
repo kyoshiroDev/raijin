@@ -1,7 +1,9 @@
-import { t, type BotTextKey } from '@raijin/bot-i18n';
+import { t, tPlain, type BotTextKey } from '@raijin/bot-i18n';
 import {
   buildAppPageUrl,
   buildBotDeepLink,
+  cleanHostileText,
+  encodeLinkCallbackData,
   hostileText,
   htmlText,
   parseStartPayload,
@@ -74,7 +76,35 @@ async function sendStartEvent(toolkit: BotToolkit, payload: StartPayload['kind']
   });
 }
 
-/** `/start` : accueil, liaison (`link_<code>`), parrainage mesuré (`ref_<code>`). */
+/** Longueur de l'e-mail masqué dans le libellé du bouton « Confirmer » (le message porte l'e-mail complet). */
+const LINK_BUTTON_EMAIL_MAX_LENGTH = 32;
+
+function linkConfirmKeyboard(toolkit: BotToolkit, lang: BotLang, maskedEmail: string, nonce: string): InlineKeyboard {
+  // Libellé de bouton : texte brut (Telegram n'y lit pas le HTML), donnée hostile nettoyée et tronquée.
+  const email = cleanHostileText(maskedEmail, LINK_BUTTON_EMAIL_MAX_LENGTH) ?? '***';
+  return new InlineKeyboard()
+    .text(tPlain(lang, 'button.link_confirm', { email }), encodeLinkCallbackData({ action: 'link_confirm', nonce }))
+    .row()
+    .text(toolkit.label(lang, 'button.link_cancel'), encodeLinkCallbackData({ action: 'link_cancel', nonce }));
+}
+
+/** Refus de liaison connus (code invalide, Telegram déjà lié) : message dédié ; `false` pour une erreur inattendue. */
+export async function replyLinkError(toolkit: BotToolkit, ctx: RaijinContext, lang: BotLang, error: unknown): Promise<boolean> {
+  const code = apiErrorCode(error);
+  if (code === 'BOT_LINK_CODE_INVALID' || code === 'VALIDATION_FAILED') {
+    ctx.raijin.outcome = 'link_invalid';
+    await toolkit.replyHtml(ctx, t(lang, 'link.invalid'), toolkit.linkAccountKeyboard(lang, ctx));
+    return true;
+  }
+  if (code === 'BOT_ACCOUNT_ALREADY_LINKED') {
+    ctx.raijin.outcome = 'already_linked';
+    await toolkit.replyHtml(ctx, t(lang, 'link.already_linked'));
+    return true;
+  }
+  return false;
+}
+
+/** `/start` : accueil, liaison (`link_<code>`, avec confirmation), parrainage mesuré (`ref_<code>`). */
 function startCommand(toolkit: BotToolkit): Composer<RaijinContext> {
   const composer = new Composer<RaijinContext>();
   composer.command('start', async (ctx) => {
@@ -90,24 +120,26 @@ function startCommand(toolkit: BotToolkit): Composer<RaijinContext> {
     ctx.raijin.kind = `start:${payload.kind}`;
 
     if (payload.kind === 'link') {
+      // Liaison en deux temps : aperçu (code non consommé), puis boutons « Confirmer » / « Annuler ». Un lien
+      // `link_<code>` d'un autre compte qu'on m'aurait fait ouvrir ne lie donc rien sans mon accord explicite.
+      if (ctx.raijin.chat.kind !== 'private') return;
       await toolkit.cache.account(userId, ctx.raijin.languageCode, { fresh: true });
       const lang = await ctx.raijin.lang();
       try {
-        // L'e-mail masqué n'est ni mis en cache ni journalisé : il sert au seul message de confirmation, pour qu'une
-        // liaison forcée (lien d'un autre compte qu'on m'aurait fait ouvrir) se voie et se corrige par /unlink.
-        const { maskedEmail, ...account } = await toolkit.deps.api.link({ code: payload.code, telegramUserId: userId });
-        await toolkit.cache.rememberAccount(account);
-        ctx.raijin.outcome = 'linked';
-        await toolkit.replyHtml(ctx, t(account.lang, 'link.success', { email: hostileText(maskedEmail, BOT_MASKED_EMAIL_MAX_LENGTH) ?? '***' }));
+        // L'e-mail masqué n'est ni mis en cache ni journalisé ; donnée hostile : nettoyée, tronquée, échappée.
+        const preview = await toolkit.deps.api.previewLink({ code: payload.code, telegramUserId: userId });
+        const nonce = await toolkit.deps.state.createLinkConfirmation(
+          { code: payload.code, telegramUserId: userId, chatId: ctx.raijin.chat.id },
+          Date.parse(preview.expiresAt),
+        );
+        ctx.raijin.outcome = 'confirm';
+        await toolkit.replyHtml(
+          ctx,
+          t(lang, 'link.confirm', { email: hostileText(preview.maskedEmail, BOT_MASKED_EMAIL_MAX_LENGTH) ?? trustedHtml('***') }),
+          linkConfirmKeyboard(toolkit, lang, preview.maskedEmail, nonce),
+        );
       } catch (error) {
-        const code = apiErrorCode(error);
-        if (code === 'BOT_LINK_CODE_INVALID' || code === 'VALIDATION_FAILED') {
-          ctx.raijin.outcome = 'link_invalid';
-          await toolkit.replyHtml(ctx, t(lang, 'link.invalid'), toolkit.linkAccountKeyboard(lang, ctx));
-        } else if (code === 'BOT_ACCOUNT_ALREADY_LINKED') {
-          ctx.raijin.outcome = 'already_linked';
-          await toolkit.replyHtml(ctx, t(lang, 'link.already_linked'));
-        } else throw error;
+        if (!(await replyLinkError(toolkit, ctx, lang, error))) throw error;
       }
       await sendStartEvent(toolkit, 'link', lang);
       return;
@@ -221,7 +253,7 @@ function watchCommands(toolkit: BotToolkit): Composer<RaijinContext> {
   return composer;
 }
 
-/** `/alerts on|off` et `/unlink` : privé seulement. */
+/** `/alerts on|off`, `/unlink` et `/forget` : privé seulement. */
 function accountCommands(toolkit: BotToolkit): Composer<RaijinContext> {
   const composer = new Composer<RaijinContext>();
   const guard = privateOnly(toolkit);
@@ -263,6 +295,19 @@ function accountCommands(toolkit: BotToolkit): Composer<RaijinContext> {
     await toolkit.cache.rememberAccount({ ...account, linked: false, plan: null, trialActive: false, alertsEnabled: false });
     ctx.raijin.outcome = 'unlinked';
     await toolkit.reply(ctx, 'unlink.done');
+  });
+
+  // `/forget` : données Telegram effacées côté API (compte, langue, liaison, alertes en attente), caches du bot vidés.
+  composer.command('forget', guard, async (ctx) => {
+    ctx.raijin.kind = 'forget';
+    const userId = ctx.raijin.userId;
+    if (!userId) return;
+    // La langue est lue avant l'effacement : la réponse part dans la langue de l'utilisateur.
+    const lang = await ctx.raijin.lang();
+    await toolkit.deps.api.forgetAccount(userId);
+    await toolkit.cache.forgetAccount(userId);
+    ctx.raijin.outcome = 'forgotten';
+    await toolkit.replyHtml(ctx, t(lang, 'forget.done'));
   });
   return composer;
 }

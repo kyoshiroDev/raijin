@@ -8,6 +8,7 @@ import type {
   BotAlertResultRequest,
   BotChat,
   BotChatUpsertRequest,
+  BotLinkPreviewResponse,
   BotLinkRequest,
   BotLinkResponse,
   BotProductEvent,
@@ -25,6 +26,11 @@ import type {
 export interface RaijinApi {
   upsertAccount(telegramUserId: string, body: BotAccountUpsertRequest): Promise<BotAccount>;
   updateAccount(telegramUserId: string, body: BotAccountUpdateRequest): Promise<BotAccount>;
+  /** `/forget` : efface les données Telegram de l'utilisateur côté API (idempotent). */
+  forgetAccount(telegramUserId: string): Promise<void>;
+  /** `/start link_<code>` : e-mail masqué du compte à relier, **sans consommer** le code (confirmation d'abord). */
+  previewLink(body: BotLinkRequest): Promise<BotLinkPreviewResponse>;
+  /** Bouton « Confirmer » : consomme le code et lie le compte. */
   link(body: BotLinkRequest): Promise<BotLinkResponse>;
   unlink(telegramUserId: string): Promise<void>;
   scan(body: BotScanRequest): Promise<BotScanResponse>;

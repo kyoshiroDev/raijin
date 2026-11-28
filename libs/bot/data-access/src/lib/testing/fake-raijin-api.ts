@@ -1,6 +1,7 @@
 import {
   BOT_DEFAULT_LANG,
   BOT_GROUP_ANALYSES_PER_HOUR,
+  BOT_LINK_CODE_TTL_SECONDS,
   BOT_UNLINKED_ANALYSES_PER_DAY,
   botLangFromLanguageCode,
   type ApiErrorCode,
@@ -14,6 +15,7 @@ import {
   type BotAlertResultRequest,
   type BotChat,
   type BotChatUpsertRequest,
+  type BotLinkPreviewResponse,
   type BotLinkRequest,
   type BotLinkResponse,
   type BotProductEvent,
@@ -106,6 +108,20 @@ export class FakeRaijinApi implements RaijinApi {
     const updated = { ...account, ...body };
     this.accounts.set(telegramUserId, updated);
     return updated;
+  }
+
+  async forgetAccount(telegramUserId: string): Promise<void> {
+    this.enter('forgetAccount', telegramUserId);
+    // Comme l'API : le compte Telegram disparaît ; les suivis du compte Raijin, eux, restent dans l'app.
+    this.accounts.delete(telegramUserId);
+  }
+
+  async previewLink(body: BotLinkRequest): Promise<BotLinkPreviewResponse> {
+    this.enter('previewLink', body);
+    const grant = this.linkCodes.get(body.code);
+    if (!grant) throw new RaijinApiError(400, 'BOT_LINK_CODE_INVALID');
+    if (this.accounts.get(body.telegramUserId)?.linked) throw new RaijinApiError(409, 'BOT_ACCOUNT_ALREADY_LINKED');
+    return { maskedEmail: grant.maskedEmail ?? 'u***@raijinshield.com', expiresAt: new Date(this.now() + BOT_LINK_CODE_TTL_SECONDS * 1000).toISOString() };
   }
 
   async link(body: BotLinkRequest): Promise<BotLinkResponse> {

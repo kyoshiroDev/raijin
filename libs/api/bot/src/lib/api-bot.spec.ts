@@ -10,6 +10,7 @@ import {
   ANALYSIS_ERROR_MESSAGES,
   BOT_LINK_CODE_LENGTH,
   botAccountSchema,
+  botLinkPreviewResponseSchema,
   botLinkResponseSchema,
   botAlertClaimResponseSchema,
   botChatSchema,
@@ -29,6 +30,7 @@ import { BOT_AUTH_FAILURES_PER_MINUTE, BotServiceGuard, botThrottleSubject } fro
 import { GoProController, proRedirectUrl } from './http/go-pro.controller';
 import { InternalBotController } from './http/internal-bot.controller';
 import { TelegramLinkController } from './http/telegram-link.controller';
+import { TELEGRAM_ACCOUNT_PURGE_JOB, TelegramAccountPurgeService } from './jobs/telegram-account-purge.service';
 import { TELEGRAM_LINK_PURGE_JOB, TelegramLinkPurgeService } from './jobs/telegram-link-purge.service';
 import { TelegramLinkService } from './link/telegram-link.service';
 import { BotScansService, scanOutcomeOf } from './scans/bot-scans.service';
@@ -105,6 +107,7 @@ async function createApp(env: Record<string, string> = { BOT_SERVICE_TOKEN: TOKE
       BotChatsService,
       TelegramLinkService,
       TelegramLinkPurgeService,
+      TelegramAccountPurgeService,
       BotAlertDeliveriesService,
     ],
   })
@@ -118,6 +121,7 @@ async function createApp(env: Record<string, string> = { BOT_SERVICE_TOKEN: TOKE
 }
 
 const http = (app: INestApplication) => request(app.getHttpServer());
+const botLinkCode = (link: { deepLink: string }) => new URL(link.deepLink).searchParams.get('start')?.slice('link_'.length) ?? '';
 const internal = (path: string) => `/api/v1/internal/bot/${path}`;
 
 describe('BotServiceGuard (routes internes)', () => {
@@ -262,15 +266,74 @@ describe('comptes, liaison et suivis (routes internes)', () => {
     expect(ctx.db.accounts.get(777n)?.userId).toBe(USER_ID);
   });
 
-  it('déliaison par le bot puis par l’app : idempotente, auditée', async () => {
+  it('déliaison par le bot puis par l’app : idempotente, auditée ; ligne supprimée sans langue explicite', async () => {
     await http(ctx.app).post(internal('links')).set(AUTH).send({ code: await issue(USER_ID), telegramUserId: TG });
     expect((await http(ctx.app).delete(internal(`links/${TG}`)).set(AUTH)).status).toBe(204);
     expect((await http(ctx.app).delete(internal(`links/${TG}`)).set(AUTH)).status).toBe(204);
-    expect(ctx.db.accounts.get(BigInt(TG))?.userId).toBeNull();
+    // Rien d'utile ne reste (langue déduite) : plus aucune donnée Telegram.
+    expect(ctx.db.accounts.has(BigInt(TG))).toBe(false);
     expect(ctx.db.audits.filter((entry) => entry.action === 'telegram.unlinked')).toHaveLength(1);
     await http(ctx.app).post(internal('links')).set(AUTH).send({ code: await issue(USER_ID), telegramUserId: TG });
     await ctx.app.get(TelegramLinkService).unlink(USER_ID, null);
-    expect(ctx.db.accounts.get(BigInt(TG))?.userId).toBeNull();
+    expect(ctx.db.accounts.has(BigInt(TG))).toBe(false);
+    expect(ctx.db.audits.filter((entry) => entry.action === 'telegram.unlinked')).toHaveLength(2);
+  });
+
+  it('déliaison avec /lang explicite : la ligne reste (langue gardée), liaison retirée', async () => {
+    await http(ctx.app).patch(internal(`accounts/${TG}`)).set(AUTH).send({ lang: 'fr' });
+    await http(ctx.app).post(internal('links')).set(AUTH).send({ code: await issue(USER_ID), telegramUserId: TG });
+    expect((await http(ctx.app).delete(internal(`links/${TG}`)).set(AUTH)).status).toBe(204);
+    expect(ctx.db.accounts.get(BigInt(TG))).toMatchObject({ userId: null, linkedAt: null, lang: 'fr', langExplicit: true });
+    await http(ctx.app).post(internal('links')).set(AUTH).send({ code: await issue(USER_ID), telegramUserId: TG });
+    await ctx.app.get(TelegramLinkService).unlink(USER_ID, null);
+    expect(ctx.db.accounts.get(BigInt(TG))).toMatchObject({ userId: null, lang: 'fr' });
+  });
+
+  it('aperçu de liaison : e-mail masqué, code non consommé, mêmes refus que la liaison', async () => {
+    const code = await issue(USER_ID);
+    const res = await http(ctx.app).post(internal('links/preview')).set(AUTH).send({ code, telegramUserId: TG });
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(botLinkPreviewResponseSchema.parse(res.body)).toEqual({ maskedEmail: `${USER_ID.slice(-4)[0]}***@exemple.fr`, expiresAt: new Date(NOW.getTime() + 600_000).toISOString() });
+    expect(ctx.db.codes[0]?.usedAt).toBeNull();
+    expect(ctx.db.accounts.has(BigInt(TG))).toBe(false);
+    expect(ctx.db.audits.map((entry) => entry.action)).not.toContain('telegram.linked');
+    // Confirmé ensuite : la liaison consomme le code ; un nouvel aperçu est refusé.
+    expect((await http(ctx.app).post(internal('links')).set(AUTH).send({ code, telegramUserId: TG })).status).toBe(200);
+    expect((await http(ctx.app).post(internal('links/preview')).set(AUTH).send({ code, telegramUserId: TG })).body.code).toBe('BOT_LINK_CODE_INVALID');
+    // Telegram lié à USER_ID : un code d'un autre compte → 409 dès l'aperçu.
+    const other = await issue(OTHER_ID);
+    expect((await http(ctx.app).post(internal('links/preview')).set(AUTH).send({ code: other, telegramUserId: TG })).status).toBe(409);
+    expect((await http(ctx.app).post(internal('links/preview')).set(AUTH).send({ code: 'court', telegramUserId: TG })).status).toBe(400);
+    expect((await http(ctx.app).post(internal('links/preview')).send({ code: other, telegramUserId: '42' })).status).toBe(401);
+  });
+
+  it('/forget : jeton de service requis ; données Telegram effacées (livraisons en cascade), auditée, idempotente', async () => {
+    expect((await http(ctx.app).delete(internal(`accounts/${TG}`))).status).toBe(401);
+    expect((await http(ctx.app).delete(internal(`accounts/${TG}`)).set('Authorization', `Bearer ${'x'.repeat(64)}`)).status).toBe(401);
+    expect((await http(ctx.app).delete(internal('accounts/pas-un-id')).set(AUTH)).status).toBe(400);
+    await http(ctx.app).patch(internal(`accounts/${TG}`)).set(AUTH).send({ lang: 'fr' });
+    await http(ctx.app).post(internal('links')).set(AUTH).send({ code: await issue(USER_ID), telegramUserId: TG });
+    ctx.db.deliveries.push({ id: 'd-forget', telegramUserId: BigInt(TG) } as never);
+    expect((await http(ctx.app).delete(internal(`accounts/${TG}`)).set(AUTH)).status).toBe(204);
+    expect(ctx.db.accounts.has(BigInt(TG))).toBe(false);
+    expect(ctx.db.deliveries.some((row) => row.id === 'd-forget')).toBe(false);
+    expect(ctx.db.audits.filter((entry) => entry.action === 'telegram.unlinked').at(-1)).toMatchObject({ userId: USER_ID, metadata: { via: 'bot_forget' } });
+    expect((await http(ctx.app).delete(internal(`accounts/${TG}`)).set(AUTH)).status).toBe(204);
+    // Non lié : effacé sans audit.
+    await http(ctx.app).put(internal('accounts/42')).set(AUTH).send({});
+    const audits = ctx.db.audits.length;
+    expect((await http(ctx.app).delete(internal('accounts/42')).set(AUTH)).status).toBe(204);
+    expect(ctx.db.accounts.has(42n)).toBe(false);
+    expect(ctx.db.audits).toHaveLength(audits);
+  });
+
+  it('suppression du compte Raijin : forgetRaijinUser efface le compte Telegram lié', async () => {
+    await http(ctx.app).post(internal('links')).set(AUTH).send({ code: await issue(USER_ID), telegramUserId: TG });
+    await http(ctx.app).put(internal('accounts/42')).set(AUTH).send({});
+    expect(await ctx.app.get(BotAccountsService).forgetRaijinUser(USER_ID)).toBe(1);
+    expect(ctx.db.accounts.has(BigInt(TG))).toBe(false);
+    expect(ctx.db.accounts.has(42n)).toBe(true);
   });
 
   it('alertes : off puis on après un blocage (blockedAt effacé)', async () => {
@@ -481,6 +544,20 @@ describe('liaison depuis l’app', () => {
     expect(await ctx.purge.purge(NOW)).toEqual({ purged: 1 });
     expect(ctx.db.codes.map((code) => code.userId)).toEqual([OTHER_ID]);
     expect(ctx.registry.get(TELEGRAM_LINK_PURGE_JOB)).toMatchObject({ queue: 'maintenance', manualRun: true });
+  });
+
+  it('purge : comptes Telegram non liés inactifs depuis 90 jours supprimés, comptes liés gardés, job déclaré', async () => {
+    ctx = await createApp();
+    ctx.db.addUser({ id: USER_ID });
+    const old = new Date(NOW.getTime() - 91 * 86_400_000);
+    await http(ctx.app).put(internal('accounts/1001')).set(AUTH).send({});
+    await http(ctx.app).put(internal('accounts/1002')).set(AUTH).send({});
+    await http(ctx.app).post(internal('links')).set(AUTH).send({ code: botLinkCode(await ctx.app.get(TelegramLinkService).issueCode(USER_ID, null)), telegramUserId: '1003' });
+    for (const id of [1001n, 1003n]) (ctx.db.accounts.get(id) as { lastSeenAt: Date }).lastSeenAt = old;
+    (ctx.db.accounts.get(1002n) as { lastSeenAt: Date }).lastSeenAt = new Date(NOW.getTime() - 89 * 86_400_000);
+    expect(await ctx.app.get(TelegramAccountPurgeService).purge(NOW)).toEqual({ purged: 1 });
+    expect([...ctx.db.accounts.keys()].sort()).toEqual([1002n, 1003n]);
+    expect(ctx.registry.get(TELEGRAM_ACCOUNT_PURGE_JOB)).toMatchObject({ queue: 'maintenance', manualRun: true });
   });
 });
 

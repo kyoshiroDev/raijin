@@ -19,7 +19,9 @@ import { botChatKindSchema, botChatTypeSchema, botLangSchema, telegramChatIdSche
  *
  * - `PUT    accounts/:telegramUserId`                 (`BotAccountUpsertRequest`)  → `BotAccount`
  * - `PATCH  accounts/:telegramUserId`                 (`BotAccountUpdateRequest`)  → `BotAccount`
- * - `POST   links`                                    (`BotLinkRequest`)           → `BotAccount`
+ * - `DELETE accounts/:telegramUserId`                                              → 204 (`/forget`)
+ * - `POST   links/preview`                            (`BotLinkRequest`)           → `BotLinkPreviewResponse` (code non consommé)
+ * - `POST   links`                                    (`BotLinkRequest`)           → `BotLinkResponse` (code consommé)
  * - `DELETE links/:telegramUserId`                                                 → 204
  * - `POST   scans`                                    (`BotScanRequest`)           → `BotScanResponse`
  * - `GET    accounts/:telegramUserId/watches`                                      → `WatchListResponse`
@@ -115,6 +117,18 @@ export const botLinkResponseSchema = botAccountSchema.extend({
   maskedEmail: z.string().min(4).max(BOT_MASKED_EMAIL_MAX_LENGTH),
 });
 export type BotLinkResponse = z.infer<typeof botLinkResponseSchema>;
+
+/**
+ * Réponse de `POST internal/bot/links/preview` : `/start link_<code>` lu sans consommer le code, pour que le bot demande
+ * confirmation (« Confirmer la liaison à g***@… ») avant `POST links`. Mêmes erreurs que la liaison
+ * (`BOT_LINK_CODE_INVALID`, `BOT_ACCOUNT_ALREADY_LINKED`).
+ */
+export const botLinkPreviewResponseSchema = z.object({
+  maskedEmail: z.string().min(4).max(BOT_MASKED_EMAIL_MAX_LENGTH),
+  /** Expiration du code (ISO 8601) : la confirmation n'est pas gardée au-delà. */
+  expiresAt: z.iso.datetime(),
+});
+export type BotLinkPreviewResponse = z.infer<typeof botLinkPreviewResponseSchema>;
 
 /** Origine d'une analyse demandée au bot (mesure et anti-abus). */
 export const botScanTriggerSchema = z.enum(['command', 'paste', 'autoscan', 'mention', 'reply', 'rescan']);

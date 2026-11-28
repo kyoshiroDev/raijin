@@ -11,6 +11,8 @@ export interface BotStateStore {
   /** Compteur à fenêtre fixe : la durée de vie est fixée au premier incrément. */
   increment(key: string, ttlSeconds: number): Promise<number>;
   delete(key: string): Promise<void>;
+  /** Lit et supprime la clé en une seule opération (usage unique) ; `null` si absente. Atomique en Redis. */
+  take(key: string): Promise<string | null>;
   /**
    * Bail exclusif (une seule instance active, ex. relève des alertes) : pris si libre, prolongé si
    * `owner` le détient déjà ; `false` si une autre instance le détient. Atomique en Redis.
@@ -35,6 +37,9 @@ export const BOT_REDIS_KEY_PREFIX = 'raijin-bot:';
 /** INCR + EXPIRE au premier incrément, atomique. */
 export const INCREMENT_WITH_TTL_SCRIPT =
   "local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n";
+
+/** GET puis DEL, atomique (équivaut à GETDEL sans exiger Redis 6.2). */
+export const TAKE_SCRIPT = "local v = redis.call('GET', KEYS[1]) if v then redis.call('DEL', KEYS[1]) end return v";
 
 /** Prend ou prolonge un bail détenu par ARGV[1], atomique. */
 export const ACQUIRE_LEASE_SCRIPT =
@@ -71,6 +76,11 @@ export class RedisBotStateStore implements BotStateStore {
 
   async delete(key: string): Promise<void> {
     await this.redis.del(this.prefix + key);
+  }
+
+  async take(key: string): Promise<string | null> {
+    const value = await this.redis.eval(TAKE_SCRIPT, 1, this.prefix + key);
+    return typeof value === 'string' ? value : null;
   }
 
   async acquireLease(key: string, owner: string, ttlSeconds: number): Promise<boolean> {
@@ -125,6 +135,12 @@ export class MemoryBotStateStore implements BotStateStore {
 
   async delete(key: string): Promise<void> {
     this.entries.delete(key);
+  }
+
+  async take(key: string): Promise<string | null> {
+    const value = this.live(key)?.value ?? null;
+    this.entries.delete(key);
+    return value;
   }
 
   async acquireLease(key: string, owner: string, ttlSeconds: number): Promise<boolean> {

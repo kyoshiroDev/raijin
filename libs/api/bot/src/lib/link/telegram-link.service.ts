@@ -60,13 +60,17 @@ export class TelegramLinkService {
     });
   }
 
-  /** `DELETE telegram/link` : idempotent ; le code en attente est aussi retiré. */
+  /**
+   * `DELETE telegram/link` : idempotent ; le code en attente est aussi retiré. Comme `/unlink` : sans choix de langue
+   * explicite, la ligne Telegram est supprimée (rien d'utile ne reste), sinon seule la liaison est retirée.
+   */
   async unlink(userId: string, client: ClientInfo | null): Promise<void> {
-    const [unlinked] = await this.prisma.$transaction([
+    const [deleted, unlinked] = await this.prisma.$transaction([
+      this.prisma.telegramAccount.deleteMany({ where: { userId, langExplicit: false } }),
       this.prisma.telegramAccount.updateMany({ where: { userId }, data: { userId: null, linkedAt: null } }),
       this.prisma.telegramLinkCode.deleteMany({ where: { userId } }),
     ]);
-    if (unlinked.count > 0) await this.audit.record('telegram.unlinked', userId, client, { via: 'app' });
+    if (deleted.count + unlinked.count > 0) await this.audit.record('telegram.unlinked', userId, client, { via: 'app' });
   }
 
   /**

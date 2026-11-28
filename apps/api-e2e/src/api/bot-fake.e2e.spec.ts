@@ -196,8 +196,16 @@ describe('Bot Telegram en mode fake contre l’API réelle (base raijin_bot)', (
     const { deepLink } = telegramLinkCodeResponseSchema.parse((await user.client.post('/telegram/link-code')).data);
     expect(deepLink).toMatch(/^https:\/\/t\.me\/RaijinShieldBot\?start=link_[A-Za-z0-9_-]{32}$/);
     const payload = new URL(deepLink).searchParams.get('start');
-    const reply = await say(`/start ${payload}`, (entry) => toUser(entry) && (entry.text ?? '').includes('relié'));
-    expect(reply.text).toContain('Ton compte Raijin est relié');
+    // Confirmation d'abord : rien n'est relié tant que « Confirmer » n'est pas pressé.
+    const ask = await say(`/start ${payload}`, (entry) => toUser(entry) && (entry.text ?? '').includes('Relier ce compte Telegram'));
+    expect(telegramLinkStatusSchema.parse((await user.client.get('/telegram/link')).data)).toMatchObject({ linked: false });
+    const confirm = buttons(ask).find((button) => button.callback_data?.startsWith('l:'));
+    expect(confirm?.text).toMatch(/^Confirmer la liaison à .\*\*\*@/);
+    const before = (await sent()).length;
+    await axios.post(`${FAKE}/_raijin/click`, { data: confirm?.callback_data });
+    const reply = await waitSent((entry) => toUser(entry) && (entry.text ?? '').includes('relié'), before, 20_000, 'confirmation de liaison');
+    expect(reply.text).toContain('Ton compte Raijin');
+    expect(reply.text).toContain('est relié');
     const status = telegramLinkStatusSchema.parse((await user.client.get('/telegram/link')).data);
     expect(status).toMatchObject({ linked: true, alertsEnabled: true });
     // Rejouer le même lien : refus, rien n'est délié.

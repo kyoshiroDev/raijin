@@ -5,7 +5,7 @@ import { tPlain, type BotTextKey } from './translate';
  * Commandes enregistrées au démarrage par `setMyCommands` (Bot API), en anglais (portée par défaut)
  * et en français (`language_code: "fr"`), séparément pour les chats privés et les groupes.
  */
-export const BOT_PRIVATE_COMMANDS = ['scan', 'watch', 'unwatch', 'watchlist', 'alerts', 'pro', 'lang', 'unlink', 'help', 'start'] as const;
+export const BOT_PRIVATE_COMMANDS = ['scan', 'watch', 'unwatch', 'watchlist', 'alerts', 'pro', 'lang', 'unlink', 'forget', 'help', 'start'] as const;
 export const BOT_GROUP_COMMANDS = ['scan', 'autoscan', 'lang', 'pro', 'help'] as const;
 export type BotCommandName = (typeof BOT_PRIVATE_COMMANDS)[number] | (typeof BOT_GROUP_COMMANDS)[number];
 

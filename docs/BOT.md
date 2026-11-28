@@ -88,12 +88,25 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
 1. App, écran Compte : « Connect Telegram » → `POST /api/v1/telegram/link-code` → deep link
    `https://t.me/<TELEGRAM_BOT_USERNAME>?start=link_<code>` (32 car. base64url, 192 bits, haché SHA-256 en base,
    usage unique, 10 min, lié à l'utilisateur ; un nouveau code invalide le précédent).
-2. Bot : `/start link_<code>` → `POST internal/bot/links` (réponse `botLinkResponseSchema` : le compte + `maskedEmail`,
-   `g***@domaine`) → confirmation affichant l'e-mail masqué du compte lié et rappelant `/unlink` (liaison forcée :
-   lien d'un autre compte qu'on aurait fait ouvrir à l'utilisateur ; audit B13). L'e-mail masqué est échappé, tronqué,
-   ni mis en cache ni journalisé par le bot. Code invalide/expiré/utilisé :
-   même message. Telegram déjà lié à un autre compte → `BOT_ACCOUNT_ALREADY_LINKED`.
-3. Un compte Raijin ↔ un compte Telegram (unicité des deux côtés). Délier : app (`DELETE telegram/link`) ou `/unlink`.
+2. Bot : `/start link_<code>` → `POST internal/bot/links/preview` (code **non consommé** ; réponse
+   `botLinkPreviewResponseSchema` : `maskedEmail` `g***@domaine`, `expiresAt`) → message « Relier ce compte Telegram au
+   compte Raijin g***@… ? » avec deux boutons « Confirmer la liaison à g***@… » (`l:<jeton>`) et « Annuler »
+   (`n:<jeton>`). Le jeton (16 octets aléatoires) n'est valable que pour l'utilisateur et le chat privé qui ont ouvert
+   le lien, une seule fois, 5 min au plus (`BOT_LINK_CONFIRM_TTL_SECONDS`, jamais au-delà de l'expiration du code) ;
+   l'état Redis (`raijin-bot:link:confirm:<empreinte>`) est scellé en AES-256-GCM par une clé dérivée du jeton : ni le
+   code ni le jeton n'y sont en clair. « Confirmer » → `POST internal/bot/links` (code consommé, réponse
+   `botLinkResponseSchema` avec `maskedEmail`) → le message devient la confirmation de liaison (rappel de `/unlink`).
+   Parade à la liaison forcée (lien d'un autre compte qu'on ferait ouvrir à l'utilisateur ; audits B13 et v1.1).
+   L'e-mail masqué est nettoyé, tronqué, échappé (message) ou nettoyé et tronqué à 32 caractères (bouton), ni mis en
+   cache ni journalisé. Code invalide/expiré/utilisé : même message. Telegram déjà lié à un autre compte →
+   `BOT_ACCOUNT_ALREADY_LINKED` dès l'aperçu, sans boutons.
+3. Un compte Raijin ↔ un compte Telegram (unicité des deux côtés). Délier : app (`DELETE telegram/link`) ou `/unlink` ;
+   sans choix de langue explicite (`/lang`), la ligne `TelegramAccount` est alors supprimée (rien d'utile ne reste).
+   `/forget` (privé) → `DELETE internal/bot/accounts/:telegramUserId` : compte Telegram, langue, parrainage, liaison et
+   livraisons d'alertes effacés (le compteur de quota du jour reste : `/forget` ne remet pas le quota à zéro).
+   Comptes non liés sans activité depuis 90 jours : job `telegram-account-purge` (`PURGE_CRON`). Suppression du compte
+   Raijin : compte Telegram lié supprimé dans la même transaction (`UsersService.deleteAccount`,
+   `BotAccountsService.forgetRaijinUser`).
    Alertes on/off : app (`PATCH telegram/link` `{ alertsEnabled }`) ou `/alerts on|off` ; réactiver efface `blockedAt`.
 4. Quotas : non lié 5 analyses/jour par `telegramUserId` (configurable) ; lié = quotas de son plan (Gratuit,
    Essai, Pro), partagés avec l'app.
@@ -141,7 +154,10 @@ venus du bot). Détail à ajouter dans docs/ANALYTICS.md (admin-analytics).
 - Webhook : en-tête `X-Telegram-Bot-Api-Secret-Token` comparé à temps constant ; absent/faux → 401, rien n'est
   traité ni journalisé hors « rejet ». Corps limité (64 ko), JSON seulement, `allowed_updates` restreint.
 - Entrées : adresse base58 32–44 (`isSolanaAddress`), liens sur liste blanche, payloads `/start` par regex,
-  callback data parsées (préfixe + mint valide), texte ≤ 4096 lu une fois puis jeté.
+  callback data parsées (préfixe + mint valide, ou `l:`/`n:` + jeton de 22 caractères), texte ≤ 4096 lu une fois puis jeté.
+- Doublons : `update_id` réservé dans Redis (`raijin-bot:update:<id>`, `SET NX EX 3600`) avant tout traitement,
+  repli en mémoire (4 096 derniers) si Redis ne répond pas ; le dispatcher du webhook écarte aussi les renvois vus par
+  le processus. Livraison des alertes : « au moins une fois » (voir docs/SECURITY.md §18).
 - Données hostiles : nom, symbole, raisons issues de sources, titre de groupe, prénom de l'utilisateur ne sont
   **jamais** insérés sans échappement HTML ; aucun lien construit depuis des métadonnées de token ; le titre
   du groupe n'est pas stocké.

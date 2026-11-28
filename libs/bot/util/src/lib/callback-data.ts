@@ -38,3 +38,29 @@ export function parseCallbackData(data: unknown): BotCallback | null {
   const mint = data.slice(2);
   return action && isSolanaAddress(mint) ? { action, mint } : null;
 }
+
+/** Boutons de confirmation de liaison : « Confirmer » (`l:<jeton>`) et « Annuler » (`n:<jeton>`). */
+export type LinkCallbackAction = 'link_confirm' | 'link_cancel';
+
+export interface LinkCallback {
+  readonly action: LinkCallbackAction;
+  /** Jeton aléatoire de 22 caractères base64url (jamais le code de liaison). */
+  readonly nonce: string;
+}
+
+const LINK_NONCE = /^[A-Za-z0-9_-]{22}$/;
+const LINK_PREFIX: Readonly<Record<LinkCallbackAction, string>> = { link_confirm: 'l', link_cancel: 'n' };
+const LINK_ACTION_BY_PREFIX: Readonly<Record<string, LinkCallbackAction>> = { l: 'link_confirm', n: 'link_cancel' };
+
+export function encodeLinkCallbackData(callback: LinkCallback): string {
+  if (!LINK_NONCE.test(callback.nonce)) throw new Error('Jeton de confirmation invalide.');
+  return `${LINK_PREFIX[callback.action]}:${callback.nonce}`;
+}
+
+/** Lit un bouton de confirmation de liaison (données non fiables) ; `null` si ce n'en est pas un. */
+export function parseLinkCallbackData(data: unknown): LinkCallback | null {
+  if (typeof data !== 'string' || data.length !== 24 || data[1] !== ':') return null;
+  const action = LINK_ACTION_BY_PREFIX[data.slice(0, 1)];
+  const nonce = data.slice(2);
+  return action && LINK_NONCE.test(nonce) ? { action, nonce } : null;
+}

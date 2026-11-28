@@ -70,6 +70,9 @@
   "link.success": "Your Raijin account <b>{email}</b> is linked. Alerts for your watched tokens now arrive here too: send /alerts off to stop them.\nNot your account? Send /unlink right away.",
   "link.invalid": "This link is no longer valid. Generate a new one from the Account screen of the Raijin app.",
   "link.already_linked": "This Telegram account is already linked to another Raijin account. Send /unlink first.",
+  "link.confirm": "Link this Telegram account to the Raijin account <b>{email}</b>?\nOnly confirm if it’s yours: what you watch and the alerts you get here would belong to that account. This request expires in 5 min.",
+  "link.cancelled": "Linking cancelled. Nothing was changed.",
+  "link.confirm_expired": "This confirmation is no longer valid. Open the link again from the Account screen of the Raijin app.",
 
   "button.open_app": "Open Raijin Shield",
   "button.create_account": "Create an account",
@@ -80,6 +83,8 @@
   "button.pro": "Discover Raijin Pro",
   "button.add_to_group": "Add to a group",
   "button.link_account": "Link my account",
+  "button.link_confirm": "Link to {email}",
+  "button.link_cancel": "Cancel",
 
   "scan.usage": "Send a token address or a link, for example:\n<code>/scan EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v</code>",
   "scan.invalid": "I can’t find a Solana token address here. Send a mint address (32 to 44 characters) or a DexScreener, pump.fun, Solscan or Birdeye link.\nExample: <code>/scan EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v</code>",
@@ -130,8 +135,9 @@
 
   "unlink.done": "Your Raijin account is unlinked. Telegram alerts are off.",
   "unlink.not_linked": "No Raijin account is linked to this Telegram account.",
+  "forget.done": "Your Telegram data is erased from Raijin: language, link to your account and pending Telegram alerts. Your Raijin account and its watched tokens stay in the app. Send /start whenever you want.",
 
-  "help.private": "<b>Raijin Shield commands</b>\n/scan [address or link]: risk analysis of a token (an address on its own works too)\n/watch [address] · /unwatch [address] · /watchlist: watched tokens (linked account)\n/alerts on|off: risk alerts here\n/pro: the Pro plan and its 7-day trial\n/lang en|fr: language\n/unlink: unlink your Raijin account\n<i>Risk analysis, not investment advice. Zero risk doesn’t exist.</i>",
+  "help.private": "<b>Raijin Shield commands</b>\n/scan [address or link]: risk analysis of a token (an address on its own works too)\n/watch [address] · /unwatch [address] · /watchlist: watched tokens (linked account)\n/alerts on|off: risk alerts here\n/pro: the Pro plan and its 7-day trial\n/lang en|fr: language\n/unlink: unlink your Raijin account\n/forget: erase your Telegram data from Raijin\n<i>Risk analysis, not investment advice. Zero risk doesn’t exist.</i>",
   "help.group": "<b>Raijin Shield in a group</b>\n/scan [address or link], a mention or a reply to my message: risk analysis of a token\n/autoscan on|off (admins): analyse every address posted. It only works if I’m an admin of the group, or if privacy mode is turned off for me in @BotFather (then add me to the group again).\n/lang en|fr (admins): language of the group\n/pro: the Pro plan\n<i>Risk analysis, not investment advice. Zero risk doesn’t exist.</i>",
 
   "group.welcome": "<b>Raijin Shield</b> checks the risk of Solana tokens in this group.\nUse /scan followed by an address or a link, and /help for the rest.\n<i>Risk analysis, not investment advice.</i>",
@@ -149,6 +155,7 @@
   "commands.lang": "Change the language (en, fr)",
   "commands.autoscan": "Analyse every address posted (admins)",
   "commands.unlink": "Unlink your Raijin account",
+  "commands.forget": "Erase your Telegram data from Raijin",
   "commands.help": "Commands and how to use them",
 
   "bot.short_description": "Raijin Shield checks the risk of Solana tokens before you sign. Risk analysis, not investment advice.",

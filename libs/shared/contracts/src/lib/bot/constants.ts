@@ -17,6 +17,15 @@ export const BOT_START_PAYLOAD_MAX_LENGTH = 64;
 export const BOT_LINK_CODE_LENGTH = 32;
 /** Durée de vie d'un code de liaison : 10 min. */
 export const BOT_LINK_CODE_TTL_SECONDS = 600;
+/**
+ * Confirmation de liaison (`/start link_<code>` → boutons « Confirmer » / « Annuler ») : le code n'est consommé qu'après
+ * l'appui sur « Confirmer », dans le chat privé qui a ouvert le lien, dans les 5 min, une seule fois.
+ */
+export const BOT_LINK_CONFIRM_TTL_SECONDS = 300;
+/** Compte Telegram non lié sans activité depuis 90 jours : supprimé par le job `telegram-account-purge`. */
+export const BOT_UNLINKED_ACCOUNT_RETENTION_DAYS = 90;
+/** `update_id` déjà traité : écarté pendant 1 h (Redis du bot `SET NX EX`, repli en mémoire). */
+export const BOT_UPDATE_DEDUPE_SECONDS = 3_600;
 
 /** Analyses par jour d'un utilisateur Telegram non lié, comptées par `telegramUserId` (configurable). */
 export const BOT_UNLINKED_ANALYSES_PER_DAY = 5;

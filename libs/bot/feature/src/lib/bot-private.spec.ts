@@ -58,6 +58,13 @@ describe('bot en privé', () => {
   let tb: TestBot;
   const send = (update: Parameters<TestBot['bot']['handleUpdate']>[0]) => tb.bot.handleUpdate(update);
 
+  /** `/start link_<code>` puis « Confirmer » (s'il est proposé). */
+  const linkWith = async (code: string): Promise<void> => {
+    await send(textUpdate(`/start link_${code}`));
+    const confirm = buttons(tb.telegram.outbox().at(-1)).find((button) => button.callback_data?.startsWith('l:'));
+    if (confirm?.callback_data) await send(callbackUpdate(confirm.callback_data));
+  };
+
   beforeEach(() => {
     tb = createTestBot();
     tokenNamesAreHostile = false;
@@ -84,14 +91,34 @@ describe('bot en privé', () => {
       expect(buttons(tb.telegram.outbox()[0]).map((button) => button.text)).toContain('Créer un compte');
     });
 
-    it('liaison complète par link_<code>, puis code réutilisé refusé', async () => {
+    it('liaison complète : confirmation d’abord (code non consommé), puis « Confirmer » ; code réutilisé refusé', async () => {
       tb.api.issueLinkCode(LINK_CODE, { plan: 'PRO', trialActive: true, maskedEmail: 'g***@raijinshield.com' });
       await send(textUpdate(`/start link_${LINK_CODE}`));
-      // E-mail masqué du compte lié + rappel de /unlink : une liaison forcée se voit tout de suite.
+      // Rien n'est lié avant la confirmation : l'e-mail masqué du compte cible est montré avec deux boutons.
+      expect(tb.telegram.lastText()).toContain('Link this Telegram account to the Raijin account <b>g***@raijinshield.com</b>?');
+      expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
+      expect(tb.api.accounts.get(String(TEST_USER.id))?.linked).toBe(false);
+      const [confirm, cancel] = buttons(tb.telegram.outbox().at(-1));
+      expect(confirm).toMatchObject({ text: 'Link to g***@raijinshield.com', callback_data: expect.stringMatching(/^l:[A-Za-z0-9_-]{22}$/) });
+      expect(cancel).toMatchObject({ text: 'Cancel', callback_data: expect.stringMatching(/^n:[A-Za-z0-9_-]{22}$/) });
+      // Ni le code ni le jeton du bouton n'apparaissent en clair dans l'état du bot.
+      const stored = JSON.stringify([...(tb.store as unknown as { entries: Map<string, unknown> }).entries]);
+      expect(stored).not.toContain(LINK_CODE);
+      expect(stored).not.toContain(String(confirm?.callback_data).slice(2));
+
+      await send(callbackUpdate(String(confirm?.callback_data)));
+      // Le message de confirmation est remplacé (boutons retirés) par la confirmation de liaison.
+      const edit = tb.telegram.sent('editMessageText').at(-1);
+      expect(edit?.payload['reply_markup']).toBeUndefined();
       expect(tb.telegram.lastText()).toContain('Your Raijin account <b>g***@raijinshield.com</b> is linked');
       expect(tb.telegram.lastText()).toContain('Not your account? Send /unlink');
       expect(tb.api.accounts.get(String(TEST_USER.id))).toMatchObject({ linked: true, plan: 'PRO', alertsEnabled: true });
       expect(tb.api.events.at(-1)).toEqual({ type: 'bot_start', properties: { payload: 'link', lang: 'en' } });
+
+      // Bouton rejoué : usage unique.
+      await send(callbackUpdate(String(confirm?.callback_data)));
+      expect(tb.telegram.sent('answerCallbackQuery').at(-1)?.payload).toMatchObject({ text: expect.stringContaining('no longer valid'), show_alert: true });
+      expect(tb.api.calls.filter((call) => call.method === 'link')).toHaveLength(1);
 
       await tb.api.unlink(String(TEST_USER.id));
       await send(textUpdate(`/start link_${LINK_CODE}`));
@@ -100,23 +127,65 @@ describe('bot en privé', () => {
       expect(tb.logs.join('\n')).not.toContain(LINK_CODE);
     });
 
-    it('liaison : e-mail masqué hostile échappé et tronqué, jamais mis en cache', async () => {
+    it('liaison forcée (lien d’un autre ouvert par la victime) : « Annuler » ne lie rien, le code reste inutilisé', async () => {
+      tb.api.issueLinkCode(LINK_CODE, { plan: 'FREE', trialActive: false, maskedEmail: 'a***@attacker.example' });
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      const [, cancel] = buttons(tb.telegram.outbox().at(-1));
+      await send(callbackUpdate(String(cancel?.callback_data)));
+      expect(tb.telegram.lastText()).toBe('Linking cancelled. Nothing was changed.');
+      expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
+      expect(tb.api.accounts.get(String(TEST_USER.id))?.linked).toBe(false);
+      // Le code n'a pas été consommé : une nouvelle demande montre de nouveau la confirmation.
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      expect(tb.telegram.lastText()).toContain('a***@attacker.example');
+    });
+
+    it('confirmation liée à l’utilisateur et au chat qui ont ouvert le lien, expirant après 5 min', async () => {
+      tb.api.issueLinkCode(LINK_CODE);
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      const [confirm] = buttons(tb.telegram.outbox().at(-1));
+      const data = String(confirm?.callback_data);
+      // Un autre utilisateur (bouton rejoué ou forgé) : refusé, la confirmation n'est pas consommée.
+      await send(callbackUpdate(data, { from: TEST_USER_FR }));
+      // Même utilisateur, autre chat (groupe) : refusé.
+      await send(callbackUpdate(data, { chat: { id: -1_009_999, type: 'supergroup', title: 'x' } }));
+      expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
+      // Délai dépassé : expirée.
+      tb.clock.now += 5 * 60_000 + 1_000;
+      await send(callbackUpdate(data));
+      expect(tb.telegram.sent('answerCallbackQuery').at(-1)?.payload).toMatchObject({ text: expect.stringContaining('no longer valid') });
+      expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
+      // Jeton inventé : même refus, sans appel à l'API.
+      await send(callbackUpdate(`l:${'A'.repeat(22)}`));
+      expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
+    });
+
+    it('liaison : e-mail masqué hostile échappé et tronqué (message et bouton), jamais mis en cache', async () => {
       const hostile = `<a href="https://evil.example">x</a>&***@${'d'.repeat(60)}.example`;
       tb.api.issueLinkCode(LINK_CODE, { plan: 'FREE', trialActive: false, maskedEmail: hostile });
       await send(textUpdate(`/start link_${LINK_CODE}`));
+      const confirmation = tb.telegram.lastText();
+      expect(confirmation).not.toContain('<a ');
+      expect(confirmation).toContain('&lt;a href=');
+      expect(confirmation).not.toContain('d'.repeat(60));
+      const [confirm] = buttons(tb.telegram.outbox().at(-1));
+      expect(Array.from(confirm?.text ?? '').length).toBeLessThanOrEqual('Link to '.length + 32);
+      await send(callbackUpdate(String(confirm?.callback_data)));
       const html = tb.telegram.lastText();
+      expect(html).toContain('is linked');
       expect(html).not.toContain('<a ');
       expect(html).toContain('&lt;a href=');
       expect(html).not.toContain('d'.repeat(60));
       expect(tb.logs.join('\n')).not.toContain('evil.example');
     });
 
-    it('compte Telegram déjà lié : message dédié', async () => {
+    it('compte Telegram déjà lié : message dédié dès le lien, sans confirmation', async () => {
       tb.api.issueLinkCode(LINK_CODE);
       tb.api.issueLinkCode('ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvu');
-      await send(textUpdate(`/start link_${LINK_CODE}`));
+      await linkWith(LINK_CODE);
       await send(textUpdate('/start link_ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvu'));
       expect(tb.telegram.lastText()).toContain('already linked to another Raijin account');
+      expect(buttons(tb.telegram.outbox().at(-1)).some((button) => button.callback_data)).toBe(false);
     });
 
     it('ref_<code> : parrainage transmis et campagne UTM (D1)', async () => {
@@ -286,7 +355,7 @@ describe('bot en privé', () => {
 
     it('liste des suivis : nom hostile échappé', async () => {
       tb.api.issueLinkCode(LINK_CODE);
-      await send(textUpdate(`/start link_${LINK_CODE}`));
+      await linkWith(LINK_CODE);
       tokenNamesAreHostile = true;
       tb.api.setAnalysis(MINT, makeBotAnalysis({ mint: MINT, name: HOSTILE_TOKEN_NAMES.link, symbol: HOSTILE_TOKEN_NAMES.script }));
       await send(textUpdate(`/watch ${MINT}`));
@@ -307,7 +376,7 @@ describe('bot en privé', () => {
 
     it('/watch, /watchlist, /unwatch avec un compte lié', async () => {
       tb.api.issueLinkCode(LINK_CODE);
-      await send(textUpdate(`/start link_${LINK_CODE}`));
+      await linkWith(LINK_CODE);
       await send(textUpdate(`/watch ${MINT}`));
       expect(tb.telegram.lastText()).toContain('You now watch this token');
       await send(textUpdate(`/watch https://pump.fun/coin/${MINT}`));
@@ -324,7 +393,7 @@ describe('bot en privé', () => {
 
     it('limite de suivis du plan', async () => {
       tb.api.issueLinkCode(LINK_CODE);
-      await send(textUpdate(`/start link_${LINK_CODE}`));
+      await linkWith(LINK_CODE);
       for (const mint of [BOT_FIXTURE_MINTS.safe, BOT_FIXTURE_MINTS.warn, BOT_FIXTURE_MINTS.danger]) await send(textUpdate(`/watch ${mint}`));
       await send(textUpdate(`/watch ${USDC}`));
       expect(tb.telegram.lastText()).toContain('watch limit');
@@ -334,7 +403,7 @@ describe('bot en privé', () => {
       await send(textUpdate('/alerts off'));
       expect(tb.telegram.lastText()).toContain('This needs a linked Raijin account');
       tb.api.issueLinkCode(LINK_CODE);
-      await send(textUpdate(`/start link_${LINK_CODE}`));
+      await linkWith(LINK_CODE);
       await send(textUpdate('/alerts off'));
       expect(tb.api.accounts.get(String(TEST_USER.id))?.alertsEnabled).toBe(false);
       await send(textUpdate('/alerts ON'));
@@ -347,10 +416,32 @@ describe('bot en privé', () => {
       await send(textUpdate('/unlink'));
       expect(tb.telegram.lastText()).toContain('No Raijin account is linked');
       tb.api.issueLinkCode(LINK_CODE);
-      await send(textUpdate(`/start link_${LINK_CODE}`));
+      await linkWith(LINK_CODE);
       await send(textUpdate('/unlink'));
       expect(tb.telegram.lastText()).toContain('Your Raijin account is unlinked');
       expect(tb.api.accounts.get(String(TEST_USER.id))?.linked).toBe(false);
+    });
+
+    it('/forget : données Telegram effacées côté API, cache vidé, réponse dans la langue de l’utilisateur', async () => {
+      tb.api.issueLinkCode(LINK_CODE);
+      await linkWith(LINK_CODE);
+      await send(textUpdate('/lang fr'));
+      await send(textUpdate('/forget'));
+      expect(tb.api.calls.filter((call) => call.method === 'forgetAccount').map((call) => call.args[0])).toEqual([String(TEST_USER.id)]);
+      expect(tb.api.accounts.has(String(TEST_USER.id))).toBe(false);
+      expect(await tb.store.get(`acct:${TEST_USER.id}`)).toBeNull();
+      expect(tb.telegram.lastText()).toContain('Tes données Telegram sont effacées de Raijin');
+      // En groupe : refusé (privé seulement), rien n'est effacé.
+      await send(textUpdate('/forget', { chat: { id: -1_001_234_567_890, type: 'supergroup', title: 'g' } }));
+      expect(tb.api.calls.filter((call) => call.method === 'forgetAccount')).toHaveLength(1);
+    });
+
+    it('mise à jour renvoyée par Telegram (même update_id) : traitée une seule fois', async () => {
+      const update = textUpdate(`/scan ${MINT}`);
+      await send(update);
+      await send(update);
+      expect(scanCalls(tb)).toHaveLength(1);
+      expect(tb.logs.some((line) => line.includes('kind=duplicate'))).toBe(true);
     });
 
     it('/lang fr puis /help en français ; /lang inconnu : mode d’emploi', async () => {
@@ -375,7 +466,7 @@ describe('bot en privé', () => {
 
     it('bot bloqué par l’utilisateur (my_chat_member kicked) : alertes coupées', async () => {
       tb.api.issueLinkCode(LINK_CODE);
-      await send(textUpdate(`/start link_${LINK_CODE}`));
+      await linkWith(LINK_CODE);
       await send(memberUpdate({ id: TEST_USER.id, type: 'private' }, 'member', 'kicked'));
       expect(tb.api.accounts.get(String(TEST_USER.id))?.alertsEnabled).toBe(false);
     });
@@ -392,7 +483,7 @@ describe('bot en privé', () => {
 
     it('« Watch » avec un compte lié', async () => {
       tb.api.issueLinkCode(LINK_CODE);
-      await send(textUpdate(`/start link_${LINK_CODE}`));
+      await linkWith(LINK_CODE);
       await send(callbackUpdate(`w:${MINT}`));
       expect(tb.telegram.sent('answerCallbackQuery').at(-1)?.payload['text']).toBe('You now watch this token. Its alerts arrive here and in the app.');
     });

@@ -21,6 +21,7 @@ import {
   botWatchParamSchema,
   botWatchRequestSchema,
   type BotAccount,
+  type BotLinkPreviewResponse,
   type BotLinkResponse,
   type BotAccountParam,
   type BotAccountUpdateRequest,
@@ -88,6 +89,22 @@ export class InternalBotController {
     return this.accounts.update(params.telegramUserId, body);
   }
 
+  /** `/forget` : efface les données Telegram de l'utilisateur (idempotent). */
+  @Delete('accounts/:telegramUserId')
+  @HttpCode(204)
+  async forget(@Param(new ZodValidationPipe(botAccountParamSchema)) params: BotAccountParam): Promise<void> {
+    await this.accounts.forget(params.telegramUserId);
+  }
+
+  /** `/start link_<code>` : e-mail masqué du compte à relier, code **non consommé** (confirmation dans le bot). */
+  @Post('links/preview')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  previewLink(@Body(new ZodValidationPipe(botLinkRequestSchema)) body: BotLinkRequest): Promise<BotLinkPreviewResponse> {
+    return this.accounts.preview(body);
+  }
+
+  /** Bouton « Confirmer » : code consommé et liaison, dans la même transaction. */
   @Post('links')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')

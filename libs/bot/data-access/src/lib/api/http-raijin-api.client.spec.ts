@@ -82,6 +82,20 @@ describe('HttpRaijinApiClient', () => {
     expect((await rejection(missing.client.link({ code: 'A'.repeat(32), telegramUserId: '424242' }))).code).toBe('INVALID_RESPONSE');
   });
 
+  it('aperçu de liaison (code non consommé) et /forget : routes, contrat, entrée validée', async () => {
+    const preview = { maskedEmail: 'g***@raijinshield.com', expiresAt: '2026-11-26T10:10:00.000Z' };
+    const { client, requests } = fakeServer(() => json(200, preview));
+    expect(await client.previewLink({ code: 'A'.repeat(32), telegramUserId: '424242' })).toEqual(preview);
+    expect(requests[0]).toMatchObject({ method: 'POST', url: `${BASE}/internal/bot/links/preview` });
+    const bad = fakeServer(() => json(200, { maskedEmail: 'x' }));
+    expect((await rejection(bad.client.previewLink({ code: 'A'.repeat(32), telegramUserId: '424242' }))).code).toBe('INVALID_RESPONSE');
+    const forget = fakeServer(() => new Response(null, { status: 204 }));
+    await forget.client.forgetAccount('424242');
+    expect(forget.requests[0]).toMatchObject({ method: 'DELETE', url: `${BASE}/internal/bot/accounts/424242` });
+    expect((await rejection(forget.client.forgetAccount('../links'))).code).toBe('INVALID_REQUEST');
+    expect(forget.requests).toHaveLength(1);
+  });
+
   it('rejette une réponse non conforme', async () => {
     const { client } = fakeServer(() => json(200, { ...ACCOUNT, plan: 'ULTRA' }));
     expect((await rejection(client.link({ code: 'A'.repeat(32), telegramUserId: '424242' }))).code).toBe('INVALID_RESPONSE');

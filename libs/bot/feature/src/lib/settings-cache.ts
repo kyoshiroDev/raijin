@@ -37,6 +37,10 @@ export class SettingsCache {
     await this.store.set(`acct:${account.telegramUserId}`, JSON.stringify(account), BOT_ACCOUNT_CACHE_SECONDS);
   }
 
+  async forgetAccount(telegramUserId: string): Promise<void> {
+    await this.store.delete(`acct:${telegramUserId}`);
+  }
+
   async chat(chatId: string, type: BotChatType): Promise<BotChat> {
     const cached = await this.read(`chat:${chatId}`, botChatSchema);
     if (cached) return cached;
