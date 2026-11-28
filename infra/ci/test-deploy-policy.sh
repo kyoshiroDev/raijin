@@ -489,5 +489,40 @@ expo_case refus "$(tx '["--api=true"]' '[]' '[{"traefik.http.routers.d.service":
 expo_case ok "$(tx '["--api=true","--log.level=INFO"]' '[]' '[{"traefik.http.routers.d.service":"api@internal","traefik.http.routers.d.middlewares":"auth"}]')" "routeur api@internal protégé"
 expo_case ok "$(tx '["--api.insecure=false","--log.level=WARN","--entrypoints.web.forwardedheaders.insecure=true","--accesslog.fields.headers.defaultmode=drop"]' "[\"OVH_APPLICATION_SECRET=$hidden\"]")" "Traefik propre"
 
+echo "== Configuration du bot lue par release.sh (bot_config_ok, sans Docker)"
+# Fonction réelle extraite de release.sh (et env_get de common.sh), évaluée sur des fichiers factices : un bot mal
+# configuré est laissé de côté (retour 1) et aucune valeur n'apparaît dans les messages.
+bot_fn="$work/bot_config_ok.sh"
+{ awk '/^env_get\(\) \{/,/^\}/' "$infra/lib/common.sh"; awk '/^bot_config_ok\(\) \{/,/^\}/' "$infra/release.sh"; } >"$bot_fn"
+grep -q '^bot_config_ok()' "$bot_fn" || ko "bot_config_ok introuvable dans release.sh"
+rb="$(openssl rand -hex 32)" rp="$(openssl rand -hex 32)" rn="$(openssl rand -hex 32)" st="$(openssl rand -hex 32)"
+wh="$(openssl rand -hex 32)"
+bot_case() {  # bot_case <0|1> <libellé> <lignes de infra/.env…>
+  local want="$1" label="$2" got=0
+  shift 2
+  printf '%s\n' "REDIS_PASSWORD=$rp" "$@" >"$work/bot.env"
+  printf 'BOT_SERVICE_TOKEN=%s\n' "$st" >"$work/bot.env.api"
+  ( log() { printf '%s\n' "$*"; }; warn() { log "$@" >&2; }
+    export RAIJIN_ENV_FILE="$work/bot.env" RAIJIN_API_ENV_FILE="$work/bot.env.api"
+    # shellcheck source=/dev/null
+    source "$bot_fn"; bot_config_ok ) >"$work/out" 2>&1 || got=$?
+  if grep -qF -e "$rb" -e "$rp" -e "$rn" -e "$st" -e "$wh" "$work/out"; then ko "bot_config_ok $label : valeur affichée"; fi
+  if [[ "$got" == "$want" ]]; then ok "bot_config_ok $label : $got"; else ko "bot_config_ok $label : $got au lieu de $want ($(head -c 200 "$work/out"))"; fi
+}
+bot_case 0 "mode désactivé (sans token)" "REDIS_BOT_PASSWORD=$rb" "REDIS_BENCH_PASSWORD=$rn"
+bot_case 1 "REDIS_BOT_PASSWORD absent" "REDIS_BENCH_PASSWORD=$rn"
+bot_case 1 "REDIS_BOT_PASSWORD trop court" "REDIS_BOT_PASSWORD=court"
+bot_case 1 "REDIS_BOT_PASSWORD égal à REDIS_PASSWORD" "REDIS_BOT_PASSWORD=$rp"
+bot_case 1 "REDIS_BOT_PASSWORD égal à REDIS_BENCH_PASSWORD" "REDIS_BOT_PASSWORD=$rn" "REDIS_BENCH_PASSWORD=$rn"
+bot_case 0 "token, secret de webhook et jeton de service conformes" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
+  "TELEGRAM_WEBHOOK_SECRET=$wh" "BOT_SERVICE_TOKEN=$st"
+bot_case 1 "token sans TELEGRAM_WEBHOOK_SECRET" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" "BOT_SERVICE_TOKEN=$st"
+bot_case 1 "TELEGRAM_WEBHOOK_SECRET trop court" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
+  "TELEGRAM_WEBHOOK_SECRET=abc" "BOT_SERVICE_TOKEN=$st"
+bot_case 1 "TELEGRAM_WEBHOOK_SECRET avec caractère interdit" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
+  "TELEGRAM_WEBHOOK_SECRET=${wh}!" "BOT_SERVICE_TOKEN=$st"
+bot_case 1 "BOT_SERVICE_TOKEN différent de .env.api" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
+  "TELEGRAM_WEBHOOK_SECRET=$wh" "BOT_SERVICE_TOKEN=$rn"
+
 if (( failures > 0 )); then echo "$failures contrôle(s) en échec."; exit 1; fi
 echo "Politique de déploiement : tous les contrôles sont verts."

@@ -111,12 +111,18 @@ bot_config_ok() {
   local redis
   redis="$(env_get "$RAIJIN_ENV_FILE" REDIS_BOT_PASSWORD)"
   [[ -n "$redis" ]] || return 1
-  if ! [[ "$redis" =~ ^[A-Za-z0-9_-]{24,}$ ]] || [[ "$redis" == "$(env_get "$RAIJIN_ENV_FILE" REDIS_PASSWORD)" ]]; then
-    warn "bot : REDIS_BOT_PASSWORD trop court ou égal à REDIS_PASSWORD dans $RAIJIN_ENV_FILE : raijin-bot non démarré."
+  # Même contrôle que deploy.sh --bot : le démarrage de raijin-redis refuse deux mots de passe égaux (Redis et l'API
+  # tomberaient au prochain redémarrage).
+  if ! [[ "$redis" =~ ^[A-Za-z0-9_-]{24,}$ ]] || [[ "$redis" == "$(env_get "$RAIJIN_ENV_FILE" REDIS_PASSWORD)" ]] \
+    || [[ "$redis" == "$(env_get "$RAIJIN_ENV_FILE" REDIS_BENCH_PASSWORD)" ]]; then
+    warn "bot : REDIS_BOT_PASSWORD trop court ou égal à REDIS_PASSWORD ou à REDIS_BENCH_PASSWORD dans $RAIJIN_ENV_FILE : raijin-bot non démarré."
     return 1
   fi
   if [[ -z "$(env_get "$RAIJIN_ENV_FILE" TELEGRAM_BOT_TOKEN)" ]]; then
     log "bot : TELEGRAM_BOT_TOKEN vide : raijin-bot démarre en mode désactivé (santé seule)."
+  elif ! [[ "$(env_get "$RAIJIN_ENV_FILE" TELEGRAM_WEBHOOK_SECRET)" =~ ^[A-Za-z0-9_-]{32,256}$ ]]; then
+    warn "bot : TELEGRAM_WEBHOOK_SECRET absent ou mal formé (32 à 256 caractères parmi A-Z a-z 0-9 _ -) : raijin-bot non démarré."
+    return 1
   elif [[ "$(env_get "$RAIJIN_ENV_FILE" BOT_SERVICE_TOKEN)" != "$(env_get "$RAIJIN_API_ENV_FILE" BOT_SERVICE_TOKEN)" ]]; then
     warn "bot : BOT_SERVICE_TOKEN diffère entre .env et .env.api : raijin-bot non démarré."
     return 1
