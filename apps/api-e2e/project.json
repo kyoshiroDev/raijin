@@ -8,7 +8,7 @@
   ],
   "targets": {
     "e2e": {
-      "command": "jest --passWithNoTests",
+      "command": "jest --passWithNoTests --runInBand",
       "outputs": [
         "{workspaceRoot}/coverage/{e2eProjectRoot}"
       ],
