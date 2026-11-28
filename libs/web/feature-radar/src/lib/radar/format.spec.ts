@@ -9,6 +9,7 @@ import {
   keyChecks,
   originText,
   pendingText,
+  rugcheckTokenUrl,
   tokenLabel,
   troubledSourcesText,
 } from './format';
@@ -66,5 +67,13 @@ describe('format du radar', () => {
     ];
     expect(findForbiddenRadarWords(texts.join(' \n '))).toEqual([]);
     expect(coverageText(8)).toBe('8 contrôles sur 9');
+  });
+
+  it('lien RugCheck reconstruit depuis le mint validé, null sinon', () => {
+    const item = fakeRadarItem(0);
+    expect(rugcheckTokenUrl(item.mint)).toBe(`https://rugcheck.xyz/tokens/${item.mint}`);
+    for (const bad of ['', 'abc', '../../evil', `${item.mint}?x=1`, 'javascript:alert(1)', '0OIl'.repeat(10)]) {
+      expect(rugcheckTokenUrl(bad)).toBeNull();
+    }
   });
 });

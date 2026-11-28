@@ -218,6 +218,9 @@ const SKELETON_CARDS = [1, 2, 3, 4, 5, 6] as const;
             </li>
           </ul>
         }
+        <p class="text-label text-ink-muted" data-attribution-footer>
+          Contrôles du radar : données RugCheck et DexScreener, lues par Raijin. Chaque carte renvoie vers la page RugCheck du token.
+        </p>
         <p class="text-label text-ink-muted" data-disclaimer-bottom>
           {{ disclaimer }} Raijin informe, il ne recommande aucun token. Les memecoins sont extrêmement risqués : ne mise que ce que tu peux perdre.
         </p>

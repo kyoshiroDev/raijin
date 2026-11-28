@@ -3,12 +3,13 @@ import { RouterLink } from '@angular/router';
 import type { RadarItem } from '@raijin/shared-contracts';
 import { SAFE_VERDICT_REMINDER } from './labels';
 import { RjAddressChip, RjButton, RjCard, RjIcon, RjVerdictBadge } from '@raijin/web-ui';
-import { coverageText, formatFullDate, formatRelative, hasName, keyChecks, originText, pendingText, tokenLabel, tokenSymbol } from './format';
+import { rugcheckTokenUrl, coverageText, formatFullDate, formatRelative, hasName, keyChecks, originText, pendingText, tokenLabel, tokenSymbol } from './format';
 
 /**
  * Carte d'un token du radar : nom et symbole (non fiables, texte), date de découverte, provenance,
  * verdict Raijin (icône + mot) ou « En attente », 5 contrôles clés (icône + mot, « Non vérifié »
- * avec son motif), sources publiques et lien vers l'analyse complète. Aucun prix, volume ni market cap.
+ * avec son motif), mention « Données RugCheck » avec lien vers la page RugCheck du token (reconstruit depuis le mint
+ * validé), autres sources publiques et lien vers l'analyse complète. Aucun prix, volume ni market cap.
  * Pleine hauteur de sa cellule : les cartes d'une même rangée ont la même hauteur.
  */
 @Component({
@@ -97,10 +98,20 @@ import { coverageText, formatFullDate, formatRelative, hasName, keyChecks, origi
         >
           Voir l’analyse complète
         </a>
-        @if (item().sources.length > 0) {
-          <p class="flex flex-wrap items-center justify-center gap-x-4 text-label text-ink-muted" data-sources>
-            <span class="sr-only sm:not-sr-only">Sources :</span>
-            @for (source of item().sources; track source.id) {
+        <div class="flex flex-col items-center text-center text-label text-ink-muted" data-sources>
+          <p class="pt-1" data-attribution>{{ attribution() }}</p>
+          <p class="flex flex-wrap items-center justify-center gap-x-4">
+            @if (rugcheckUrl(); as url) {
+              <a
+                [href]="url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex min-h-11 items-center gap-1 rounded-sm font-medium text-info underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                [attr.aria-label]="'Voir ' + name() + ' sur RugCheck (nouvel onglet)'"
+                data-rugcheck-link
+                >Voir sur RugCheck<rj-icon name="external" [size]="16" /></a>
+            }
+            @for (source of otherSources(); track source.id) {
               <a
                 [href]="source.url"
                 target="_blank"
@@ -110,7 +121,7 @@ import { coverageText, formatFullDate, formatRelative, hasName, keyChecks, origi
                 >{{ source.name }}<rj-icon name="external" [size]="16" /></a>
             }
           </p>
-        }
+        </div>
       </div>
     </rj-card>
   `,
@@ -140,4 +151,10 @@ export class RjRadarItemCard {
   });
   protected readonly coverage = computed(() => coverageText(this.assessed()?.checksEvaluated ?? 0));
   protected readonly checks = computed(() => keyChecks(this.item().assessment));
+  /** Lien RugCheck reconstruit à partir du mint validé (attribution des contrôles). */
+  protected readonly rugcheckUrl = computed(() => rugcheckTokenUrl(this.item().mint));
+  /** Autres sources publiques (DexScreener) : RugCheck est déjà cité par le lien ci-dessus. */
+  protected readonly otherSources = computed(() => this.item().sources.filter((source) => source.id !== 'rugcheck' && source.url !== null));
+  /** Mention d'attribution : RugCheck toujours (source des contrôles), plus les autres sources citées. */
+  protected readonly attribution = computed(() => ['Données RugCheck', ...this.otherSources().map((source) => source.name)].join(' et '));
 }

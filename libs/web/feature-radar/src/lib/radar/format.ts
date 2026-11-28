@@ -1,3 +1,4 @@
+import { mintAddressSchema } from '@raijin/shared-contracts';
 import type {
   AnalysisCheckId,
   RadarAssessment,
@@ -12,6 +13,15 @@ import { ANALYSIS_CHECK_IDS, RADAR_CHECK_STATUS_LABELS, RADAR_DISCOVERY_SOURCE_L
 import { truncateMiddle } from '@raijin/shared-util';
 
 const NBSP = '\u00a0';
+
+/**
+ * Page publique RugCheck d'un token, construite **côté front** à partir du mint validé
+ * (base58, 32–44 caractères) : `null` si le mint est invalide, jamais d'URL reçue telle quelle.
+ */
+export function rugcheckTokenUrl(mint: string): string | null {
+  const parsed = mintAddressSchema.safeParse(mint);
+  return parsed.success ? `https://rugcheck.xyz/tokens/${encodeURIComponent(parsed.data)}` : null;
+}
 
 /** Nombre total de contrôles d'une analyse complète. */
 export const RADAR_TOTAL_CHECKS = ANALYSIS_CHECK_IDS.length;

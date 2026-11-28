@@ -137,6 +137,13 @@ describe('RadarPage', () => {
     expect($$('.bg-thunder')).toHaveLength(0);
     expect(host().textContent).not.toMatch(/\$|volume|market cap|prix/i);
     expect($('[data-end]')?.textContent).toContain('hors du radar');
+    // Attribution RugCheck : mention texte + lien explicite par token, reconstruit depuis le mint.
+    expect($$('[data-attribution]').map((s) => s.textContent?.trim())).toEqual(page.items.map(() => 'Données RugCheck et DexScreener'));
+    const rugcheck = $$('[data-rugcheck-link]');
+    expect(rugcheck.map((a) => a.getAttribute('href'))).toEqual(page.items.map((item) => `https://rugcheck.xyz/tokens/${item.mint}`));
+    expect(rugcheck.every((a) => a.getAttribute('target') === '_blank' && a.getAttribute('rel')?.includes('noopener') && a.getAttribute('rel')?.includes('noreferrer'))).toBe(true);
+    expect(rugcheck.every((a) => a.textContent?.includes('Voir sur RugCheck') && a.getAttribute('aria-label')?.includes('nouvel onglet'))).toBe(true);
+    expect($('[data-attribution-footer]')?.textContent).toContain('données RugCheck');
     expect(findForbiddenRadarWords(allTexts(host()))).toEqual([]);
   });
 
