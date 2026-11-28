@@ -373,7 +373,7 @@ RADAR_RETENTION_DAYS=7
 #   jeton de service et du nom du bot. Tout est facultatif tant que le bot n'existe pas : sans
 #   TELEGRAM_BOT_TOKEN, le bot ne démarre qu'en BOT_TRANSPORT=fake en local, et en mode désactivé en
 #   production (santé seule, aucun appel sortant) ; sans BOT_SERVICE_TOKEN côté API, les routes
-#   /api/v1/internal/bot/* répondent 404 et le bouton « Connect Telegram » est masqué.
+#   /api/v1/internal/bot/* répondent 404 et le bouton « Connecter Telegram » est masqué.
 #   VPS : section « Bot Telegram » de infra/.env (bloc « Production (VPS) » plus bas) + BOT_SERVICE_TOKEN et
 #   TELEGRAM_BOT_USERNAME dans infra/.env.api.
 # ---------------------------------------------------------------------

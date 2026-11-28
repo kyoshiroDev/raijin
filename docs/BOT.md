@@ -85,7 +85,7 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
   panne API → message neutre, jamais de crash (le middleware d'erreur grammY journalise et répond).
 
 ## 6. Liaison de compte et quotas
-1. App, écran Compte : « Connect Telegram » → `POST /api/v1/telegram/link-code` → deep link
+1. App, écran Compte : « Connecter Telegram » → `POST /api/v1/telegram/link-code` → deep link
    `https://t.me/<TELEGRAM_BOT_USERNAME>?start=link_<code>` (32 car. base64url, 192 bits, haché SHA-256 en base,
    usage unique, 10 min, lié à l'utilisateur ; un nouveau code invalide le précédent).
 2. Bot : `/start link_<code>` → `POST internal/bot/links/preview` (code **non consommé** ; réponse

@@ -61,8 +61,11 @@ DexScreener espacés de 2 s et 6 rapports RugCheck espacés de 4 s, aucun 429 ob
 
 CGU : DexScreener (API Terms) autorise l'usage commercial, licence révocable, interdit de **mettre l'API à
 disposition de tiers** : le radar n'expose que des données dérivées (verdict, contrôles) à des utilisateurs
-connectés, jamais un flux brut ni une API publique. CGU RugCheck : page en SPA non lisible sans navigateur →
-vérification par ops-chrome (tâche R9, lecture seule). Toute réponse externe reste **hostile** (ARCHITECTURE §9.8) :
+connectés, jamais un flux brut ni une API publique. CGU RugCheck : vérifiées par ops-chrome le 2026-11-28
+(docs/OPS-LOG.md, section « 2026-11-28 — CGU RugCheck ») : conclusion **« non précisé »** (certificat de rugcheck.xyz
+expiré, API sans conditions publiées). En attendant : attribution « Données RugCheck » + lien par token sur le radar
+(`3298054`, `0fe4137`) et coupe-circuit `RADAR_ENABLED`. Décision finale (relecture des CGU quand le site répond, ou
+autorisation écrite) laissée à l'utilisateur : voir « À brancher » de docs/PROGRESS.md. Toute réponse externe reste **hostile** (ARCHITECTURE §9.8) :
 Zod tolérant (`lenientArray`), textes nettoyés (`sanitizeUntrustedText`), URLs reconstruites côté serveur à partir
 du mint/de la paire validés (jamais copiées d'une réponse), aucune image affichée (les champs `icon`, `header`,
 `openGraph`, `links`, `description` de DexScreener sont **ignorés**).

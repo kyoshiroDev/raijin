@@ -230,7 +230,7 @@ export interface AppConfig {
     readonly serviceToken: string | null;
     /** `TELEGRAM_BOT_USERNAME` sans « @ » ; `null` : deep link impossible. */
     readonly username: string | null;
-    /** Jeton et identifiant présents : bouton « Connect Telegram » affiché. */
+    /** Jeton et identifiant présents : bouton « Connecter Telegram » affiché. */
     readonly available: boolean;
     /** Analyses par jour d'un utilisateur Telegram non lié (sujet de quota `telegram`). */
     readonly unlinkedAnalysesPerDay: number;
