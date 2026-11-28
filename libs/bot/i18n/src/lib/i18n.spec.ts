@@ -68,6 +68,10 @@ describe('catalogues en.json / fr.json', () => {
       for (const lang of BOT_LANGS) expect(() => tPlain(lang, key, { email: 'g•••@gmail.com' })).not.toThrow();
     }
     expect(tPlain('fr', 'button.link_confirm', { email: 'g•••@gmail.com' })).toBe('Confirmer la liaison à g•••@gmail.com');
+    // Demande de confirmation : invitation à annuler si l'adresse n'est pas la sienne (EN/FR), e-mail échappé.
+    expect(t('fr', 'link.confirm', { email: '<i>x</i>' })).toContain('<b>&lt;i&gt;x&lt;/i&gt;</b>');
+    expect(t('fr', 'link.confirm', { email: 'g•••@gmail.com' })).toMatch(/\nCe n’est pas ton adresse \? Appuie sur Annuler\.$/);
+    expect(t('en', 'link.confirm', { email: 'g•••@gmail.com' })).toMatch(/\nNot your address\? Tap Cancel\.$/);
     expect(tPlain('en', 'button.link_cancel')).toBe('Cancel');
   });
 

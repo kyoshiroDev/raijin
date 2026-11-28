@@ -106,6 +106,12 @@ describe('contrats du bot Telegram', () => {
     expect(maskBotEmail('x.y+z@sous.domaine.fr')).toBe('x•••@s•••.fr');
     expect(maskBotEmail('a@gmail.com.')).toBe('a•••@gmail.com');
     expect(maskBotEmail('a@intranet')).toBe('a•••@i•••');
+    // Domaine pathologique (10 000 points, avec ou sans lettre finale) : borné à 255 unités, traitement linéaire.
+    const started = performance.now();
+    expect(maskBotEmail(`a@${'.'.repeat(10_000)}`)).toBe('a•••@•••');
+    expect(maskBotEmail(`a@${'.'.repeat(10_000)}x`)).toBe('a•••@•••');
+    expect(maskBotEmail(`a@x${'.'.repeat(10_000)}`)).toBe('a•••@x•••');
+    expect(performance.now() - started).toBeLessThan(50);
     // Longueur fixe : 1, 2 ou 60 caractères donnent le même masque.
     expect(maskBotEmail('a@b.fr')).toBe('a•••@b•••.fr');
     expect(maskBotEmail('ab@b.fr')).toBe('a•••@b•••.fr');

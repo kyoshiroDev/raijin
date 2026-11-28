@@ -92,7 +92,9 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
    `botLinkPreviewResponseSchema` : `maskedEmail` de longueur fixe : première lettre + `•••`, domaine en clair pour un fournisseur public
    (`BOT_PUBLIC_EMAIL_DOMAINS` : gmail.com, outlook.fr, orange.fr…), sinon masqué à son tour avec l'extension
    (`g•••@gmail.com`, `g•••@r•••.com`) ; `expiresAt`) → message « Relier ce compte Telegram au
-   compte Raijin g•••@gmail.com ? » avec deux boutons « Confirmer la liaison à g•••@gmail.com » (`l:<jeton>`) et « Annuler »
+   compte Raijin g•••@gmail.com ? », suivi d'une ligne « Ce n'est pas ton adresse ? Appuie sur Annuler. » (EN :
+   « Not your address? Tap Cancel. », clé i18n `link.confirm`, gabarit de confiance, seul l'e-mail est un paramètre
+   échappé) avec deux boutons « Confirmer la liaison à g•••@gmail.com » (`l:<jeton>`) et « Annuler »
    (`n:<jeton>`). Le jeton (16 octets aléatoires) n'est valable que pour l'utilisateur et le chat privé qui ont ouvert
    le lien, une seule fois, 5 min au plus (`BOT_LINK_CONFIRM_TTL_SECONDS`, jamais au-delà de l'expiration du code) ;
    l'état Redis (`raijin-bot:link:confirm:<empreinte>`) est scellé en AES-256-GCM par une clé dérivée du jeton : ni le
@@ -167,7 +169,10 @@ venus du bot). Détail à ajouter dans docs/ANALYTICS.md (admin-analytics).
   (réponse neutre, 200 au webhook), réservation **gardée**. Seule une erreur qui échappe au boundary (middleware de
   requête, Redis…) annule la réservation (`releaseUpdate`), et seulement si aucune écriture n'a abouti côté API
   (`ctx.raijin.committed` : analyse décomptée du quota, suivi, liaison, réglage…) : un renvoi ne rejoue jamais une
-  commande à moitié faite. Livraison des alertes : « au moins une fois » (voir docs/SECURITY.md §18).
+  commande à moitié faite. Portée de `releaseUpdate` : en webhook, le dispatcher répond 200 dès l'acceptation (avant
+  le traitement) et garde l'`update_id` dans sa mémoire (`seen`) ; en polling, l'offset avance. Telegram ne renvoie
+  donc pratiquement jamais une mise à jour en échec : la libération ne vaut que pour un renvoi après crash ou
+  redémarrage du bot (mise à jour non acquittée relivrée à un nouveau processus). Livraison des alertes : « au moins une fois » (voir docs/SECURITY.md §18).
 - Données hostiles : nom, symbole, raisons issues de sources, titre de groupe, prénom de l'utilisateur ne sont
   **jamais** insérés sans échappement HTML ; aucun lien construit depuis des métadonnées de token ; le titre
   du groupe n'est pas stocké.

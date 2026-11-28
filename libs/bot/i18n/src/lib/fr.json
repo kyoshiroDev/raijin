@@ -70,7 +70,7 @@
   "link.success": "Ton compte Raijin <b>{email}</b> est relié. Les alertes de tes tokens suivis arrivent aussi ici : envoie /alerts off pour les couper.\nCe n’est pas ton compte ? Envoie /unlink tout de suite.",
   "link.invalid": "Ce lien n’est plus valide. Génère-en un nouveau depuis l’écran Compte de l’app Raijin.",
   "link.already_linked": "Ce compte Telegram est déjà relié à un autre compte Raijin. Envoie d’abord /unlink.",
-  "link.confirm": "Relier ce compte Telegram au compte Raijin <b>{email}</b> ?\nConfirme seulement si c’est le tien : ce que tu suis et les alertes que tu reçois ici appartiendraient à ce compte. Cette demande expire dans 5 min.",
+  "link.confirm": "Relier ce compte Telegram au compte Raijin <b>{email}</b> ?\nConfirme seulement si c’est le tien : ce que tu suis et les alertes que tu reçois ici appartiendraient à ce compte. Cette demande expire dans 5 min.\nCe n’est pas ton adresse ? Appuie sur Annuler.",
   "link.cancelled": "Liaison annulée. Rien n’a changé.",
   "link.confirm_expired": "Cette confirmation n’est plus valide. Rouvre le lien depuis l’écran Compte de l’app Raijin.",
 

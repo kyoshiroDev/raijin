@@ -134,6 +134,9 @@ const MASK_TLD_MAX_CHARS = 24;
  */
 export const BOT_MASKED_EMAIL_MAX_LENGTH = 64;
 
+/** Longueur maximale du domaine examiné par `maskBotEmail` (unités UTF-16, longueur DNS maximale). */
+const BOT_EMAIL_DOMAIN_MAX_LENGTH = 255;
+
 /** Première lettre (point de code) suivie du masque fixe ; vide → masque seul. */
 function maskPart(value: string): string {
   const first = Array.from(value)[0] ?? '';
@@ -151,7 +154,12 @@ function maskPart(value: string): string {
 export function maskBotEmail(email: string): string {
   const at = email.lastIndexOf('@');
   const local = at > 0 ? email.slice(0, at) : '';
-  const domain = (at >= 0 ? email.slice(at + 1) : '').toLowerCase().replace(/\.+$/, '');
+  // Domaine borné à 255 unités (longueur DNS maximale) avant tout traitement, puis points finaux retirés par une boucle
+  // linéaire : pas de regex `/\.+$/` sur une entrée non bornée (coût quadratique sur une suite de points).
+  let domain = (at >= 0 ? email.slice(at + 1, at + 1 + BOT_EMAIL_DOMAIN_MAX_LENGTH) : '').toLowerCase();
+  let end = domain.length;
+  while (end > 0 && domain.charCodeAt(end - 1) === 0x2e) end -= 1;
+  domain = domain.slice(0, end);
   if (BOT_PUBLIC_EMAIL_DOMAINS.has(domain)) return `${maskPart(local)}@${domain}`;
   const dot = domain.lastIndexOf('.');
   const tld = dot > 0 ? Array.from(domain.slice(dot + 1)).slice(0, MASK_TLD_MAX_CHARS).join('') : '';

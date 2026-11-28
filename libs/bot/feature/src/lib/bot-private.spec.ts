@@ -96,6 +96,7 @@ describe('bot en privé', () => {
       await send(textUpdate(`/start link_${LINK_CODE}`));
       // Rien n'est lié avant la confirmation : l'e-mail masqué du compte cible est montré avec deux boutons.
       expect(tb.telegram.lastText()).toContain('Link this Telegram account to the Raijin account <b>g•••@gmail.com</b>?');
+      expect(tb.telegram.lastText()).toContain('\nNot your address? Tap Cancel.');
       expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
       expect(tb.api.accounts.get(String(TEST_USER.id))?.linked).toBe(false);
       const [confirm, cancel] = buttons(tb.telegram.outbox().at(-1));

@@ -176,6 +176,12 @@ export class BotState {
    * Annule la réservation d'un `update_id` (Redis et repli mémoire) : un renvoi de Telegram sera alors traité au lieu
    * d'être écarté comme doublon. À n'appeler que pour une erreur survenue **avant tout effet de bord** (rien d'écrit côté
    * API) : sinon le renvoi rejouerait la commande (double quota, double suivi, double réponse). Voir `dedupeMiddleware`.
+   *
+   * Portée réelle : en webhook, `UpdateDispatcher` répond 200 dès l'acceptation (avant le traitement) et garde
+   * l'`update_id` dans `seen` ; en polling, l'offset avance. Telegram ne renvoie donc pratiquement jamais une mise à
+   * jour dont le traitement a échoué : libérer la réservation ne sert qu'à un renvoi après crash ou redémarrage du bot
+   * (mise à jour reçue mais non acquittée, puis relivrée à un nouveau processus dont `seen` est vide). Le mécanisme
+   * est gardé pour ce cas.
    */
   async releaseUpdate(updateId: number): Promise<void> {
     this.recentUpdates.delete(updateId);
