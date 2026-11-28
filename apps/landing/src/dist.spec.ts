@@ -5,6 +5,8 @@ import { join, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { DISCLAIMER } from './lib/content';
+import { findGluedWords } from './lib/glued-words';
+import { EDITOR } from './lib/legal';
 import { STATIC_PAGES } from './lib/pages';
 import { formatPrice } from './lib/pricing';
 import { canonicalUrl, SITE_URL } from './lib/seo';
@@ -55,11 +57,18 @@ const APP_PATHS = ['/compte/inscription', '/compte/connexion', '/analyse'];
 /** Mots et symboles interdits par la charte (BRAND.md, PROMPT.md §2). */
 const FORBIDDEN = [/\bx10\b/i, /\bmoon\b/i, /\bgems?\b/i, /achète/i, /opportunité/i, /signal d['’]achat/i, /🚀/u, /💰/u];
 
+/** Texte visible, espaces insécables (typographie française du build) ramenées à des espaces. */
 function visibleText(doc: Document): string {
+  return rawVisibleText(doc).replace(/\u00a0/g, ' ');
+}
+
+function rawVisibleText(doc: Document): string {
   const clone = doc.body.cloneNode(true) as HTMLElement;
   for (const script of clone.querySelectorAll('script, style')) script.remove();
   return clone.textContent ?? '';
 }
+
+const plain = (text: string | null | undefined) => (text ?? '').replace(/\u00a0/g, ' ').trim();
 
 describe('build : pages et SEO', () => {
   it('produit toutes les pages attendues', () => {
@@ -199,10 +208,10 @@ describe('build : liens', () => {
 describe('build : contenu', () => {
   it('la mention légale figure dans le pied de page de chaque page et dans le contenu de la page Tarifs', () => {
     for (const page of pages) {
-      expect(page.doc.querySelector('footer [data-disclaimer]')?.textContent?.trim(), page.path).toBe(DISCLAIMER);
+      expect(plain(page.doc.querySelector('footer [data-disclaimer]')?.textContent), page.path).toBe(DISCLAIMER);
     }
     const tarifs = pages.find((page) => page.path === '/tarifs') as Page;
-    expect(tarifs.doc.querySelector('main [data-disclaimer]')?.textContent?.trim()).toBe(DISCLAIMER);
+    expect(plain(tarifs.doc.querySelector('main [data-disclaimer]')?.textContent)).toBe(DISCLAIMER);
   });
 
   it('les prix affichés sur l’accueil et les tarifs sont ceux du catalogue', () => {
@@ -215,15 +224,40 @@ describe('build : contenu', () => {
     }
   });
 
-  it('les pages légales affichent « À compléter » au lieu d’une identité', () => {
+  it('les pages légales affichent l’identité de l’éditeur (seul le médiateur reste « À compléter »)', () => {
     for (const path of ['/mentions-legales', '/cgu', '/confidentialite']) {
       const doc = (pages.find((page) => page.path === path) as Page).doc;
-      expect(doc.querySelectorAll('[data-legal-todo]').length, path).toBeGreaterThan(0);
+      const text = visibleText(doc);
+      for (const value of [EDITOR.name, EDITOR.address, EDITOR.contactEmail]) expect(text, path).toContain(value);
+      expect(text, path).not.toMatch(/293 B|mytradingcoach|conseil en stratégie/i);
+      expect(doc.querySelectorAll('[data-legal-todo]').length, path).toBe(path === '/cgu' ? 1 : 0);
+    }
+    const legal = visibleText((pages.find((page) => page.path === '/mentions-legales') as Page).doc);
+    for (const value of [EDITOR.siren, EDITOR.siret, EDITOR.publicationDirector, 'OVH SAS', 'Roubaix']) {
+      expect(legal).toContain(value);
     }
     const privacy = visibleText((pages.find((page) => page.path === '/confidentialite') as Page).doc);
     for (const word of ['rj_consent', 'rj_attr', '_ga', 'sessionStorage', 'Stripe', 'Resend', 'Helius', 'CNIL']) {
       expect(privacy).toContain(word);
     }
+  });
+
+  it.each(pages.map((page) => [page.path, page] as const))('%s : aucun mot collé à un lien, une expression ou une parenthèse', (_, page) => {
+    expect(findGluedWords(page.html)).toEqual([]);
+  });
+
+  it.each(pages.map((page) => [page.path, page] as const))('%s : espace insécable avant « : ; ? ! » et autour des guillemets', (_, page) => {
+    const clone = page.doc.body.cloneNode(true) as HTMLElement;
+    for (const node of clone.querySelectorAll('script, style, pre, code, svg')) node.remove();
+    const text = clone.textContent ?? '';
+    expect(text.match(/.{0,30}(?: [:;?!»]|« )(?=[\s\u00a0)\].,…»]|$).{0,10}/gmu) ?? []).toEqual([]);
+  });
+
+  it('mentions légales : « assistance : » et le SIRET ne se coupent pas', () => {
+    const legal = pages.find((page) => page.path === '/mentions-legales') as Page;
+    expect(rawVisibleText(legal.doc)).toContain('assistance\u00a0:');
+    const siret = [...legal.doc.querySelectorAll('.whitespace-nowrap')].map((node) => node.textContent);
+    expect(siret).toContain(EDITOR.siret);
   });
 
   it('aucun mot interdit dans les pages ni dans les contenus sources', () => {
