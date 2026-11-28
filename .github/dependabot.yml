@@ -27,6 +27,12 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: chore(infra)
+    ignore:
+      # Majeures exclues : Postgres 17 -> 19 a cassé la pile de prod (une majeure de Postgres exige une
+      # migration des données, pg_upgrade ou dump/restore) et Node doit rester aligné sur `.nvmrc`.
+      # Les mises à jour mineures, correctives et de digest restent proposées.
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: docker-compose
     directory: /infra
     target-branch: dev
@@ -37,3 +43,9 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: chore(infra)
+    ignore:
+      # Majeures exclues : Postgres 17 -> 19 a cassé la pile de prod (une majeure de Postgres exige une
+      # migration des données, pg_upgrade ou dump/restore) et Node doit rester aligné sur `.nvmrc`.
+      # Les mises à jour mineures, correctives et de digest restent proposées.
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
