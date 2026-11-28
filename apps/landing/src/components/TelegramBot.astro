@@ -16,8 +16,8 @@ const placement: TelegramPlacement = variant === 'full' ? 'landing-faq' : 'landi
 const href = telegramBotHref(placement);
 const headingId = `telegram-${variant}-title`;
 const commands = [
-  { cmd: '/scan', text: "suivi de l'adresse ou du lien d'un token : verdict, raisons principales et lien vers l'analyse complète." },
-  { cmd: '/watch', text: "suit un token depuis Telegram (compte relié, limites de ton plan)." },
+  { cmd: '/scan', text: "analyse ponctuelle d'un token à partir de son adresse ou d'un lien : verdict, raisons principales et lien vers l'analyse complète." },
+  { cmd: '/watch', text: "ajoute un token à tes suivis pour recevoir ses alertes (en privé, compte relié, limites de ton plan). /unwatch le retire, /watchlist les liste." },
   { cmd: '/alerts', text: 'active ou coupe les alertes dans Telegram.' },
   { cmd: '/pro', text: "présente le plan Pro et l'essai de 7 jours." },
   { cmd: '/help', text: 'liste les commandes et rappelle comment lire un verdict.' },
