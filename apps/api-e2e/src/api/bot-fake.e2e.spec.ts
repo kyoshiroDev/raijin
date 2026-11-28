@@ -1,4 +1,4 @@
-import { AUTH_EMAIL_LINK_PATHS, alertListResponseSchema, telegramLinkCodeResponseSchema, telegramLinkStatusSchema, watchListResponseSchema } from '@raijin/shared-contracts';
+import { AUTH_EMAIL_LINK_PATHS, alertListResponseSchema, maskBotEmail, telegramLinkCodeResponseSchema, telegramLinkStatusSchema, watchListResponseSchema } from '@raijin/shared-contracts';
 import axios from 'axios';
 import Redis from 'ioredis';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -143,6 +143,16 @@ async function waitSent(match: (entry: SentEntry) => boolean, from: number, time
   throw new Error(`Aucun envoi du bot pour ${what} ; reçus : ${JSON.stringify(all.slice(from).map((e) => ({ m: e.method, c: e.chat_id, t: e.text?.slice(0, 80), f: e.failed })))}`);
 }
 
+/**
+ * E-mail masqué tel qu'affiché dans le bouton « Confirmer » : masquage du contrat (`maskBotEmail`), puis troncature à
+ * 32 caractères avec « … » (copie de `LINK_BUTTON_EMAIL_MAX_LENGTH` et de `cleanHostileText`, libs/bot : hors des
+ * frontières d'api-e2e). Adresses ASCII de test : un caractère = un graphème.
+ */
+function linkButtonEmail(masked: string): string {
+  const max = 32;
+  return masked.length <= max ? masked : `${masked.slice(0, max - 1).trimEnd()}…`;
+}
+
 const toUser = (entry: SentEntry) => String(entry.chat_id) === TG_USER;
 const toGroup = (entry: SentEntry) => String(entry.chat_id) === TG_GROUP;
 const buttons = (entry: SentEntry) => entry.reply_markup?.inline_keyboard?.flat() ?? [];
@@ -243,7 +253,7 @@ describe('Bot Telegram en mode fake contre l’API réelle (base raijin_bot)', (
     const ask = await say(`/start ${payload}`, (entry) => toUser(entry) && (entry.text ?? '').includes('Relier ce compte Telegram'));
     expect(telegramLinkStatusSchema.parse((await user.client.get('/telegram/link')).data)).toMatchObject({ linked: false });
     const confirm = buttons(ask).find((button) => button.callback_data?.startsWith('l:'));
-    expect(confirm?.text).toMatch(/^Confirmer la liaison à .\*\*\*@/);
+    expect(confirm?.text).toBe(`Confirmer la liaison à ${linkButtonEmail(maskBotEmail(user.email))}`);
     const before = (await sent()).length;
     await axios.post(`${FAKE}/_raijin/click`, { data: confirm?.callback_data });
     const reply = await waitSent((entry) => toUser(entry) && (entry.text ?? '').includes('relié'), before, 20_000, 'confirmation de liaison');
