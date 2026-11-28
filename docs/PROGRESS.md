@@ -14,7 +14,7 @@
 
 - ~~`.env.example`~~ : fait (créé par toi, commité `2289dc9`).
 
-## Statut : v1.0 fusionnée dans main (PR #1) ; v1.1 (radar + bot) intégrée à dev et vérifiée — mise en ligne en attente des actions de l'utilisateur (phases 1 à 9 terminées ; 8 ter reportée faute de comptes)
+## Statut : v1.0 dans main (PR #1) ; v1.1 (radar + bot) VALIDÉE (tour 3), PR ouverte vers main — mise en ligne en attente des actions de l'utilisateur
 
 ## Compréhension et plan (10 lignes)
 1. Raijin Shield : SaaS anti-rug pour memecoins Solana ; on colle un mint, on obtient Sain / Prudence / Danger, sourcé et déterministe.
@@ -541,3 +541,4 @@
 - Corrections du tour 2 v1.1 : `70897be` (docs « Connecter Telegram », RADAR.md §2 CGU RugCheck), `469291a` (landing : libellé, bouton à 320 px), `696d4ac` (23 captures Telegram de la landing refaites), `29e027a` (audit 10 M1 et M2), `c8f3585` (audit 10 M3 : ignore limité à postgres/node ; `pnpm audit --prod --audit-level=high` déjà présent dans le job `verifier`).
 - **Audit 11 (security-reviewer) sur 46df0a9..696d4ac** : 0 critique, 0 important, 3 mineurs (m1 `releaseUpdate` ne sert qu'après un crash : à documenter ; m2 regex sans borne sur le domaine dans `maskBotEmail` ; m3 ajouter « Ce n'est pas ton adresse ? Annule » à la confirmation). En cours : telegram-bot.
 - Audit 11 corrigé `b92bf62` (telegram-bot). Vérifications : CI push 46185948875 verte et e2e 46187201446 vert (tous les jobs) sur `696d4ac`.
+- **Relecture finale v1.1, tour 3** (`6cf0bd4`) : **VALIDÉE**. PR `dev → main` « Raijin Shield v1.1 — radar et bot Telegram » ouverte par l'orchestrateur (jamais fusionnée par lui).

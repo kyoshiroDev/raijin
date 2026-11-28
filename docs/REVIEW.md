@@ -1,4 +1,50 @@
-VERDICT : REFUSÉ
+VERDICT : VALIDÉ
+
+# v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 3)
+
+Relecture indépendante du 2026-11-28, branche `dev`, **commit `6cf0bd4`** (arbre propre, identique à `origin/dev`). Périmètre : `git diff origin/main..dev` (596 fichiers), dont les 11 commits `0ebee77..6cf0bd4` postérieurs au tour 2 (48 fichiers, +361/−113). Cahier des charges : `PROMPT.md`, `docs/prompts/telegram-bot.md`, `docs/RADAR.md`. Le relecteur n'a modifié aucune ligne de code ; il n'a écrit que cette section. Exécutions lourdes faites en CI (machine locale à court de mémoire), toutes sur le HEAD `6cf0bd4`.
+
+## Corrections exigées
+
+Aucune.
+
+## Points EN ATTENTE (compte manquant ou action de l'utilisateur) — à reprendre dans le corps de la PR
+
+| Point | Simulation testée | Branchement documenté |
+|---|---|---|
+| Bot Telegram réel (BotFather `RaijinShieldBot` + bot de dev, `TELEGRAM_BOT_TOKEN`, puis secrets générés : `TELEGRAM_WEBHOOK_SECRET`, `BOT_SERVICE_TOKEN`, `BOT_LOG_SALT`, `REDIS_BOT_PASSWORD`) | mode fake : `apps/bot/src/app/app.spec.ts`, `apps/api-e2e/src/api/bot-fake.e2e.spec.ts` (api-e2e 11 suites / 97 tests, run 46188925717 sur `6cf0bd4`) ; transport désactivé sans token | `docs/BOT.md` §12, `docs/DEPLOY.md`, `docs/SECRETS-CHECKLIST.md` ; 4 étapes BotFather en tête de `PROGRESS.md` (ACTION REQUISE) |
+| Landing : bouton vers le bot (si `TELEGRAM_BOT_USERNAME` au build) | `apps/landing/src/lib/telegram-links.spec.ts` ; captures « avec bot » / « sans bot » | `docs/BOT.md`, `docs/DEPLOY.md` |
+| CGU RugCheck pour l'usage payant du radar (rugcheck.xyz au certificat expiré le 2026-11-28 ; décision ou autorisation écrite à obtenir par l'utilisateur) | attribution « Données RugCheck » + lien par token (`format.spec.ts`, `radar.page.spec.ts`, `radar.flow.spec.ts`) ; coupe-circuit `RADAR_ENABLED` | `docs/RADAR.md` §2 (désormais à jour), `docs/OPS-LOG.md` 2026-11-28, ligne « Radar v1.1 » de « À brancher » |
+| Points EN ATTENTE de la v1.0 (Resend, B2, UptimeRobot, Sentry, Google après mise en ligne, secrets du VPS, mentions légales) | inchangés | section v1.0 ci-dessous |
+
+## Corrections du tour 2 : vérification
+
+| Correction exigée au tour 2 | Statut | Preuve |
+|---|---|---|
+| 1. Audit du lot `d0e8170..46df0a9` consigné | OK | Audit 10 (`PROGRESS.md` l. 540) : 0 critique, 0 important, 3 mineurs ; corrigés `29e027a` (M1 `update_id` libéré seulement sans effet de bord, M2 masque `g•••@` de longueur fixe, domaine en clair pour les seuls fournisseurs publics) et `c8f3585` (M3 : ignore Dependabot limité à `postgres`/`node` ; `pnpm audit --prod --audit-level=high` dans `.github/workflows/ci.yml` l. 64). Audit 11 sur `46df0a9..696d4ac` (l. 542) : 0 critique, 0 important, 3 mineurs, corrigés `b92bf62`. Ce dernier commit (8 fichiers, +35/−5 : domaine borné à 255 unités et points finaux retirés par boucle linéaire dans `maskBotEmail`, ligne « Ce n'est pas ton adresse ? Appuie sur Annuler. », commentaire de portée de `releaseUpdate`) n'a pas de réaudit : conformément à `CLAUDE.md` §4 (seuls les points critiques et importants sont réaudités), le relecteur l'a relu lui-même ligne à ligne : aucune régression, tests ajoutés (`bot.spec.ts` sur 10 000 points, `i18n.spec.ts`, `bot-private.spec.ts`) |
+| 2. « Connect Telegram » → « Connecter Telegram », captures refaites | OK | `469291a` (`apps/landing/src/components/TelegramBot.astro` l. 60), `70897be` (`docs/BOT.md` l. 88, `docs/ENV.md` l. 376, `libs/api/core/src/lib/config/app-config.ts` l. 233) ; `git grep "Connect Telegram"` ne renvoie plus que le cahier des charges d'origine `docs/prompts/telegram-bot.md` l. 48 (entrée, non modifiable). `696d4ac` : 23 captures `landing-*-telegram-*` refaites ; les 2 non modifiées (`landing-faq-ancre-telegram-avec-bot-320`, `…-sans-bot-390`) cadrent le haut de section, sans le libellé (vérifié visuellement) |
+| 3. `docs/RADAR.md` §2 | OK | `70897be` : CGU RugCheck « vérifiées par ops-chrome le 2026-11-28 », conclusion « non précisé », renvoi vers `OPS-LOG.md` et « À brancher », attribution `3298054`/`0fe4137`, coupe-circuit |
+
+## Tableau point par point (v1.1, tour 3)
+
+| # | Point | Statut | Preuve |
+|---|---|---|---|
+| R.1-R.4 | Radar (ordre par découverte, Pro/essai seulement, sans Helius, vocabulaire interdit, mention légale, attribution RugCheck) | OK | aucun changement de code radar depuis le tour 2 ; `radar.flow.spec.ts` vert dans run 46188925717 |
+| B.1-B.9 | Bot (commandes, légendes, groupes, liaison avec confirmation et « Annuler », alertes, architecture, sécurité, mesures, compose) | OK | changements `29e027a`/`b92bf62` couverts : `create-bot.spec.ts` (+74 lignes : `update_id` gardé après effet de bord), `bot-private.spec.ts` (boutons Confirm/Cancel, liaison forcée annulée sans effet), `bot.spec.ts` (masque fixe), `i18n.spec.ts` ; api-e2e `bot-fake` vert |
+| 2.1 | `nx run-many -t lint typecheck test build` | OK | CI push `6cf0bd4` (run 46188825563) : `nx affected` depuis `bff3eb1` (dans `main`) → « Successfully ran targets lint, typecheck, test, build for 52 projects and 3 tasks » ; infra et gitleaks verts |
+| 2.2 | e2e API, web, banc, responsive, axe | OK | run 46188925717 sur `6cf0bd4` : api-e2e 11 suites / 97 tests, visuel 236, reste 242 (+2 instables passés au 2e essai, hors v1.1 : `admin.flow.spec.ts:72` inactivité 30 min, `watch.flow.spec.ts:207` push en service worker), parcours 43, responsive 425 + 424, banc 79 |
+| 2.3 | Lighthouse mobile ≥ 95 | OK | run 46189901747 sur `6cf0bd4` : `/analyse` 100, `/analyse/<BONK>` 99, `/t/<BONK>` 100, `/radar` 97, landing `/`, `/tarifs`, `/guides/rug-pull-solana` 100 ; Access./BP/SEO 100 partout |
+| 2.4 | Images Docker | OK | run 46172939938 (`f564894`) vert ; `git diff f564894..dev` sur `infra/`, Dockerfiles, `project.json` d'api/bot, `pnpm-lock.yaml`, `package.json` : vide ; build des apps vert dans 46188825563 |
+| 3 | Captures et élégance | OK | relues : `landing-faq-telegram-avec-bot-320`, `landing-faq-ancre-telegram-avec-bot-320`, `landing-faq-telegram-sans-bot-1440`, `landing-accueil-telegram-avec-bot-320`. Libellé « Connecter Telegram » correct ; bouton jaune « Ouvrir le bot dans Telegram » désormais sur une ligne à 320 px (remarque du tour 2 soldée) ; une seule action jaune ; mention « pas un conseil en investissement » ; variante sans bot : « Le bot Telegram sera bientôt disponible. » sans bouton |
+| 4 | Charte | OK | `git diff 46df0a9..dev` sur `apps/`, `libs/` (hors PNG) : aucun `#hex`, `rgba(` ni `NNpx` ajouté hors commentaire ; classes de tokens uniquement (`bg-thunder`, `text-on-thunder`, `min-h-12`) |
+| 5.1 | Dernier audit soldé | OK | voir correction 1 |
+| 5.2 | Secrets | OK | `git log -p origin/main..dev` + motifs Stripe (`sk_`/`rk_` live/test, `whsec_`), Resend `re_`, token Telegram `NNN:AA…`, AWS, Google, GitHub, PEM : 0 résultat ; seul `.env.example` suivi, rien sous `.secrets/` ; gitleaks vert (46188825563) |
+| 6 bis | Juridique | OK / EN ATTENTE | aucune signature ni achat ; mention légale sur radar, bot et landing ; CGU RugCheck en attente (tableau ci-dessus) |
+| 7 | Nx | OK | aucune modification de frontières ni de tags depuis le tour 2 ; imports `@raijin/…` |
+| 8 | Docs | OK | `RADAR.md` §2, `BOT.md` (portée de `releaseUpdate`, libellé), `ENV.md`, `PROGRESS.md` (audits 10 et 11, ACTION REQUISE BotFather, lignes « Bot Telegram » et « Radar v1.1 ») à jour |
+
+---
+
 
 # v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 2)
 
