@@ -226,7 +226,7 @@ describe('comptes, liaison et suivis (routes internes)', () => {
     expect(res.status).toBe(200);
     expect(botAccountSchema.parse(res.body)).toMatchObject({ linked: true, plan: 'FREE', alertsEnabled: true });
     // E-mail du compte lié, masqué (repérer une liaison forcée) ; jamais l'adresse complète.
-    expect(botLinkResponseSchema.parse(res.body).maskedEmail).toBe('0••1@exemple.fr');
+    expect(botLinkResponseSchema.parse(res.body).maskedEmail).toBe('0•••@e•••.fr');
     expect(JSON.stringify(res.body)).not.toContain(`${USER_ID.slice(-4)}@`);
     expect(ctx.db.events.map((event) => event.type)).toContain('bot_link');
     expect(ctx.db.audits.map((entry) => entry.action)).toContain('telegram.linked');
@@ -294,7 +294,7 @@ describe('comptes, liaison et suivis (routes internes)', () => {
     const res = await http(ctx.app).post(internal('links/preview')).set(AUTH).send({ code, telegramUserId: TG });
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(botLinkPreviewResponseSchema.parse(res.body)).toEqual({ maskedEmail: '0••1@exemple.fr', expiresAt: new Date(NOW.getTime() + 600_000).toISOString() });
+    expect(botLinkPreviewResponseSchema.parse(res.body)).toEqual({ maskedEmail: '0•••@e•••.fr', expiresAt: new Date(NOW.getTime() + 600_000).toISOString() });
     expect(ctx.db.codes[0]?.usedAt).toBeNull();
     expect(ctx.db.accounts.has(BigInt(TG))).toBe(false);
     expect(ctx.db.audits.map((entry) => entry.action)).not.toContain('telegram.linked');

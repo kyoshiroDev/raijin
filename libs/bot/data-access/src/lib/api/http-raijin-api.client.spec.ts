@@ -74,16 +74,16 @@ describe('HttpRaijinApiClient', () => {
   });
 
   it('liaison : réponse avec l’e-mail masqué du compte lié (contrat), sinon INVALID_RESPONSE', async () => {
-    const linked = { ...ACCOUNT, linked: true, plan: 'FREE', alertsEnabled: true, maskedEmail: 'g•••••y@raijinshield.com' };
+    const linked = { ...ACCOUNT, linked: true, plan: 'FREE', alertsEnabled: true, maskedEmail: 'g•••@gmail.com' };
     const { client, requests } = fakeServer(() => json(200, linked));
-    expect((await client.link({ code: 'A'.repeat(32), telegramUserId: '424242' })).maskedEmail).toBe('g•••••y@raijinshield.com');
+    expect((await client.link({ code: 'A'.repeat(32), telegramUserId: '424242' })).maskedEmail).toBe('g•••@gmail.com');
     expect(requests[0]?.url).toBe(`${BASE}/internal/bot/links`);
     const missing = fakeServer(() => json(200, { ...linked, maskedEmail: undefined }));
     expect((await rejection(missing.client.link({ code: 'A'.repeat(32), telegramUserId: '424242' }))).code).toBe('INVALID_RESPONSE');
   });
 
   it('aperçu de liaison (code non consommé) et /forget : routes, contrat, entrée validée', async () => {
-    const preview = { maskedEmail: 'g•••••y@raijinshield.com', expiresAt: '2026-11-26T10:10:00.000Z' };
+    const preview = { maskedEmail: 'g•••@gmail.com', expiresAt: '2026-11-26T10:10:00.000Z' };
     const { client, requests } = fakeServer(() => json(200, preview));
     expect(await client.previewLink({ code: 'A'.repeat(32), telegramUserId: '424242' })).toEqual(preview);
     expect(requests[0]).toMatchObject({ method: 'POST', url: `${BASE}/internal/bot/links/preview` });

@@ -173,15 +173,17 @@ export class BotState {
   }
 
   /**
-   * Annule la réservation d'un `update_id` (Redis et repli mémoire) après une erreur inattendue du traitement : un
-   * renvoi de Telegram sera alors traité au lieu d'être écarté comme doublon. Redis indisponible : sans effet de plus.
+   * Annule la réservation d'un `update_id` (Redis et repli mémoire) : un renvoi de Telegram sera alors traité au lieu
+   * d'être écarté comme doublon. À n'appeler que pour une erreur survenue **avant tout effet de bord** (rien d'écrit côté
+   * API) : sinon le renvoi rejouerait la commande (double quota, double suivi, double réponse). Voir `dedupeMiddleware`.
    */
   async releaseUpdate(updateId: number): Promise<void> {
     this.recentUpdates.delete(updateId);
     try {
       await this.store.delete(`update:${updateId}`);
     } catch {
-      // Réservation laissée à son expiration (1 h) : au pire un renvoi est écarté, jamais traité deux fois.
+      // Redis indisponible : la clé garde son expiration (1 h), un renvoi sera écarté comme doublon (mise à jour perdue,
+      // jamais rejouée). Le repli mémoire est déjà libéré, ce qui ne sert que si Redis reste indisponible à la réception.
     }
   }
 

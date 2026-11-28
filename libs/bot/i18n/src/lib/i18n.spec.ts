@@ -65,9 +65,9 @@ describe('catalogues en.json / fr.json', () => {
     const plain = allTextKeys().filter((candidate) => /^(button|commands|bot|callback)\./.test(candidate) || candidate === 'link.confirm_expired');
     for (const key of plain) {
       // Seul paramètre d'un libellé : l'e-mail masqué du bouton « Confirmer la liaison à … ».
-      for (const lang of BOT_LANGS) expect(() => tPlain(lang, key, { email: 'g•••••y@raijinshield.com' })).not.toThrow();
+      for (const lang of BOT_LANGS) expect(() => tPlain(lang, key, { email: 'g•••@gmail.com' })).not.toThrow();
     }
-    expect(tPlain('fr', 'button.link_confirm', { email: 'g•••••y@raijinshield.com' })).toBe('Confirmer la liaison à g•••••y@raijinshield.com');
+    expect(tPlain('fr', 'button.link_confirm', { email: 'g•••@gmail.com' })).toBe('Confirmer la liaison à g•••@gmail.com');
     expect(tPlain('en', 'button.link_cancel')).toBe('Cancel');
   });
 

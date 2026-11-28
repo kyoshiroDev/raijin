@@ -29,7 +29,7 @@ describe('FakeRaijinApi', () => {
     api.issueLinkCode(CODE, { plan: 'PRO', trialActive: true });
     const account = await api.link({ code: CODE, telegramUserId: '42' });
     expect(botAccountSchema.parse(account)).toMatchObject({ linked: true, plan: 'PRO', alertsEnabled: true });
-    expect(account.maskedEmail).toBe('u••••r@raijinshield.com');
+    expect(account.maskedEmail).toBe('u•••@r•••.com');
     expect(await code(api.link({ code: CODE, telegramUserId: '43' }))).toBe('BOT_LINK_CODE_INVALID');
     api.issueLinkCode(CODE);
     expect(await code(api.link({ code: CODE, telegramUserId: '42' }))).toBe('BOT_ACCOUNT_ALREADY_LINKED');

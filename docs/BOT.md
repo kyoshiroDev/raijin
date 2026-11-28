@@ -89,8 +89,10 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
    `https://t.me/<TELEGRAM_BOT_USERNAME>?start=link_<code>` (32 car. base64url, 192 bits, haché SHA-256 en base,
    usage unique, 10 min, lié à l'utilisateur ; un nouveau code invalide le précédent).
 2. Bot : `/start link_<code>` → `POST internal/bot/links/preview` (code **non consommé** ; réponse
-   `botLinkPreviewResponseSchema` : `maskedEmail` `g•••••y@domaine` (première et dernière lettre, un `•` par caractère caché, domaine complet), `expiresAt`) → message « Relier ce compte Telegram au
-   compte Raijin g•••••y@… ? » avec deux boutons « Confirmer la liaison à g•••••y@… » (`l:<jeton>`) et « Annuler »
+   `botLinkPreviewResponseSchema` : `maskedEmail` de longueur fixe : première lettre + `•••`, domaine en clair pour un fournisseur public
+   (`BOT_PUBLIC_EMAIL_DOMAINS` : gmail.com, outlook.fr, orange.fr…), sinon masqué à son tour avec l'extension
+   (`g•••@gmail.com`, `g•••@r•••.com`) ; `expiresAt`) → message « Relier ce compte Telegram au
+   compte Raijin g•••@gmail.com ? » avec deux boutons « Confirmer la liaison à g•••@gmail.com » (`l:<jeton>`) et « Annuler »
    (`n:<jeton>`). Le jeton (16 octets aléatoires) n'est valable que pour l'utilisateur et le chat privé qui ont ouvert
    le lien, une seule fois, 5 min au plus (`BOT_LINK_CONFIRM_TTL_SECONDS`, jamais au-delà de l'expiration du code) ;
    l'état Redis (`raijin-bot:link:confirm:<empreinte>`) est scellé en AES-256-GCM par une clé dérivée du jeton : ni le
@@ -161,8 +163,11 @@ venus du bot). Détail à ajouter dans docs/ANALYTICS.md (admin-analytics).
   callback data parsées (préfixe + mint valide, ou `l:`/`n:` + jeton de 22 caractères), texte ≤ 4096 lu une fois puis jeté.
 - Doublons : `update_id` réservé dans Redis (`raijin-bot:update:<id>`, `SET NX EX 3600`) avant tout traitement,
   repli en mémoire (4 096 derniers) si Redis ne répond pas ; le dispatcher du webhook écarte aussi les renvois vus par
-  le processus. Erreur inattendue du traitement (API en 5xx, Redis…) : réservation annulée (`releaseUpdate`), pour
-  qu'un renvoi soit traité et non écarté comme doublon. Livraison des alertes : « au moins une fois » (voir docs/SECURITY.md §18).
+  le processus. Erreur d'une commande (API en 5xx, envoi Telegram en échec…) : rattrapée par `errorBoundary`
+  (réponse neutre, 200 au webhook), réservation **gardée**. Seule une erreur qui échappe au boundary (middleware de
+  requête, Redis…) annule la réservation (`releaseUpdate`), et seulement si aucune écriture n'a abouti côté API
+  (`ctx.raijin.committed` : analyse décomptée du quota, suivi, liaison, réglage…) : un renvoi ne rejoue jamais une
+  commande à moitié faite. Livraison des alertes : « au moins une fois » (voir docs/SECURITY.md §18).
 - Données hostiles : nom, symbole, raisons issues de sources, titre de groupe, prénom de l'utilisateur ne sont
   **jamais** insérés sans échappement HTML ; aucun lien construit depuis des métadonnées de token ; le titre
   du groupe n'est pas stocké.

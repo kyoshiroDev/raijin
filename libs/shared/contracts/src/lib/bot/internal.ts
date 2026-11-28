@@ -96,31 +96,66 @@ export const botLinkRequestSchema = z
   .strict();
 export type BotLinkRequest = z.infer<typeof botLinkRequestSchema>;
 
-/** Caractère de masquage de l'e-mail (un par caractère caché de la partie locale). */
-export const BOT_EMAIL_MASK_CHAR = '•';
-/** Partie locale considérée au plus (64 caractères, limite RFC 5321) et domaine borné à 64 unités. */
-const MASK_LOCAL_MAX_CHARS = 64;
-const MASK_DOMAIN_MAX_LENGTH = 64;
-/** Longueur maximale de l'e-mail masqué renvoyé au bot : partie locale masquée (≤ 66 unités UTF-16), `@`, domaine (≤ 64). */
-export const BOT_MASKED_EMAIL_MAX_LENGTH = 132;
+/** Masque de l'e-mail : toujours trois `•`, quelle que soit la longueur cachée (rien ne trahit la longueur). */
+export const BOT_EMAIL_MASK = '•••';
+/**
+ * Fournisseurs de messagerie publics dont le domaine reste affiché en clair dans l'e-mail masqué (il ne désigne
+ * personne) ; tout autre domaine (entreprise, domaine personnel) est masqué à son tour.
+ */
+export const BOT_PUBLIC_EMAIL_DOMAINS: ReadonlySet<string> = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'outlook.com',
+  'outlook.fr',
+  'hotmail.com',
+  'hotmail.fr',
+  'live.com',
+  'live.fr',
+  'yahoo.com',
+  'yahoo.fr',
+  'icloud.com',
+  'me.com',
+  'proton.me',
+  'protonmail.com',
+  'gmx.fr',
+  'gmx.com',
+  'orange.fr',
+  'wanadoo.fr',
+  'free.fr',
+  'sfr.fr',
+  'laposte.net',
+]);
+/** Extension (TLD) gardée au plus, en caractères. */
+const MASK_TLD_MAX_CHARS = 24;
+/**
+ * Longueur maximale de l'e-mail masqué renvoyé au bot (unités UTF-16) : partie locale (1 caractère ≤ 2 unités + 3),
+ * `@`, domaine masqué (1 caractère + 3 + `.` + extension ≤ 24 caractères, soit ≤ 54 unités) ; un domaine public fait
+ * moins de 16 unités.
+ */
+export const BOT_MASKED_EMAIL_MAX_LENGTH = 64;
+
+/** Première lettre (point de code) suivie du masque fixe ; vide → masque seul. */
+function maskPart(value: string): string {
+  const first = Array.from(value)[0] ?? '';
+  return `${first}${BOT_EMAIL_MASK}`;
+}
 
 /**
- * Masque l'e-mail du compte Raijin lié pour la confirmation de liaison du bot (`gregory@gmail.com` →
- * `g•••••y@gmail.com`) : première et dernière lettre de la partie locale, un `•` par caractère caché (longueur fidèle),
- * domaine complet (borné à 64). Partie locale courte : 2 caractères → `a•`, 1 caractère → `•` (jamais révélée en entier).
- * Permet à l'utilisateur de reconnaître son compte et de repérer une liaison forcée (code d'un autre compte qu'on lui
- * aurait fait ouvrir), sans exposer l'adresse. Le bot traite la valeur comme hostile (échappement HTML, troncature).
+ * Masque l'e-mail du compte Raijin lié pour la confirmation de liaison du bot, en longueur fixe : première lettre de
+ * la partie locale puis `•••` (ni dernière lettre ni longueur). Domaine en clair pour un fournisseur public
+ * (`gregory@gmail.com` → `g•••@gmail.com`), sinon masqué à son tour en gardant l'extension
+ * (`gregory@raijinshield.com` → `g•••@r•••.com`). Permet à l'utilisateur de reconnaître son compte et de repérer une
+ * liaison forcée (code d'un autre compte qu'on lui aurait fait ouvrir), sans exposer l'adresse si un lien de liaison
+ * fuit. Le bot traite la valeur comme hostile (échappement HTML, troncature).
  */
 export function maskBotEmail(email: string): string {
   const at = email.lastIndexOf('@');
-  const local = Array.from(at > 0 ? email.slice(0, at) : '').slice(0, MASK_LOCAL_MAX_CHARS);
-  const domain = at >= 0 ? email.slice(at + 1, at + 1 + MASK_DOMAIN_MAX_LENGTH) : '';
-  const mask = (count: number) => BOT_EMAIL_MASK_CHAR.repeat(count);
-  let masked: string;
-  if (local.length >= 3) masked = `${local[0]}${mask(local.length - 2)}${local[local.length - 1]}`;
-  else if (local.length === 2) masked = `${local[0]}${mask(1)}`;
-  else masked = mask(1);
-  return `${masked}@${domain}`;
+  const local = at > 0 ? email.slice(0, at) : '';
+  const domain = (at >= 0 ? email.slice(at + 1) : '').toLowerCase().replace(/\.+$/, '');
+  if (BOT_PUBLIC_EMAIL_DOMAINS.has(domain)) return `${maskPart(local)}@${domain}`;
+  const dot = domain.lastIndexOf('.');
+  const tld = dot > 0 ? Array.from(domain.slice(dot + 1)).slice(0, MASK_TLD_MAX_CHARS).join('') : '';
+  return `${maskPart(local)}@${maskPart(domain)}${tld ? `.${tld}` : ''}`;
 }
 
 /** Réponse de `POST internal/bot/links` : le compte, plus l'e-mail masqué du compte Raijin lié. */
@@ -131,7 +166,7 @@ export type BotLinkResponse = z.infer<typeof botLinkResponseSchema>;
 
 /**
  * Réponse de `POST internal/bot/links/preview` : `/start link_<code>` lu sans consommer le code, pour que le bot demande
- * confirmation (« Confirmer la liaison à g•••••y@… ») avant `POST links`. Mêmes erreurs que la liaison
+ * confirmation (« Confirmer la liaison à g•••@gmail.com ») avant `POST links`. Mêmes erreurs que la liaison
  * (`BOT_LINK_CODE_INVALID`, `BOT_ACCOUNT_ALREADY_LINKED`).
  */
 export const botLinkPreviewResponseSchema = z.object({

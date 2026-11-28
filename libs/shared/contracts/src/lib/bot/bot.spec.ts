@@ -5,6 +5,7 @@ import {
   BOT_ERROR_MESSAGES,
   BOT_LINK_CODE_LENGTH,
   BOT_MASKED_EMAIL_MAX_LENGTH,
+  BOT_PUBLIC_EMAIL_DOMAINS,
   BOT_START_LINK_PREFIX,
   BOT_START_PAYLOAD_MAX_LENGTH,
   adminTelegramQuerySchema,
@@ -96,24 +97,30 @@ describe('contrats du bot Telegram', () => {
     expect(quotaSubjectSchema.safeParse('telegram').success).toBe(true);
   });
 
-  it('e-mail masqué de la liaison : première et dernière lettre, un • par caractère caché, domaine complet', () => {
-    expect(maskBotEmail('gregory@gmail.com')).toBe('g•••••y@gmail.com');
-    expect(maskBotEmail('gregory@raijinshield.com')).toBe('g•••••y@raijinshield.com');
-    expect(maskBotEmail('x.y+z@sous.domaine.fr')).toBe('x•••z@sous.domaine.fr');
-    expect(maskBotEmail('abc@b.fr')).toBe('a•c@b.fr');
-    // Partie locale de 1 ou 2 caractères : jamais révélée en entier.
-    expect(maskBotEmail('ab@b.fr')).toBe('a•@b.fr');
-    expect(maskBotEmail('a@b.fr')).toBe('•@b.fr');
-    // Longueur fidèle, caractères hors BMP comptés une fois ; @ dans la partie locale : dernier @ retenu.
-    expect(maskBotEmail('é😀zz😀@b.fr')).toBe('é•••😀@b.fr');
-    expect(maskBotEmail('"a@b"@c.fr')).toBe('"•••"@c.fr');
-    const longest = maskBotEmail(`😀${'x'.repeat(62)}😀@${'d'.repeat(200)}.fr`);
+  it('e-mail masqué de la liaison : longueur fixe, domaine en clair pour un fournisseur public seulement', () => {
+    expect(maskBotEmail('gregory@gmail.com')).toBe('g•••@gmail.com');
+    expect(maskBotEmail('Gregory@GMail.COM')).toBe('G•••@gmail.com');
+    expect(maskBotEmail('jo@laposte.net')).toBe('j•••@laposte.net');
+    // Domaine non public : première lettre + masque + extension.
+    expect(maskBotEmail('gregory@raijinshield.com')).toBe('g•••@r•••.com');
+    expect(maskBotEmail('x.y+z@sous.domaine.fr')).toBe('x•••@s•••.fr');
+    expect(maskBotEmail('a@gmail.com.')).toBe('a•••@gmail.com');
+    expect(maskBotEmail('a@intranet')).toBe('a•••@i•••');
+    // Longueur fixe : 1, 2 ou 60 caractères donnent le même masque.
+    expect(maskBotEmail('a@b.fr')).toBe('a•••@b•••.fr');
+    expect(maskBotEmail('ab@b.fr')).toBe('a•••@b•••.fr');
+    expect(maskBotEmail(`a${'x'.repeat(59)}@b.fr`)).toBe('a•••@b•••.fr');
+    // Caractères hors BMP gardés entiers ; @ dans la partie locale : dernier @ retenu ; sans partie locale ni domaine.
+    expect(maskBotEmail('😀zz@😀.fr')).toBe('😀•••@😀•••.fr');
+    expect(maskBotEmail('"a@b"@c.fr')).toBe('"•••@c•••.fr');
+    expect(maskBotEmail('@')).toBe('•••@•••');
+    expect(maskBotEmail('nope')).toBe('•••@•••');
+    const longest = maskBotEmail(`😀x@😀${'d'.repeat(200)}.${'😀'.repeat(100)}`);
     expect(longest.length).toBeLessThanOrEqual(BOT_MASKED_EMAIL_MAX_LENGTH);
-    expect(longest.split('@')[1]).toHaveLength(64);
-    const long = maskBotEmail(`a@${'d'.repeat(200)}.fr`);
-    expect(long.length).toBeLessThanOrEqual(BOT_MASKED_EMAIL_MAX_LENGTH);
+    expect(longest).toBe(`😀•••@😀•••.${'😀'.repeat(24)}`);
+    for (const domain of BOT_PUBLIC_EMAIL_DOMAINS) expect(maskBotEmail(`😀@${domain}`).length).toBeLessThanOrEqual(BOT_MASKED_EMAIL_MAX_LENGTH);
     const account = { telegramUserId: '42', lang: 'en', linked: true, plan: 'FREE', trialActive: false, alertsEnabled: true };
-    expect(botLinkResponseSchema.safeParse({ ...account, maskedEmail: 'g•••••y@raijinshield.com' }).success).toBe(true);
+    expect(botLinkResponseSchema.safeParse({ ...account, maskedEmail: 'g•••@r•••.com' }).success).toBe(true);
     expect(botLinkResponseSchema.safeParse(account).success).toBe(false);
     expect(botLinkResponseSchema.safeParse({ ...account, maskedEmail: 'x'.repeat(BOT_MASKED_EMAIL_MAX_LENGTH + 1) }).success).toBe(false);
   });

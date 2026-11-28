@@ -40,7 +40,7 @@ type FakeMethod = keyof RaijinApi;
 interface LinkCodeGrant {
   readonly plan: Plan;
   readonly trialActive: boolean;
-  /** E-mail masqué du compte Raijin lié (comme l'API : `g•••••y@domaine`) ; défaut `u••••r@raijinshield.com`. */
+  /** E-mail masqué du compte Raijin lié (comme l'API : `g•••@gmail.com`, `g•••@r•••.com`) ; défaut `u•••@r•••.com`. */
   readonly maskedEmail?: string;
 }
 
@@ -121,7 +121,7 @@ export class FakeRaijinApi implements RaijinApi {
     const grant = this.linkCodes.get(body.code);
     if (!grant) throw new RaijinApiError(400, 'BOT_LINK_CODE_INVALID');
     if (this.accounts.get(body.telegramUserId)?.linked) throw new RaijinApiError(409, 'BOT_ACCOUNT_ALREADY_LINKED');
-    return { maskedEmail: grant.maskedEmail ?? 'u••••r@raijinshield.com', expiresAt: new Date(this.now() + BOT_LINK_CODE_TTL_SECONDS * 1000).toISOString() };
+    return { maskedEmail: grant.maskedEmail ?? 'u•••@r•••.com', expiresAt: new Date(this.now() + BOT_LINK_CODE_TTL_SECONDS * 1000).toISOString() };
   }
 
   async link(body: BotLinkRequest): Promise<BotLinkResponse> {
@@ -133,7 +133,7 @@ export class FakeRaijinApi implements RaijinApi {
     this.linkCodes.delete(body.code);
     const linked: BotAccount = { ...account, linked: true, plan: grant.plan, trialActive: grant.trialActive, alertsEnabled: true };
     this.accounts.set(body.telegramUserId, linked);
-    return { ...linked, maskedEmail: grant.maskedEmail ?? 'u••••r@raijinshield.com' };
+    return { ...linked, maskedEmail: grant.maskedEmail ?? 'u•••@r•••.com' };
   }
 
   async unlink(telegramUserId: string): Promise<void> {

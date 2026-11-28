@@ -4,7 +4,7 @@ import { BOT_MASKED_EMAIL_MAX_LENGTH, type BotLang, type BotScanTrigger } from '
 import { Composer } from 'grammy';
 import type { Message, MessageEntity } from 'grammy/types';
 import { runAnalysis } from './analysis';
-import type { RaijinContext } from './bot-deps';
+import { committedWrite, type RaijinContext } from './bot-deps';
 import { admit, forgetStaleAccount, replyLinkError, watchErrorText } from './commands';
 import { describeError } from './messenger';
 import { mintFrom, type BotToolkit } from './toolkit';
@@ -102,7 +102,7 @@ async function linkCallback(toolkit: BotToolkit, ctx: RaijinContext, lang: BotLa
   await answer();
   try {
     // L'e-mail masqué n'est ni mis en cache ni journalisé : il rappelle quel compte vient d'être relié (/unlink sinon).
-    const { maskedEmail, ...account } = await toolkit.deps.api.link({ code: pending.code, telegramUserId: userId });
+    const { maskedEmail, ...account } = await committedWrite(ctx, toolkit.deps.api.link({ code: pending.code, telegramUserId: userId }));
     await toolkit.cache.rememberAccount(account);
     ctx.raijin.outcome = 'linked';
     await show(t(account.lang, 'link.success', { email: hostileText(maskedEmail, BOT_MASKED_EMAIL_MAX_LENGTH) ?? trustedHtml('***') }));
@@ -135,7 +135,7 @@ function callbacks(toolkit: BotToolkit): Composer<RaijinContext> {
 
     if (callback.action === 'watch') {
       try {
-        const { created } = await toolkit.deps.api.addWatch(userId, callback.mint);
+        const { created } = await committedWrite(ctx, toolkit.deps.api.addWatch(userId, callback.mint));
         ctx.raijin.outcome = created ? 'added' : 'already';
         await answer(tPlain(lang, created ? 'watch.added' : 'watch.already'));
       } catch (error) {
@@ -177,20 +177,20 @@ function membership(toolkit: BotToolkit): Composer<RaijinContext> {
       ctx.raijin.kind = 'member:private';
       // Bot bloqué par l'utilisateur : alertes coupées (compte lié seulement).
       if (after === 'kicked' && ctx.raijin.userId) {
-        await toolkit.deps.api.updateAccount(ctx.raijin.userId, { alertsEnabled: false }).catch(() => undefined);
+        await committedWrite(ctx, toolkit.deps.api.updateAccount(ctx.raijin.userId, { alertsEnabled: false })).catch(() => undefined);
         ctx.raijin.outcome = 'blocked';
       }
       return;
     }
     if (GONE.has(before) && PRESENT.has(after)) {
       ctx.raijin.kind = 'member:added';
-      await toolkit.cache.rememberChat(await toolkit.deps.api.upsertChat(chat.id, { type: chat.type, status: 'member' }));
+      await toolkit.cache.rememberChat(await committedWrite(ctx, toolkit.deps.api.upsertChat(chat.id, { type: chat.type, status: 'member' })));
       await toolkit.deps.api.sendEvent({ type: 'bot_group_added', properties: {} }).catch(() => undefined);
       await toolkit.reply(ctx, 'group.welcome');
       ctx.raijin.outcome = 'welcome';
     } else if (PRESENT.has(before) && GONE.has(after)) {
       ctx.raijin.kind = 'member:removed';
-      await toolkit.deps.api.upsertChat(chat.id, { type: chat.type, status: 'left' });
+      await committedWrite(ctx, toolkit.deps.api.upsertChat(chat.id, { type: chat.type, status: 'left' }));
       await toolkit.cache.forgetChat(chat.id);
       await toolkit.deps.api.sendEvent({ type: 'bot_group_removed', properties: {} }).catch(() => undefined);
       ctx.raijin.outcome = 'left';

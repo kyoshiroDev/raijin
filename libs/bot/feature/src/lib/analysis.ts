@@ -7,7 +7,7 @@ import {
   encodeCallbackData,
 } from '@raijin/bot-util';
 import { InlineKeyboard, InputFile } from 'grammy';
-import type { RaijinContext } from './bot-deps';
+import { markCommitted, type RaijinContext } from './bot-deps';
 import { describeError } from './messenger';
 import { apiErrorCode, type BotToolkit } from './toolkit';
 
@@ -85,7 +85,11 @@ export async function runAnalysis(toolkit: BotToolkit, ctx: RaijinContext, reque
   const scan: Promise<ScanOutcome> = deps.api
     .scan({ mint: request.mint, telegramUserId: userId, chatKind: chat.kind, trigger: request.trigger })
     .then(
-      (value) => ({ ok: true as const, value }),
+      (value) => {
+        // Analyse rendue : décomptée du quota côté API, un renvoi de la mise à jour ne doit pas la rejouer.
+        markCommitted(ctx);
+        return { ok: true as const, value };
+      },
       (error: unknown) => ({ ok: false as const, error }),
     );
   const timer = cancellableDelay(deps.progressDelayMs);

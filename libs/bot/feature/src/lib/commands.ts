@@ -14,7 +14,7 @@ import { BOT_LANGS, BOT_MASKED_EMAIL_MAX_LENGTH, BOT_UNLINKED_ANALYSES_PER_DAY, 
 import { truncateMiddle } from '@raijin/shared-util';
 import { Composer, InlineKeyboard } from 'grammy';
 import { runAnalysis } from './analysis';
-import type { RaijinContext } from './bot-deps';
+import { committedWrite, type RaijinContext } from './bot-deps';
 import { describeError } from './messenger';
 import { apiErrorCode, mintFrom, parseSwitch, type BotToolkit } from './toolkit';
 
@@ -158,10 +158,13 @@ function startCommand(toolkit: BotToolkit): Composer<RaijinContext> {
 
     const account =
       payload.kind === 'ref'
-        ? await toolkit.deps.api.upsertAccount(userId, {
-            ...(ctx.raijin.languageCode ? { languageCode: ctx.raijin.languageCode.slice(0, 35) } : {}),
-            refCode: payload.code,
-          })
+        ? await committedWrite(
+            ctx,
+            toolkit.deps.api.upsertAccount(userId, {
+              ...(ctx.raijin.languageCode ? { languageCode: ctx.raijin.languageCode.slice(0, 35) } : {}),
+              refCode: payload.code,
+            }),
+          )
         : await toolkit.cache.account(userId, ctx.raijin.languageCode, { fresh: true });
     await toolkit.cache.rememberAccount(account);
     const lang = account.lang;
@@ -222,11 +225,11 @@ function watchCommands(toolkit: BotToolkit): Composer<RaijinContext> {
     }
     try {
       if (command === 'watch') {
-        const { created } = await toolkit.deps.api.addWatch(userId, found.address);
+        const { created } = await committedWrite(ctx, toolkit.deps.api.addWatch(userId, found.address));
         ctx.raijin.outcome = created ? 'added' : 'already';
         await toolkit.reply(ctx, created ? 'watch.added' : 'watch.already');
       } else {
-        await toolkit.deps.api.removeWatch(userId, found.address);
+        await committedWrite(ctx, toolkit.deps.api.removeWatch(userId, found.address));
         ctx.raijin.outcome = 'removed';
         await toolkit.reply(ctx, 'watch.removed');
       }
@@ -281,7 +284,7 @@ function accountCommands(toolkit: BotToolkit): Composer<RaijinContext> {
       return;
     }
     try {
-      const account = await toolkit.deps.api.updateAccount(userId, { alertsEnabled: enabled });
+      const account = await committedWrite(ctx, toolkit.deps.api.updateAccount(userId, { alertsEnabled: enabled }));
       await toolkit.cache.rememberAccount(account);
       ctx.raijin.outcome = enabled ? 'on' : 'off';
       await toolkit.reply(ctx, enabled ? 'alerts.on' : 'alerts.off');
@@ -304,7 +307,7 @@ function accountCommands(toolkit: BotToolkit): Composer<RaijinContext> {
       await toolkit.reply(ctx, 'unlink.not_linked');
       return;
     }
-    await toolkit.deps.api.unlink(userId);
+    await committedWrite(ctx, toolkit.deps.api.unlink(userId));
     await toolkit.cache.rememberAccount({ ...account, linked: false, plan: null, trialActive: false, alertsEnabled: false });
     ctx.raijin.outcome = 'unlinked';
     await toolkit.reply(ctx, 'unlink.done');
@@ -317,7 +320,7 @@ function accountCommands(toolkit: BotToolkit): Composer<RaijinContext> {
     if (!userId) return;
     // La langue est lue avant l'effacement : la réponse part dans la langue de l'utilisateur.
     const lang = await ctx.raijin.lang();
-    await toolkit.deps.api.forgetAccount(userId);
+    await committedWrite(ctx, toolkit.deps.api.forgetAccount(userId));
     await toolkit.cache.forgetAccount(userId);
     ctx.raijin.outcome = 'forgotten';
     await toolkit.replyHtml(ctx, t(lang, 'forget.done'));
@@ -347,9 +350,9 @@ function settingsCommands(toolkit: BotToolkit): Composer<RaijinContext> {
       return;
     }
     if (chat.kind === 'group') {
-      await toolkit.cache.rememberChat(await toolkit.deps.api.upsertChat(chat.id, { type: chat.type, lang }));
+      await toolkit.cache.rememberChat(await committedWrite(ctx, toolkit.deps.api.upsertChat(chat.id, { type: chat.type, lang })));
     } else {
-      await toolkit.cache.rememberAccount(await toolkit.deps.api.updateAccount(userId, { lang }));
+      await toolkit.cache.rememberAccount(await committedWrite(ctx, toolkit.deps.api.updateAccount(userId, { lang })));
     }
     ctx.raijin.outcome = lang;
     await toolkit.replyHtml(ctx, t(lang, 'lang.set'));
@@ -374,7 +377,7 @@ function settingsCommands(toolkit: BotToolkit): Composer<RaijinContext> {
       await toolkit.reply(ctx, 'autoscan.usage');
       return;
     }
-    await toolkit.cache.rememberChat(await toolkit.deps.api.upsertChat(chat.id, { type: chat.type, autoscan: enabled }));
+    await toolkit.cache.rememberChat(await committedWrite(ctx, toolkit.deps.api.upsertChat(chat.id, { type: chat.type, autoscan: enabled })));
     ctx.raijin.outcome = enabled ? 'on' : 'off';
     await toolkit.reply(ctx, enabled ? 'autoscan.on' : 'autoscan.off');
   });

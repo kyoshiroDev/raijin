@@ -46,6 +46,23 @@ export interface RaijinRequest {
   /** Type de demande et issue, pour le journal (jamais de contenu). */
   kind: string;
   outcome: string;
+  /**
+   * Un effet de bord a été enregistré côté API (analyse décomptée du quota, suivi, liaison, réglage…) : la réservation
+   * de l'`update_id` n'est alors jamais annulée, pour qu'un renvoi de Telegram ne rejoue pas la commande.
+   */
+  committed: boolean;
 }
 
 export type RaijinContext = Context & { raijin: RaijinRequest };
+
+/** Note qu'un appel d'écriture de l'API a abouti pour cette mise à jour (voir `RaijinRequest.committed`). */
+export function markCommitted(ctx: RaijinContext): void {
+  if (ctx.raijin) ctx.raijin.committed = true;
+}
+
+/** Attend un appel d'écriture de l'API puis le note comme effet de bord de la mise à jour (`markCommitted`). */
+export async function committedWrite<T>(ctx: RaijinContext, write: Promise<T>): Promise<T> {
+  const result = await write;
+  markCommitted(ctx);
+  return result;
+}

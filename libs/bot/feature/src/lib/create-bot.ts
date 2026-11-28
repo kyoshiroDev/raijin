@@ -53,6 +53,7 @@ function requestMiddleware(toolkit: BotToolkit) {
       lang: () => (lang ??= resolveLang()),
       kind: 'other',
       outcome: 'ok',
+      committed: false,
     };
     ctx.raijin = request;
     const started = deps.now();
@@ -72,11 +73,13 @@ function requestMiddleware(toolkit: BotToolkit) {
  * Doublons de livraison (renvoi de Telegram après un délai, redémarrage, deux instances) : `update_id` réservé dans
  * Redis (`SET NX EX 3600`, repli en mémoire) avant tout traitement ; un renvoi est ignoré sans réponse. Le dispatcher du
  * webhook écarte déjà les renvois vus par ce processus ; ceci couvre aussi le polling et le multi-instance.
- * Erreur inattendue (API en 5xx, Redis…) : réservation annulée puis erreur relancée, pour qu'un renvoi de la même mise à
- * jour soit traité et non perdu comme doublon. Les erreurs des commandes, rattrapées par `errorBoundary`, l'annulent
- * dans `onError`.
+ * Erreur qui échappe à `errorBoundary` (middleware de requête, Redis…) : réservation annulée puis erreur relancée, pour
+ * qu'un renvoi soit traité et non perdu comme doublon, **seulement si aucun effet de bord n'a été enregistré**
+ * (`ctx.raijin.committed` : quota décompté, suivi, liaison, réglage…), sinon le renvoi rejouerait la commande. Les
+ * erreurs des commandes, rattrapées par `errorBoundary`, ne l'annulent pas : l'utilisateur a déjà reçu une réponse
+ * neutre et, en webhook, Telegram a reçu un 200 et ne renvoie rien. Exporté pour les tests.
  */
-function dedupeMiddleware(deps: BotDeps) {
+export function dedupeMiddleware(deps: Pick<BotDeps, 'state' | 'logger'>) {
   return async (ctx: RaijinContext, next: () => Promise<void>): Promise<void> => {
     const updateId = ctx.update.update_id;
     if (!(await deps.state.claimUpdate(updateId))) {
@@ -86,7 +89,7 @@ function dedupeMiddleware(deps: BotDeps) {
     try {
       await next();
     } catch (error) {
-      await deps.state.releaseUpdate(updateId);
+      if (!ctx.raijin?.committed) await deps.state.releaseUpdate(updateId);
       throw error;
     }
   };
@@ -108,8 +111,8 @@ export function createRaijinBot(deps: BotDeps, options: CreateBotOptions = {}): 
   const onError = async (error: BotError<RaijinContext>): Promise<void> => {
     const ctx = error.ctx;
     deps.logger.error(`mise à jour en échec ${describeError(error.error)}`);
-    // Commande non aboutie : la mise à jour n'est plus réservée, un renvoi de Telegram sera traité (pas un doublon).
-    await deps.state.releaseUpdate(ctx.update.update_id);
+    // Réservation de l'`update_id` gardée : une partie de la commande a pu avoir un effet (quota, suivi…) et la
+    // réponse neutre ci-dessous clôt la mise à jour ; un renvoi serait un doublon (voir `dedupeMiddleware`).
     if (!ctx.raijin) return;
     ctx.raijin.outcome = 'error';
     try {
