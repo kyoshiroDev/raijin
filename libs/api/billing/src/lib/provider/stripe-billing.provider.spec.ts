@@ -30,7 +30,7 @@ function client() {
       sessions: {
         create: jest.fn(async () => ({ url: 'https://checkout.stripe.com/c/pay/cs_test_1' })),
         list: jest.fn(async (): Promise<{ data: { id: string }[]; has_more: boolean }> => ({ data: [], has_more: false })),
-        expire: jest.fn(async (_id: string): Promise<unknown> => ({})),
+        expire: jest.fn<Promise<unknown>, [string]>(async () => ({})),
       },
     },
     billingPortal: { sessions: { create: jest.fn(async () => ({ url: 'https://billing.stripe.com/p/session/x' })) } },

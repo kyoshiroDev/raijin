@@ -82,12 +82,31 @@ export class UsersService {
         productEvents: { select: { type: true, properties: true, createdAt: true } },
         // Entrées visant le compte ; l'auteur d'une action admin est réduit à son type (« admin »), jamais identifié.
         auditLogs: { select: { action: true, actorKind: true, userAgent: true, createdAt: true }, orderBy: { createdAt: 'desc' } },
+        // Compte Telegram lié (bot) : identifiant, langue, préférences d'alertes et livraisons reçues.
+        telegramAccount: {
+          select: {
+            telegramUserId: true,
+            lang: true,
+            langExplicit: true,
+            alertsEnabled: true,
+            linkedAt: true,
+            blockedAt: true,
+            refCode: true,
+            lastSeenAt: true,
+            createdAt: true,
+            updatedAt: true,
+            deliveries: {
+              select: { alertId: true, delayed: true, status: true, availableAt: true, sentAt: true, createdAt: true },
+              orderBy: { createdAt: 'desc' },
+            },
+          },
+        },
       },
     });
     if (!user) throw ApiException.auth('AUTH_SESSION_EXPIRED', HttpStatus.UNAUTHORIZED);
     await this.audit.record('account.exported', userId, client);
     // Identifiant du client de paiement jamais exporté brut : seulement son existence.
-    const { stripeCustomerId, auditLogs, ...account } = user;
+    const { stripeCustomerId, auditLogs, telegramAccount, ...account } = user;
     // Action d'un admin ou de la CLI : ni l'identité ni le navigateur de l'auteur.
     const audit = auditLogs.map((entry) =>
       entry.actorKind === 'user' ? entry : { action: entry.action, actorKind: entry.actorKind, userAgent: null, createdAt: entry.createdAt },
@@ -95,7 +114,13 @@ export class UsersService {
     return {
       exportedAt: new Date().toISOString(),
       format: 'raijin-export-v1',
-      account: { ...account, auditLogs: audit, hasPaymentCustomer: stripeCustomerId !== null },
+      account: {
+        ...account,
+        auditLogs: audit,
+        hasPaymentCustomer: stripeCustomerId !== null,
+        // BigInt non sérialisable en JSON : identifiant Telegram exporté en chaîne.
+        telegramAccount: telegramAccount ? { ...telegramAccount, telegramUserId: telegramAccount.telegramUserId.toString() } : null,
+      },
     };
   }
 
@@ -130,6 +155,8 @@ export class UsersService {
     await this.sessions.revokeAllForUser(userId, 'account_deleted');
     // Cascade : sessions, jetons, suivis, alertes, abonnements push, quotas, TOTP, codes de secours.
     // SetNull : audit, événements produit, analyses, empreintes d'essai (anti-abus, purgées à 90 j).
+    // Compte Telegram : la relation est en SetNull (le bot sert aussi des anonymes), donc supprimé explicitement
+    // ici ; ses livraisons d'alertes suivent en cascade.
     await this.prisma.$transaction(async (tx) => {
       if (options.beforeDelete) await options.beforeDelete(tx);
       await this.audit.recordInTx(tx, {
@@ -139,6 +166,7 @@ export class UsersService {
         userId,
         client,
       });
+      await tx.telegramAccount.deleteMany({ where: { userId } });
       await tx.user.delete({ where: { id: userId } });
     });
   }

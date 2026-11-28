@@ -19,8 +19,9 @@ const user = {
 } as unknown as User;
 
 function setup() {
-  const prisma: Record<string, unknown> & { user: { findUnique: jest.Mock; delete: jest.Mock } } = {
+  const prisma: Record<string, unknown> & { user: { findUnique: jest.Mock; delete: jest.Mock }; telegramAccount: { deleteMany: jest.Mock } } = {
     user: { findUnique: jest.fn(), delete: jest.fn() },
+    telegramAccount: { deleteMany: jest.fn(async () => ({ count: 1 })) },
   };
   prisma['$transaction'] = jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma));
   const auth = { confirmPassword: jest.fn() };
@@ -81,6 +82,38 @@ describe('UsersService', () => {
     await expect(service.export('u', client)).rejects.toBeInstanceOf(ApiException);
   });
 
+  it('export : compte Telegram lié inclus, identifiant sérialisable', async () => {
+    const { prisma, service } = setup();
+    const linkedAt = new Date('2026-11-25T08:00:00Z');
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'u',
+      stripeCustomerId: null,
+      auditLogs: [],
+      telegramAccount: {
+        telegramUserId: 123456789012n,
+        lang: 'fr',
+        langExplicit: true,
+        alertsEnabled: true,
+        linkedAt,
+        deliveries: [{ alertId: 'al', delayed: false, status: 'sent', availableAt: linkedAt, sentAt: linkedAt, createdAt: linkedAt }],
+      },
+    });
+    const data = await service.export('u', client);
+    const select = prisma.user.findUnique.mock.calls[0][0].select;
+    expect(select.telegramAccount.select).toMatchObject({ telegramUserId: true, linkedAt: true, lang: true, alertsEnabled: true });
+    expect(select.telegramAccount.select.deliveries.select).toMatchObject({ alertId: true, status: true, sentAt: true });
+    expect(() => JSON.stringify(data)).not.toThrow();
+    expect((data['account'] as { telegramAccount: unknown }).telegramAccount).toMatchObject({
+      telegramUserId: '123456789012',
+      lang: 'fr',
+      linkedAt,
+      alertsEnabled: true,
+      deliveries: [expect.objectContaining({ alertId: 'al', status: 'sent' })],
+    });
+    prisma.user.findUnique.mockResolvedValue({ id: 'u', stripeCustomerId: null, auditLogs: [], telegramAccount: null });
+    expect(((await service.export('u', client))['account'] as { telegramAccount: unknown }).telegramAccount).toBeNull();
+  });
+
   it('suppression : mot de passe confirmé (compteur d’échecs partagé), sessions révoquées, audit', async () => {
     const { prisma, auth, sessions, audit, service } = setup();
     prisma.user.findUnique.mockResolvedValue(user);
@@ -94,6 +127,9 @@ describe('UsersService', () => {
     expect(sessions.revokeAllForUser).toHaveBeenCalledWith('u', 'account_deleted');
     expect(audit.recordInTx).toHaveBeenCalledWith(prisma, { action: 'account.deleted', actorKind: 'user', actorId: 'u', userId: 'u', client });
     expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: 'u' } });
+    // Compte Telegram lié supprimé dans la même transaction, avant l'utilisateur (relation en SetNull).
+    expect(prisma.telegramAccount.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u' } });
+    expect(prisma.telegramAccount.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(prisma.user.delete.mock.invocationCallOrder[0] as number);
 
     prisma.user.findUnique.mockResolvedValue(null);
     await expect(service.delete('u', 'bon', client)).rejects.toMatchObject({ code: 'AUTH_SESSION_EXPIRED' });
