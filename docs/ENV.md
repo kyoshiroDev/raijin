@@ -340,6 +340,92 @@ WALLET_TOKEN_VERDICT_TTL_S=3600
 WALLET_REUSE_ANALYSIS_MAX_AGE_S=3600
 
 # ---------------------------------------------------------------------
+# Radar des nouveaux tokens (v1.1, Pro et essai Pro, docs/RADAR.md §6) : aucun secret
+#   Sources publiques sans clé : DexScreener (https://docs.dexscreener.com/api/reference, 60 req/min sur
+#   /token-profiles et /community-takeovers) et RugCheck (https://api.rugcheck.xyz/swagger/index.html).
+#   Jamais Helius ni le RPC public. Toutes les variables sont facultatives : vide = valeur par défaut.
+# ---------------------------------------------------------------------
+# Raijin — coupe-circuit manuel : 0 = jobs radar non planifiés et sans effet, écran en « pause » (vide = 1, 0 en test)
+RADAR_ENABLED=
+# Raijin — période du job radar-discover (s, 60 à 3600) : 2 appels DexScreener par passe
+RADAR_DISCOVER_SECONDS=120
+# Raijin — période du job radar-check (s, 30 à 3600)
+RADAR_CHECK_SECONDS=60
+# Raijin — entrées contrôlées au plus par passe (1 rapport RugCheck chacune) ;
+#   RADAR_CHECKS_PER_TICK × 60 / RADAR_CHECK_SECONDS ≤ RADAR_RUGCHECK_PER_MIN, sinon démarrage refusé
+RADAR_CHECKS_PER_TICK=4
+# Raijin — nouvelles entrées au plus par heure glissante (au-delà : ignorées, comptées dans JobRun.details.skipped)
+RADAR_MAX_NEW_PER_HOUR=60
+# Raijin — recontrôles après la découverte (minutes, croissants, 5 au plus, dans la fenêtre) : 3 contrôles par token au total
+RADAR_RECHECK_AFTER_MINUTES=60,360
+# Raijin — fenêtre affichée (heures, 1 à 72) ; au-delà, l'entrée passe en EXPIRED
+RADAR_WINDOW_HOURS=24
+# Raijin — fréquence de rafraîchissement annoncée à l'écran (minutes, 1 à 60)
+RADAR_REFRESH_MINUTES=5
+# RugCheck — débit maximal du radar (rapports par minute, 1 à 15 ; limite publique annoncée : 15) ;
+#   s'ajoute au seau des analyses à la demande
+RADAR_RUGCHECK_PER_MIN=6
+# Raijin — rétention des entrées du radar (jours, 1 à 90 ; ≥ fenêtre), purge par le job radar-purge (PURGE_CRON)
+RADAR_RETENTION_DAYS=7
+
+# ---------------------------------------------------------------------
+# Bot Telegram (docs/BOT.md) — service séparé apps/bot (conteneur raijin-bot) ; l'API n'a besoin que du
+#   jeton de service et du nom du bot. Tout est facultatif tant que le bot n'existe pas : sans
+#   TELEGRAM_BOT_TOKEN, le bot ne démarre qu'en BOT_TRANSPORT=fake en local, et en mode désactivé en
+#   production (santé seule, aucun appel sortant) ; sans BOT_SERVICE_TOKEN côté API, les routes
+#   /api/v1/internal/bot/* répondent 404 et le bouton « Connect Telegram » est masqué.
+#   VPS : section « Bot Telegram » de infra/.env (bloc « Production (VPS) » plus bas) + BOT_SERVICE_TOKEN et
+#   TELEGRAM_BOT_USERNAME dans infra/.env.api.
+# ---------------------------------------------------------------------
+# Telegram — SECRET, jamais lu ni affiché par Claude : https://t.me/BotFather → /newbot (ou /mybots →
+#   ton bot → API Token). Lu par apps/bot uniquement.
+TELEGRAM_BOT_TOKEN=
+# Telegram — SECRET envoyé par Telegram dans l'en-tête X-Telegram-Bot-Api-Secret-Token de chaque webhook
+#   (1 à 256 caractères A-Z a-z 0-9 _ -, https://core.telegram.org/bots/api#setwebhook). À générer :
+#   openssl rand -hex 32. Lu par apps/bot uniquement (vide = webhook refusé, mode polling seulement en dev).
+TELEGRAM_WEBHOOK_SECRET=
+# Telegram — identifiant public du bot, sans @ (deep links https://t.me/<identifiant>?start=link_…).
+#   Lu par apps/bot, apps/api et la LANDING au build (vide = bloc Telegram masqué sur la landing).
+TELEGRAM_BOT_USERNAME=RaijinShieldBot
+# Raijin — SECRET partagé bot → API (Authorization: Bearer …, routes /api/v1/internal/bot/*), à générer :
+#   openssl rand -hex 32. Même valeur dans l'env de apps/api et de apps/bot. 32 caractères au moins : une valeur
+#   factice ou plus courte bloque le démarrage de l'API en production (ignorée avec un avertissement en dev).
+BOT_SERVICE_TOKEN=
+# Raijin — SECRET de hachage des identifiants de chat dans les journaux du bot (HMAC-SHA256), à générer :
+#   openssl rand -hex 32. Lu par apps/bot uniquement.
+BOT_LOG_SALT=
+# Raijin — réception des mises à jour : polling (dev, aucun tunnel), webhook (production), fake (faux
+#   serveur Bot API local, sans compte Telegram : tests et démonstration). Vide = polling en dev, webhook en prod.
+BOT_TRANSPORT=
+# Raijin — URL publique du webhook (production uniquement ; routée par Traefik vers raijin-bot)
+BOT_WEBHOOK_URL=https://api.raijinshield.com/telegram/webhook
+# Raijin — racine de l'API Bot (vide = https://api.telegram.org ; mode fake : http://localhost:8081 ;
+#   refusée en production si différente de la valeur officielle)
+TELEGRAM_API_ROOT=
+# Raijin — port d'écoute du bot (webhook + /health), jamais publié sur l'hôte en production
+BOT_PORT=3300
+# Raijin — URL interne de l'API vue par le bot (prod : http://raijin-api:3000/api/v1, réseau Docker interne)
+RAIJIN_API_INTERNAL_URL=http://localhost:3100/api/v1
+# Raijin — Redis du bot (anti-spam, verrous, file d'envoi BullMQ) ; prod : utilisateur ACL raijin-bot
+#   (REDIS_BOT_PASSWORD, clés raijin-bot:* seulement). Dev : base 4 du Redis local.
+BOT_REDIS_URL=redis://localhost:6380/4
+BOT_BULLMQ_PREFIX=raijin-bot
+# Raijin — analyses par jour d'un utilisateur Telegram non lié (lu par apps/api ; vide = 5)
+BOT_UNLINKED_ANALYSES_PER_DAY=5
+# Raijin — retard des alertes Telegram du plan Gratuit, en secondes, de 0 à 3600 (lu par apps/api ; vide = 600 ;
+#   Pro et essai : 0 ; au-delà de 3600 l'API refuse de démarrer)
+BOT_FREE_ALERT_DELAY_SECONDS=600
+# Raijin — requêtes internes du bot par minute et par utilisateur ou chat Telegram (lu par apps/api ; vide = 30).
+#   Le bot appelle l'API depuis une seule IP : la limite globale par IP ne s'applique pas à /internal/bot/*.
+BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE=
+# Raijin — analyses maximales par heure et par groupe (lu par apps/bot ; vide = 20)
+BOT_GROUP_ANALYSES_PER_HOUR=20
+# Raijin — période de réclamation des alertes dues auprès de l'API (s, 5 à 120 ; vide = 10)
+BOT_ALERT_POLL_SECONDS=10
+# Raijin — travailleur d'alertes Telegram (on | off ; vide = on). Une seule instance active à la fois (bail Redis).
+BOT_ALERT_WORKER=on
+
+# ---------------------------------------------------------------------
 # Google — (optionnel en dev : simulation locale, intégrations désactivées si vide ; docs/ARCHITECTURE.md §14.6)
 # ---------------------------------------------------------------------
 # GA4 — https://analytics.google.com/ → Administration → Flux de données → ton flux web (« G-XXXXXXX »)
@@ -423,7 +509,9 @@ SENTRY_ENVIRONMENT=development
   dépasse `HELIUS_DAILY_CREDIT_BUDGET`, ou `WATCH_DAILY_CREDIT_BUDGET + WALLET_DAILY_CREDIT_BUDGET` aussi (phase 5), ou si
   `BILLING_PROVIDER=fake` (phase 6, `loadBillingConfig` de `libs/api/billing` ; `stripe` sans clé valide démarre en mode
   paiement indisponible ; hors production, une clé `sk_live_` est refusée) (ou si `PURGE_CRON` n'est pas un cron à 5 champs, `VAPID_SUBJECT` ni
-  `mailto:` ni `https:`). Les messages
+  `mailto:` ni `https:`). Toujours (tous environnements), le démarrage est refusé si une variable `RADAR_*` sort de ses
+  bornes, si `RADAR_CHECKS_PER_TICK × 60 / RADAR_CHECK_SECONDS` dépasse `RADAR_RUGCHECK_PER_MIN`, si un recontrôle de
+  `RADAR_RECHECK_AFTER_MINUTES` tombe hors de `RADAR_WINDOW_HOURS`, ou si `RADAR_RETENTION_DAYS` ne couvre pas la fenêtre (v1.1). Les messages
   citent le nom de la variable, jamais sa valeur.
 - **Développement / test** : valeurs de repli non secrètes (ports locaux 5433 / 6380 / 1026) ; les
   secrets absents ou factices sont générés aléatoirement à chaque démarrage, avec un avertissement
@@ -447,7 +535,7 @@ complète dans `docs/DEPLOY.md`, partie A. En déploiement continu (partie C), l
 
 | Fichier | Lu par | Contenu |
 |---|---|---|
-| `infra/.env` | `docker compose` (interpolation de `infra/docker-compose.yml`) et les scripts `infra/*.sh` | domaines, Traefik, mots de passe Postgres/Redis, basicAuth du banc, variables publiques du build de la landing, sauvegardes, veille |
+| `infra/.env` | `docker compose` (interpolation de `infra/docker-compose.yml`) et les scripts `infra/*.sh` | domaines, Traefik, mots de passe Postgres/Redis, basicAuth du banc, variables publiques du build de la landing, sauvegardes, veille, section « Bot Telegram » (secrets transmis au seul conteneur `raijin-bot`) |
 | `infra/.env.api` | conteneur `raijin-api` (`env_file`) | variables applicatives : blocs ci-dessus (secrets JWT, cookies, Resend, Stripe, Helius, VAPID, Google…) |
 | `infra/.env.bench-api` | conteneur `raijin-bench-api` (`infra/deploy.sh --bench`) | variables du banc : bloc « Banc » ci-dessous |
 
@@ -520,9 +608,35 @@ BENCH_DB_PASSWORD=changeme-factice-hex
 #     déploiement suivant (raijin-redis redémarre, les données restent dans le volume).
 REDIS_PASSWORD=changeme-factice-hex
 REDIS_BENCH_PASSWORD=
+#   REDIS_BOT_PASSWORD   → utilisateur raijin-bot (clés raijin-bot:*, bot Telegram, docs/BOT.md §10) ; vide = désactivé.
+#     Obligatoire pour infra/deploy.sh --bot, différent des deux autres. Injecté dans BOT_REDIS_URL par le compose.
+#     Déploiement continu : renseigné = raijin-bot démarré (si son image est livrée, docs/DEPLOY.md A16).
+REDIS_BOT_PASSWORD=
 # En-tête X-Raijin-Edge posé par Traefik vers raijin-api et raijin-bench-api (option B du dev, docs/SECURITY.md §17) :
 #   64 hex, généré par infra/vps-setup.sh (openssl rand -hex 32), PROD seulement (vide ou absent dans le dev, sinon refus).
 EDGE_SHARED_SECRET=changeme-factice-hex
+
+# ---------------------------------------------------------------------
+# Bot Telegram (conteneur raijin-bot, docs/DEPLOY.md A16). Seules ces variables sont transmises au bot.
+# Imposées par le compose (inutile de les écrire) : NODE_ENV, BOT_PORT=3300, BOT_TRANSPORT=webhook,
+#   TELEGRAM_API_ROOT (officielle), BOT_WEBHOOK_URL=https://<API_DOMAIN>/telegram/webhook,
+#   RAIJIN_API_INTERNAL_URL=http://raijin-api:3000/api/v1 (réseau interne), BOT_REDIS_URL, BOT_BULLMQ_PREFIX, URLs.
+# Sans TELEGRAM_BOT_TOKEN : mode désactivé (santé 200, webhook 401, aucun appel sortant).
+# ---------------------------------------------------------------------
+# Telegram — SECRET : https://t.me/BotFather → /newbot (prod : RaijinShieldBot ; dev : un AUTRE bot, ex. RaijinShieldDevBot)
+TELEGRAM_BOT_TOKEN=
+# Telegram — SECRET du webhook (en-tête X-Telegram-Bot-Api-Secret-Token) : openssl rand -hex 32
+TELEGRAM_WEBHOOK_SECRET=
+# Telegram — identifiant public du bot, sans @ (le même dans infra/.env.api)
+TELEGRAM_BOT_USERNAME=RaijinShieldBot
+# Raijin — SECRET partagé bot → API : openssl rand -hex 32, MÊME valeur que BOT_SERVICE_TOKEN de infra/.env.api
+BOT_SERVICE_TOKEN=
+# Raijin — SECRET de hachage des identifiants de chat dans les journaux du bot : openssl rand -hex 32
+BOT_LOG_SALT=
+# Réglages facultatifs (vides = défauts du bloc « Bot Telegram » plus haut)
+BOT_GROUP_ANALYSES_PER_HOUR=
+BOT_ALERT_POLL_SECONDS=
+BOT_ALERT_WORKER=
 
 # ---------------------------------------------------------------------
 # Landing : valeurs PUBLIQUES lues au build (exportées par infra/deploy.sh ; APP_URL = https://APP_DOMAIN)
@@ -597,6 +711,8 @@ RAIJIN_DB_PASSWORD=changeme-factice-hex
 # Base raijin_bench créée par le script d'init commun (inutilisée en dev) : une valeur quand même
 BENCH_DB_PASSWORD=changeme-factice-hex
 REDIS_PASSWORD=changeme-factice-hex
+# Bot Telegram du dev (docs/DEPLOY.md A16) : utilisateur Redis raijin-bot du dev ; vide = bot non démarré
+REDIS_BOT_PASSWORD=
 # basicAuth Traefik devant tout le dev (app, landing, API) et mot de passe de Mailpit (MP_UI_AUTH) :
 # htpasswd -nBC 12 <utilisateur>, UN SEUL utilisateur
 # ENTRE APOSTROPHES (le hash contient des $). Mot de passe distinct de celui du banc.
@@ -616,6 +732,10 @@ DEV_BASIC_AUTH_USERS='kyoshiro:$2y$12$hash-bcrypt-factice'
 - Helius : de préférence une clé distincte (offre gratuite) et des budgets bas (`HELIUS_DAILY_CREDIT_BUDGET`,
   `WATCH_DAILY_CREDIT_BUDGET`, `WALLET_DAILY_CREDIT_BUDGET`) ; `JOBS_ENABLED=false` tant que tu ne testes pas les alertes ;
 - Google (GA4 Data API, Search Console, compte de service) : à laisser vide.
+
+Bot Telegram du dev (facultatif) : même section « Bot Telegram » que la production dans `/srv/raijin/dev/env/.env`, avec
+un **bot distinct** (`TELEGRAM_BOT_USERNAME=RaijinShieldDevBot` par exemple, son propre token) et des secrets propres au
+dev ; sans `REDIS_BOT_PASSWORD`, le bot du dev n'est pas démarré ; sans token, il reste désactivé.
 
 Imposées en plus par la surcouche dev : limites mémoire réduites (Postgres 256 Mo, Redis 96 Mo avec
 `REDIS_MAXMEMORY=48mb`, API 384 Mo, Mailpit 64 Mo), `X-Robots-Tag: noindex, nofollow` et `robots.txt`

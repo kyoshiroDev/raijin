@@ -47,6 +47,8 @@ export default defineConfig({
     schema: {
       GA4_MEASUREMENT_ID: envField.string({ context: 'server', access: 'public', optional: true, max: 32 }),
       GOOGLE_SITE_VERIFICATION: envField.string({ context: 'server', access: 'public', optional: true, max: 128 }),
+      // Identifiant public du bot, sans @ (docs/BOT.md D2). Vide : section Telegram en « bientôt disponible ».
+      TELEGRAM_BOT_USERNAME: envField.string({ context: 'server', access: 'public', optional: true, max: 32 }),
       APP_URL: envField.string({
         context: 'server',
         access: 'public',

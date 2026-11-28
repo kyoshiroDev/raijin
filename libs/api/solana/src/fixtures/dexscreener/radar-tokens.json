@@ -1,0 +1,101 @@
+{
+  "recordedAt": "2026-11-26T05:59:51.107Z",
+  "source": "dexscreener",
+  "request": {
+    "method": "GET",
+    "path": "/tokens/v1/solana/ECo9r1kL57zB2XHuoew5dGE3GjMhVND48cAtvSpGBpgs,DMXm1gSmAZn1RV4fGXGG8Y1cXfKWXMDYaiKF4B6Cpump,3EoToNPW4mifRCZrNFkk7pLe86vmeBqdqbW1TLPoqst5,7VQWUya2Rb8dSVqq6eRn3qLQ9WFyaxnYqgamuyrspump,EqcppeYRZeAL4GUMMwQgi4WBikvjw3iZfjgkzeEApump,AUaCHxCoJoPS3815hndnh5AG4Veu9pzX5S1kcTcUpump",
+    "params": {}
+  },
+  "status": 200,
+  "body": [
+    {
+      "chainId": "solana",
+      "dexId": "pumpswap",
+      "pairAddress": "ALcuy6h5FFrdxzWrDwahABXxAzzmDzu6Ybwos5hgskca",
+      "baseToken": {
+        "address": "DMXm1gSmAZn1RV4fGXGG8Y1cXfKWXMDYaiKF4B6Cpump",
+        "name": "Elonmas",
+        "symbol": "Elonmas"
+      },
+      "quoteToken": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL"
+      },
+      "liquidity": {
+        "base": 106077884,
+        "quote": 158.9341,
+        "usd": 23444.21
+      },
+      "pairCreatedAt": 1795670824000
+    },
+    {
+      "chainId": "solana",
+      "dexId": "pumpswap",
+      "pairAddress": "CDNJWZV4tyc9WzzrmTAeXkt5xBozknoRPVcxh5SMT8RH",
+      "baseToken": {
+        "address": "3EoToNPW4mifRCZrNFkk7pLe86vmeBqdqbW1TLPoqst5",
+        "name": "Block0 Fun",
+        "symbol": "BLOCK0"
+      },
+      "quoteToken": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL"
+      },
+      "liquidity": {
+        "base": 278777056,
+        "quote": 46.3379,
+        "usd": 7760.79
+      },
+      "pairCreatedAt": 1795671878000
+    },
+    {
+      "chainId": "solana",
+      "dexId": "pumpfun",
+      "pairAddress": "4UpaRmJyr6B3afu6Eu1qwxWmottK8ZB6dKvAvf7w6tRS",
+      "baseToken": {
+        "address": "7VQWUya2Rb8dSVqq6eRn3qLQ9WFyaxnYqgamuyrspump",
+        "name": "Trump Coin",
+        "symbol": "TRUMP"
+      },
+      "quoteToken": {
+        "address": "Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re",
+        "name": "Gold xStock",
+        "symbol": "GLDx"
+      },
+      "pairCreatedAt": 1795669975000
+    },
+    {
+      "chainId": "solana",
+      "dexId": "pumpfun",
+      "pairAddress": "AbjXijhm5Ymwv4wtjdVJY1SKvA8bBN4XeT7pte9DgSqx",
+      "baseToken": {
+        "address": "EqcppeYRZeAL4GUMMwQgi4WBikvjw3iZfjgkzeEApump",
+        "name": "Chillmas",
+        "symbol": "CHILLMAS"
+      },
+      "quoteToken": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL"
+      },
+      "pairCreatedAt": 1795669339000
+    },
+    {
+      "chainId": "solana",
+      "dexId": "pumpfun",
+      "pairAddress": "EYjPQMUEuonXzfaKC4J8BoF5fK64CqtXxJ2uGmTWpCGU",
+      "baseToken": {
+        "address": "AUaCHxCoJoPS3815hndnh5AG4Veu9pzX5S1kcTcUpump",
+        "name": "Norovirus",
+        "symbol": "NORO"
+      },
+      "quoteToken": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL"
+      }
+    }
+  ]
+}

@@ -18,6 +18,9 @@
 #   sudo -u deploy-prod /opt/raijin-deploy/infra/deploy-gate.sh --approve <commit>
 #     → le commit doit être la tête de main (git ls-remote, clé de lecture seule), puis mêmes contrôles et déploiement.
 #
+# Bot Telegram : image raijin(-dev)/bot:<commit> livrée seulement si la variable GitHub RAIJIN_BOT_IMAGE vaut 1 (après
+# mise à jour de cette copie figée, C8) ; démarré par release.sh si REDIS_BOT_PASSWORD est renseigné dans
+# /srv/raijin/<env>/env/.env (section « Bot Telegram », A16).
 # Contrôles d'une livraison : archive (fichiers ordinaires), étiquettes et configuration des images, env_file, puis
 # UNE configuration Compose résolue (env -i + liste blanche de variables, fichier de l'environnement), écrite dans la
 # version (compose.resolved.json) et seule utilisée ensuite par release.sh, qui rejoue la politique avant chaque up/run.
@@ -99,7 +102,9 @@ deliver() {
   # UNE configuration résolue, sous un environnement vidé et une liste blanche identique pour toute la suite.
   local files=(-f "$rel/infra/docker-compose.yml")
   [[ "$env" == dev ]] && files+=(-f "$rel/infra/docker-compose.env-dev.yml")
-  profiles=(--profile tools)
+  # Profil « bot » rendu dans les deux environnements : release.sh ne démarre raijin-bot que si son image est livrée
+  # et que REDIS_BOT_PASSWORD est renseigné dans env/.env (docs/DEPLOY.md A16).
+  profiles=(--profile tools --profile bot)
   [[ "$env" == prod ]] && profiles+=(--profile bench)
   render() {
     env -i PATH="$CLEAN_PATH" HOME="$HOME" RAIJIN_NAME="$name" RAIJIN_TAG="$sha" \

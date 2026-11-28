@@ -486,6 +486,14 @@ REDIS_PASSWORD=
 REDIS_BENCH_PASSWORD=
 # Secret de l'en-tête X-Raijin-Edge posé par Traefik vers raijin-api et raijin-bench-api (généré, jamais affiché)
 EDGE_SHARED_SECRET=
+# Bot Telegram (docs/DEPLOY.md A16, facultatif) : vide = raijin-bot non démarré. REDIS_BOT_PASSWORD : openssl rand -hex 32
+# (distinct des autres) ; token chez @BotFather ; BOT_SERVICE_TOKEN identique dans .env.api.
+REDIS_BOT_PASSWORD=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+TELEGRAM_BOT_USERNAME=
+BOT_SERVICE_TOKEN=
+BOT_LOG_SALT=
 # Valeurs publiques de la landing (facultatives, partie B)
 GA4_MEASUREMENT_ID=
 GOOGLE_SITE_VERIFICATION=
@@ -521,6 +529,14 @@ POSTGRES_SUPERUSER_PASSWORD=
 RAIJIN_DB_PASSWORD=
 BENCH_DB_PASSWORD=
 REDIS_PASSWORD=
+# Bot Telegram (docs/DEPLOY.md A16, facultatif) : vide = raijin-bot non démarré. REDIS_BOT_PASSWORD : openssl rand -hex 32
+# (distinct des autres) ; token chez @BotFather (bot DISTINCT de celui de la prod) ; BOT_SERVICE_TOKEN identique dans .env.api.
+REDIS_BOT_PASSWORD=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+TELEGRAM_BOT_USERNAME=
+BOT_SERVICE_TOKEN=
+BOT_LOG_SALT=
 # basicAuth devant tout le dev : htpasswd -nBC 12 <utilisateur>, ENTRE APOSTROPHES (proposé par le script)
 DEV_BASIC_AUTH_USERS=
 EOF

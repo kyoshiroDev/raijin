@@ -10,6 +10,13 @@ import Redis from 'ioredis';
  */
 export abstract class KeyValueStore {
   abstract get(key: string): Promise<string | null>;
+  /**
+   * Comme `get`, mais **lève** si le stockage partagé est indisponible (au lieu de renvoyer `null`) : pour les
+   * appelants qui doivent distinguer « clé absente » de « Redis en panne » (coupe-circuit du radar). Défaut : `get`.
+   */
+  getOrThrow(key: string): Promise<string | null> {
+    return this.get(key);
+  }
   abstract set(key: string, value: string, ttlMs: number): Promise<boolean>;
   /** SET NX PX : `true` si posé, `false` si la clé existe déjà, `null` si le stockage est indisponible. */
   abstract setIfAbsent(key: string, value: string, ttlMs: number): Promise<boolean | null>;
@@ -50,6 +57,15 @@ export class RedisKeyValueStore extends KeyValueStore {
     } catch (error) {
       this.warn(error);
       return null;
+    }
+  }
+
+  override async getOrThrow(key: string): Promise<string | null> {
+    try {
+      return await this.redis.get(key);
+    } catch (error) {
+      this.warn(error);
+      throw error;
     }
   }
 

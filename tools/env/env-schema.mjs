@@ -314,7 +314,7 @@ export const VARIABLES = [
   adv('BOT_ALERT_POLL_SECONDS', 'Bot : période de réclamation des alertes (s)', '10', { vps: ['compose'] }),
   adv('BOT_ALERT_WORKER', 'Bot : travailleur d’alertes (on ou off)', 'on', { vps: ['compose'] }),
   adv('BOT_UNLINKED_ANALYSES_PER_DAY', 'Bot : analyses par jour d’un compte non lié', '5'),
-  adv('BOT_FREE_ALERT_DELAY_SECONDS', 'Bot : retard des alertes du plan Gratuit (s)', '600'),
+  adv('BOT_FREE_ALERT_DELAY_SECONDS', 'Bot : retard des alertes du plan Gratuit (s, 0 à 3600)', '600'),
   adv('BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE', 'Bot : requêtes internes par minute et par utilisateur'),
 ];
 

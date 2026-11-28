@@ -72,6 +72,9 @@ jobs:
           persist-credentials: false
 
       - name: Build des images et archive (raijin-dev/*)
+        env:
+          # Image du bot Telegram : « 1 » seulement après mise à jour des scripts figés du VPS (docs/DEPLOY.md A16, C8).
+          BOT_IMAGE: ${{ vars.RAIJIN_BOT_IMAGE }}
         run: infra/ci/build-bundle.sh dev
 
       - name: Clé SSH (dev)
@@ -129,6 +132,7 @@ jobs:
         env:
           GA4_ID: ${{ vars.GA4_MEASUREMENT_ID }}
           SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BOT_IMAGE: ${{ vars.RAIJIN_BOT_IMAGE }}
         run: infra/ci/build-bundle.sh prod
 
       - name: Clé SSH (dépôt prod, ne peut que déposer)

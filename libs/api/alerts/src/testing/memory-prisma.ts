@@ -14,6 +14,8 @@ const UNIQUE: Readonly<Record<string, readonly (readonly string[])[]>> = {
   watch: [['userId', 'mint']],
   mintWatchState: [['mint']],
   pushSubscription: [['endpoint']],
+  telegramAccount: [['telegramUserId'], ['userId']],
+  telegramAlertDelivery: [['alertId', 'telegramUserId']],
 };
 
 const DEFAULTS: Readonly<Record<string, () => Row>> = {
@@ -21,6 +23,8 @@ const DEFAULTS: Readonly<Record<string, () => Row>> = {
   watch: () => ({ status: 'active', pausedReason: null, pausedAt: null, lastVerdict: null, lastCheckedAt: null }),
   mintWatchState: () => ({ revision: 0, priority: 0, consecutiveFailures: 0, lastErrorCode: null, unanalyzable: false, lastEarlyFullAt: null, token: null }),
   pushSubscription: () => ({ lastSuccessAt: null, userAgent: null }),
+  telegramAccount: () => ({ userId: null, lang: 'en', alertsEnabled: true, blockedAt: null, linkedAt: null }),
+  telegramAlertDelivery: () => ({ status: 'pending', delayed: false, leaseUntil: null, attempts: 0, sentAt: null }),
 };
 
 function compare(value: unknown, condition: unknown, rows: MemoryPrisma, row: Row): boolean {
@@ -44,7 +48,7 @@ function compare(value: unknown, condition: unknown, rows: MemoryPrisma, row: Ro
 }
 
 export class MemoryPrisma {
-  readonly tables: Record<string, Row[]> = { watchEvent: [], alert: [], watch: [], mintWatchState: [], pushSubscription: [], user: [], usageCounter: [] };
+  readonly tables: Record<string, Row[]> = { watchEvent: [], alert: [], watch: [], mintWatchState: [], pushSubscription: [], user: [], usageCounter: [], telegramAccount: [], telegramAlertDelivery: [] };
   /** Résultats des requêtes SQL brutes, par ordre d'appel (tests). */
   readonly rawQueries: string[] = [];
   rawHandler: (sql: string, values: unknown[]) => unknown = () => [];
@@ -188,6 +192,8 @@ export class MemoryPrisma {
   readonly pushSubscription = this.delegate('pushSubscription');
   readonly user = this.delegate('user');
   readonly jobRun = this.delegate('jobRun');
+  readonly telegramAccount = this.delegate('telegramAccount');
+  readonly telegramAlertDelivery = this.delegate('telegramAlertDelivery');
 
   async $transaction<T>(fn: (tx: this) => Promise<T>): Promise<T> {
     return fn(this);

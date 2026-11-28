@@ -1,6 +1,13 @@
 import { createECDH, randomBytes } from 'node:crypto';
 import * as z from 'zod';
-import { PUBLIC_PLAN_CATALOG } from '@raijin/shared-contracts';
+import {
+  BOT_FREE_ALERT_DELAY_SECONDS,
+  BOT_UNLINKED_ANALYSES_PER_DAY,
+  PUBLIC_PLAN_CATALOG,
+  RADAR_REFRESH_MINUTES_MAX,
+  RADAR_REFRESH_MINUTES_MIN,
+  RADAR_WINDOW_HOURS_MAX,
+} from '@raijin/shared-contracts';
 import { parseDuration } from './duration';
 
 /**
@@ -191,6 +198,47 @@ export interface AppConfig {
     /** Rétention des analyses, alertes, événements… en jours. */
     readonly retentionDays: number;
   };
+  /**
+   * Radar des nouveaux tokens (v1.1, docs/RADAR.md §6) : jobs `radar-discover` / `radar-check` (file `radar`) et
+   * `radar-purge`. Sources publiques sans clé (DexScreener, RugCheck), jamais Helius. Jamais déclenché par un utilisateur.
+   */
+  readonly radar: {
+    /** Coupe-circuit manuel : `false` → jobs non planifiés (et sans effet s'ils tournent encore), route en `paused`. */
+    readonly enabled: boolean;
+    readonly discoverSeconds: number;
+    readonly checkSeconds: number;
+    /** Entrées contrôlées au plus par passe (un rapport RugCheck chacune). */
+    readonly checksPerTick: number;
+    /** Nouvelles entrées au plus par heure glissante (au-delà : ignorées, comptées dans `JobRun.details.skipped`). */
+    readonly maxNewPerHour: number;
+    /** Recontrôles après la découverte (minutes, croissants) ; total des contrôles = 1 + longueur. */
+    readonly recheckAfterMinutes: readonly number[];
+    readonly windowHours: number;
+    /** Fréquence annoncée à l'écran (minutes). */
+    readonly refreshMinutes: number;
+    /** Débit radar maximal vers RugCheck (par minute), en plus du seau des analyses. */
+    readonly rugcheckPerMinute: number;
+    readonly retentionDays: number;
+  };
+  /**
+   * Bot Telegram côté API (docs/BOT.md §4, §6, §7) : routes internes `/api/v1/internal/bot/*` (jeton de service),
+   * liaison depuis l'app (`/api/v1/telegram/*`), redirection `go/pro`. Sans jeton : routes internes en 404 ;
+   * sans jeton ou sans identifiant du bot : liaison indisponible (`available: false`).
+   */
+  readonly bot: {
+    /** `BOT_SERVICE_TOKEN` (≥ 32 caractères) ; `null` : routes internes désactivées. Jamais journalisé. */
+    readonly serviceToken: string | null;
+    /** `TELEGRAM_BOT_USERNAME` sans « @ » ; `null` : deep link impossible. */
+    readonly username: string | null;
+    /** Jeton et identifiant présents : bouton « Connect Telegram » affiché. */
+    readonly available: boolean;
+    /** Analyses par jour d'un utilisateur Telegram non lié (sujet de quota `telegram`). */
+    readonly unlinkedAnalysesPerDay: number;
+    /** Retard Gratuit des alertes Telegram (s), lu par `planPolicyLimits` (décision D4). */
+    readonly freeAlertDelaySeconds: number;
+    /** Requêtes internes par minute et par utilisateur ou chat Telegram (le bot vient d'une seule IP). */
+    readonly perSubjectPerMinute: number;
+  };
   /** Push web VAPID. `publicKey`/`privateKey` à `null` : push indisponible (`PUSH_NOT_SUPPORTED`). */
   readonly push: {
     readonly provider: 'webpush' | 'fake';
@@ -346,6 +394,25 @@ const envSchema = z.object({
   WALLET_SCAN_CACHE_TTL_NO_KEY_S: z.coerce.number().int().min(5).max(600).default(600),
   WALLET_TOKEN_VERDICT_TTL_S: z.coerce.number().int().min(5).max(86_400).default(3_600),
   WALLET_REUSE_ANALYSIS_MAX_AGE_S: z.coerce.number().int().min(0).max(86_400).default(3_600),
+  // Radar des nouveaux tokens (docs/ENV.md, docs/RADAR.md §6) : sources publiques, aucun secret.
+  RADAR_ENABLED: optionalString,
+  RADAR_DISCOVER_SECONDS: z.coerce.number().int().min(60).max(3_600).default(120),
+  RADAR_CHECK_SECONDS: z.coerce.number().int().min(30).max(3_600).default(60),
+  RADAR_CHECKS_PER_TICK: z.coerce.number().int().min(1).max(30).default(4),
+  RADAR_MAX_NEW_PER_HOUR: z.coerce.number().int().min(0).max(600).default(60),
+  RADAR_RECHECK_AFTER_MINUTES: z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}(?:\s*,\s*\d{1,4}){0,4}$/, { message: 'liste de 1 à 5 durées en minutes attendue (ex. 60,360)' })
+    .transform((value) => value.split(',').map((part) => Number(part.trim())))
+    .refine((list) => list.every((minutes, index) => minutes >= 1 && (index === 0 || minutes > (list[index - 1] as number))), {
+      message: 'durées strictement croissantes, ≥ 1 minute',
+    })
+    .default([60, 360]),
+  RADAR_WINDOW_HOURS: z.coerce.number().int().min(1).max(RADAR_WINDOW_HOURS_MAX).default(24),
+  RADAR_REFRESH_MINUTES: z.coerce.number().int().min(RADAR_REFRESH_MINUTES_MIN).max(RADAR_REFRESH_MINUTES_MAX).default(5),
+  RADAR_RUGCHECK_PER_MIN: z.coerce.number().int().min(1).max(15).default(6),
+  RADAR_RETENTION_DAYS: z.coerce.number().int().min(1).max(90).default(7),
   ALERT_COOLDOWN_MINUTES: z.coerce.number().int().min(0).max(10_080).default(360),
   ALERT_EMAIL_BATCH_DELAY_S: z.coerce.number().int().min(0).max(3_600).default(120),
   ALERT_EMAIL_DAILY_MAX: z.coerce.number().int().min(0).max(500).default(20),
@@ -405,6 +472,17 @@ const envSchema = z.object({
     .regex(/^(?:sc-domain:[a-z0-9.-]{1,253}|https:\/\/[^\s]{1,253})$/, { message: 'sc-domain:… ou https://… attendu' })
     .optional()
     .or(z.literal('').transform(() => undefined)),
+  // Bot Telegram (docs/ENV.md « Bot Telegram », docs/BOT.md) : jeton de service et identifiant public du bot.
+  BOT_SERVICE_TOKEN: optionalString,
+  TELEGRAM_BOT_USERNAME: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z][A-Za-z0-9_]{1,28}[Bb][Oo][Tt]$/, { message: 'identifiant de bot Telegram attendu, sans @ (5 à 32 caractères, finit par « bot »)' })
+    .optional(),
+  BOT_UNLINKED_ANALYSES_PER_DAY: z.coerce.number().int().min(1).max(1_000).default(BOT_UNLINKED_ANALYSES_PER_DAY),
+  // Plafond 1 h : au-delà, l'alerte du plan Gratuit arriverait trop tard pour informer sur le risque (audit B13).
+  BOT_FREE_ALERT_DELAY_SECONDS: z.coerce.number().int().min(0).max(3_600).default(BOT_FREE_ALERT_DELAY_SECONDS),
+  BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE: z.coerce.number().int().min(1).max(1_000).default(30),
   // Services consultés seulement pour l'écran Santé de l'admin (présence, jamais la valeur).
   HELIUS_API_KEY: optionalString,
   STRIPE_SECRET_KEY: optionalString,
@@ -618,6 +696,26 @@ export function loadConfig(
     problems.push('WATCH_DAILY_CREDIT_BUDGET + WALLET_DAILY_CREDIT_BUDGET : ne doit pas dépasser HELIUS_DAILY_CREDIT_BUDGET');
   }
 
+  // Radar : la cadence de contrôle ne dépasse jamais le débit RugCheck dédié ; recontrôles dans la fenêtre ; purge après la fenêtre.
+  if (e.RADAR_CHECKS_PER_TICK * (60 / e.RADAR_CHECK_SECONDS) > e.RADAR_RUGCHECK_PER_MIN) {
+    problems.push('RADAR_CHECKS_PER_TICK : dépasse RADAR_RUGCHECK_PER_MIN au rythme de RADAR_CHECK_SECONDS');
+  }
+  if (e.RADAR_RECHECK_AFTER_MINUTES.some((minutes) => minutes >= e.RADAR_WINDOW_HOURS * 60)) {
+    problems.push('RADAR_RECHECK_AFTER_MINUTES : chaque recontrôle doit tomber dans RADAR_WINDOW_HOURS');
+  }
+  if (e.RADAR_RETENTION_DAYS * 24 < e.RADAR_WINDOW_HOURS) {
+    problems.push('RADAR_RETENTION_DAYS : doit couvrir au moins RADAR_WINDOW_HOURS');
+  }
+
+  // Jeton de service du bot : facultatif (routes internes en 404 sans lui), mais jamais factice ni court s'il est fourni.
+  let botServiceToken: string | null = null;
+  if (e.BOT_SERVICE_TOKEN !== undefined) {
+    if (isReal(e.BOT_SERVICE_TOKEN) && e.BOT_SERVICE_TOKEN.length >= MIN_SECRET_LENGTH) botServiceToken = e.BOT_SERVICE_TOKEN;
+    else if (isProduction) problems.push(`BOT_SERVICE_TOKEN : factice ou plus courte que ${MIN_SECRET_LENGTH} caractères (openssl rand -hex 32)`);
+    else warn('BOT_SERVICE_TOKEN factice ou trop courte : routes internes du bot désactivées.');
+  }
+  const botUsername = e.TELEGRAM_BOT_USERNAME ?? null;
+
   // VAPID : les deux clés ou aucune. Sans clés : push indisponible en production ; paire
   // éphémère générée en développement (abonnements perdus au redémarrage), jamais affichée.
   let vapidPublic = isReal(e.VAPID_PUBLIC_KEY) ? e.VAPID_PUBLIC_KEY : null;
@@ -766,6 +864,27 @@ export function loadConfig(
       tickSeconds: e.WATCH_TICK_SECONDS,
       purgeCron: e.PURGE_CRON,
       retentionDays: e.RETENTION_DAYS,
+    },
+    radar: {
+      // Désactivé par défaut en test (aucun appel externe), actif sinon.
+      enabled: parseBoolean(e.RADAR_ENABLED, e.NODE_ENV !== 'test'),
+      discoverSeconds: e.RADAR_DISCOVER_SECONDS,
+      checkSeconds: e.RADAR_CHECK_SECONDS,
+      checksPerTick: e.RADAR_CHECKS_PER_TICK,
+      maxNewPerHour: e.RADAR_MAX_NEW_PER_HOUR,
+      recheckAfterMinutes: Object.freeze([...e.RADAR_RECHECK_AFTER_MINUTES]),
+      windowHours: e.RADAR_WINDOW_HOURS,
+      refreshMinutes: e.RADAR_REFRESH_MINUTES,
+      rugcheckPerMinute: e.RADAR_RUGCHECK_PER_MIN,
+      retentionDays: e.RADAR_RETENTION_DAYS,
+    },
+    bot: {
+      serviceToken: botServiceToken,
+      username: botUsername,
+      available: botServiceToken !== null && botUsername !== null,
+      unlinkedAnalysesPerDay: e.BOT_UNLINKED_ANALYSES_PER_DAY,
+      freeAlertDelaySeconds: e.BOT_FREE_ALERT_DELAY_SECONDS,
+      perSubjectPerMinute: e.BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE,
     },
     push: {
       provider: e.PUSH_PROVIDER,

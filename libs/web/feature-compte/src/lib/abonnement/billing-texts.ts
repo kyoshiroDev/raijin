@@ -25,6 +25,12 @@ export interface EntitlementLine {
   readonly included: boolean;
 }
 
+/**
+ * Radar des nouveaux tokens (v1.1, docs/RADAR.md) : même libellé que la landing, affiché si `entitlements.radar`
+ * (Pro, essai Pro, Pro offert) et absent du Gratuit. Vocabulaire strictement informatif (`findForbiddenRadarWords`).
+ */
+export const RADAR_PRO_LINE = 'Radar des nouveaux tokens (informatif)';
+
 const plural = (count: number, singular: string, pluralForm = `${singular}s`) => `${count} ${count > 1 ? pluralForm : singular}`;
 
 /** Droits d'un plan, tels que renvoyés par l'API (`entitlements`). */
@@ -41,6 +47,7 @@ export function entitlementLines(entitlements: Entitlements): EntitlementLine[] 
       text: entitlements.walletScansPerDay > 0 ? `${plural(entitlements.walletScansPerDay, 'scan', 'scans')} de wallet par jour` : 'Scan de wallet',
       included: entitlements.walletScansPerDay > 0,
     },
+    ...(entitlements.radar ? [{ text: RADAR_PRO_LINE, included: true }] : []),
     { text: `Historique des alertes sur ${entitlements.alertHistoryDays} jours`, included: true },
   ];
 }

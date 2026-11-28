@@ -75,7 +75,7 @@ record() {
 
 # --- Conteneurs ---------------------------------------------------------------------------------------
 services=(raijin-postgres raijin-redis raijin-api raijin-web raijin-landing)
-for optional in raijin-bench-api raijin-bench-web; do
+for optional in raijin-bench-api raijin-bench-web raijin-bot; do
   docker inspect "$optional" >/dev/null 2>&1 && services+=("$optional")
 done
 for name in "${services[@]}"; do

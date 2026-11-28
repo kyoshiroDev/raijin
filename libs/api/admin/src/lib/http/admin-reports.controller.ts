@@ -5,6 +5,7 @@ import {
   adminAcquisitionQuerySchema,
   adminRangeQuerySchema,
   adminSeoQuerySchema,
+  adminTelegramQuerySchema,
   type AdminAcquisition,
   type AdminAcquisitionQuery,
   type AdminHealth,
@@ -14,6 +15,8 @@ import {
   type AdminRevenue,
   type AdminSeo,
   type AdminSeoQuery,
+  type AdminTelegramQuery,
+  type AdminTelegramStats,
   type AdminTraffic,
   type AdminTrials,
 } from '@raijin/shared-contracts';
@@ -23,9 +26,10 @@ import { HealthService } from '../health/health.service';
 import { BusinessReportsService } from '../reports/business-reports.service';
 import { GoogleReportsService } from '../reports/google-reports.service';
 import { OverviewService } from '../reports/overview.service';
+import { AdminTelegramService } from '../telegram/admin-telegram.service';
 
 /**
- * Écrans statistiques de l'espace admin (`/api/v1/admin/*`, PROMPT.md §4.7, écrans 1 à 6, 8 et 9). Lecture seule,
+ * Écrans statistiques de l'espace admin (`/api/v1/admin/*`, PROMPT.md §4.7, écrans 1 à 6, 8 et 9, carte « Telegram » du bot). Lecture seule,
  * aucune donnée personnelle ; chaque route est derrière `@AdminRoute()` (404 pour un compte non admin, 2FA, session
  * admin courte) et répond `Cache-Control: no-store`. L'écran Utilisateurs (7) vit dans `users/` (nestjs-api).
  */
@@ -39,6 +43,7 @@ export class AdminReportsController {
     private readonly google: GoogleReportsService,
     private readonly business: BusinessReportsService,
     private readonly healthService: HealthService,
+    private readonly telegramService: AdminTelegramService,
   ) {}
 
   @Get('overview')
@@ -88,6 +93,13 @@ export class AdminReportsController {
   @ApiOperation({ summary: 'Produit : analyses, verdicts, tokens les plus analysés, temps de réponse, indisponibilité par source.' })
   product(@Query(new ZodValidationPipe(adminRangeQuerySchema)) query: AdminRangeQuery): Promise<AdminProduct> {
     return this.business.product(query, this.clock.now());
+  }
+
+  @Get('telegram')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Bot Telegram : utilisateurs actifs, groupes, analyses privé / groupe, comptes liés, clics, essais et Pro venus du bot.' })
+  telegram(@Query(new ZodValidationPipe(adminTelegramQuerySchema)) query: AdminTelegramQuery): Promise<AdminTelegramStats> {
+    return this.telegramService.stats(query, this.clock.now());
   }
 
   @Get('health')

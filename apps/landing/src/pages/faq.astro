@@ -2,6 +2,7 @@
 import Container from '../components/Container.astro';
 import CtaFinal from '../components/CtaFinal.astro';
 import FaqList from '../components/FaqList.astro';
+import TelegramBot from '../components/TelegramBot.astro';
 import PageIntro from '../components/PageIntro.astro';
 import Base from '../layouts/Base.astro';
 import { pageCrumbs } from '../lib/breadcrumbs';
@@ -32,6 +33,9 @@ const faq = await getFaq();
     <p class="mt-6 text-body text-ink-muted">
       Une question sur un mécanisme précis ? Les <a href="/guides" class="font-semibold text-ink underline decoration-thunder decoration-2 underline-offset-4">guides</a> détaillent les pièges les plus courants.
     </p>
+    <div class="mt-12">
+      <TelegramBot />
+    </div>
     <div class="mt-12">
       <CtaFinal emplacement="faq" />
     </div>

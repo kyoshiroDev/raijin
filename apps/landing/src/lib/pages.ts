@@ -28,7 +28,7 @@ export const STATIC_PAGES = {
     path: '/tarifs',
     title: 'Tarifs Gratuit et Pro — Raijin Shield',
     description:
-      "Gratuit pour vérifier quelques tokens par jour, Pro pour l'analyse illimitée, les alertes push et le scan de wallet. Essai Pro de 7 jours sans carte.",
+      "Gratuit pour quelques tokens par jour. Pro : analyses illimitées, alertes push, scan de wallet et radar des nouveaux tokens. Essai de 7 jours sans carte.",
     heading: 'Tarifs',
     og: 'tarifs',
     indexable: true,
@@ -46,7 +46,7 @@ export const STATIC_PAGES = {
     path: '/faq',
     title: 'Questions fréquentes — Raijin Shield',
     description:
-      "Analyse sans compte, sources des données, lecture seule, essai Pro, résiliation : les réponses aux questions qu'on pose le plus souvent sur Raijin Shield.",
+      "Analyse sans compte, données, lecture seule, essai Pro, bot Telegram, résiliation : les réponses aux questions qu'on pose le plus souvent sur Raijin Shield.",
     heading: 'Questions fréquentes',
     og: 'faq',
     indexable: true,

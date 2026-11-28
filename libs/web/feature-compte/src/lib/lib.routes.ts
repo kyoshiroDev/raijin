@@ -70,3 +70,6 @@ export const webFeatureCompteRoutes: Route[] = [
     loadComponent: () => import('./pages/reset-password.page').then((m) => m.ResetPasswordPage),
   },
 ];
+
+/** Carte Telegram de l'écran Compte dans tous ses états, fausse API (développement seulement : `/_design/telegram`). */
+export const loadTelegramDemoPage = () => import('./account/telegram-demo.page').then((m) => m.TelegramDemoPage);

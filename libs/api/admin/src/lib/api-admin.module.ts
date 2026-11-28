@@ -21,6 +21,7 @@ import { MetricsReader } from './metrics/metrics-reader';
 import { BusinessReportsService } from './reports/business-reports.service';
 import { GoogleReportsService } from './reports/google-reports.service';
 import { OverviewService } from './reports/overview.service';
+import { AdminTelegramService } from './telegram/admin-telegram.service';
 import { AdminUsersModule } from './users/admin-users.module';
 
 export interface ApiAdminModuleOptions {
@@ -33,7 +34,7 @@ export interface ApiAdminModuleOptions {
 /**
  * Espace admin côté API (PROMPT.md §4.7, docs/ARCHITECTURE.md §14) : utilisateurs et audit (`AdminUsersModule`,
  * nestjs-api), écrans statistiques (`admin/overview|traffic|seo|
- * acquisition|revenue|trials|product|health`, tous sous `@AdminRoute()`), agrégats nocturnes `DailyMetric`
+ * acquisition|revenue|trials|product|health|telegram`, tous sous `@AdminRoute()`), agrégats nocturnes `DailyMetric`
  * (`metrics-aggregate`), alertes admin (`admin-alerts`, e-mail + push), compteurs techniques journaliers (requêtes et
  * 5xx de l'API par un intercepteur global, e-mails envoyés / en échec par décoration du `Mailer`).
  * Requiert `ApiCoreModule` et `ApiPrismaModule` (globaux).
@@ -67,6 +68,7 @@ export class ApiAdminModule implements OnModuleInit, OnApplicationShutdown {
         GoogleReportsService,
         BusinessReportsService,
         TrialConversionService,
+        AdminTelegramService,
       ],
       exports: [MetricsAggregateJob, AdminAlertsJob, DailyCounters],
     };

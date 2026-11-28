@@ -103,13 +103,39 @@ if [[ "$env" == prod && -r "$RAIJIN_BENCH_API_ENV_FILE" ]] && docker image inspe
   bench=1
   services+=(raijin-bench-api raijin-bench-web)
 fi
+# Bot Telegram (docs/DEPLOY.md A16) : seulement si son image est livrée ET que REDIS_BOT_PASSWORD est renseigné (section
+# « Bot Telegram » de env/.env). Une configuration du bot incomplète ne bloque jamais Raijin : le bot est alors laissé de
+# côté (avertissement), le reste est déployé. Valeurs comparées, jamais affichées.
+bot=0
+bot_config_ok() {
+  local redis
+  redis="$(env_get "$RAIJIN_ENV_FILE" REDIS_BOT_PASSWORD)"
+  [[ -n "$redis" ]] || return 1
+  if ! [[ "$redis" =~ ^[A-Za-z0-9_-]{24,}$ ]] || [[ "$redis" == "$(env_get "$RAIJIN_ENV_FILE" REDIS_PASSWORD)" ]]; then
+    warn "bot : REDIS_BOT_PASSWORD trop court ou égal à REDIS_PASSWORD dans $RAIJIN_ENV_FILE : raijin-bot non démarré."
+    return 1
+  fi
+  if [[ -z "$(env_get "$RAIJIN_ENV_FILE" TELEGRAM_BOT_TOKEN)" ]]; then
+    log "bot : TELEGRAM_BOT_TOKEN vide : raijin-bot démarre en mode désactivé (santé seule)."
+  elif [[ "$(env_get "$RAIJIN_ENV_FILE" BOT_SERVICE_TOKEN)" != "$(env_get "$RAIJIN_API_ENV_FILE" BOT_SERVICE_TOKEN)" ]]; then
+    warn "bot : BOT_SERVICE_TOKEN diffère entre .env et .env.api : raijin-bot non démarré."
+    return 1
+  fi
+  return 0
+}
+if docker image inspect "$RAIJIN_NAME/bot:$tag" >/dev/null 2>&1 && bot_config_ok; then
+  bot=1
+  services+=(raijin-bot)
+fi
 images=(api web landing migrate)
 [[ "$bench" == 1 ]] && images+=(bench-api bench-web bench-migrate)
+[[ "$bot" == 1 ]] && images+=(bot)
 for img in "${images[@]}"; do
   docker image inspect "$RAIJIN_NAME/$img:$tag" >/dev/null 2>&1 || die "image $RAIJIN_NAME/$img:$tag absente."
 done
 profiles=(--profile tools)
 [[ "$bench" == 1 ]] && profiles+=(--profile bench)
+[[ "$bot" == 1 ]] && profiles+=(--profile bot)
 
 # Contrôle de routage par le Traefik local (RAIJIN_TRAEFIK_ADDR, 127.0.0.1:443 par défaut), avec attente : Traefik
 # met quelques secondes à prendre en compte un conteneur recréé. Utilisé après un déploiement ET après un retour.
@@ -138,6 +164,15 @@ check_routes() {
     expect_route "$APP_DOMAIN" /api/v1/health 200 || failed=1
     expect_route "$LANDING_DOMAIN" / 200 || failed=1
   fi
+  return "$failed"
+}
+# Après un déploiement (pas après un retour vers une version plus ancienne, qui peut précéder ces routeurs) : routes de
+# service du bot jamais servies par Traefik (404), webhook du bot routé vers raijin-bot (GET → 405).
+check_bot_routes() {
+  local failed=0
+  expect_route "$API_DOMAIN" /api/v1/internal/bot/links 404 || failed=1
+  expect_route "$APP_DOMAIN" /api/v1/internal/bot/links 404 || failed=1
+  if [[ "$bot" == 1 ]]; then expect_route "$API_DOMAIN" /telegram/webhook 405 || failed=1; fi
   return "$failed"
 }
 
@@ -175,6 +210,7 @@ rc "${profiles[@]}" up -d --wait --wait-timeout 240 --pull never --no-build "${s
 
 # --- Contrôle de routage par le Traefik local (bloquant) --------------------------------------------------
 check_routes || die "contrôle de routage en échec : version refusée."
+check_bot_routes || die "routes internes du bot exposées ou webhook non routé : version refusée."
 
 # Succès : étiquettes de secours (compatibles avec infra/deploy.sh --rollback) et historique.
 for img in "${images[@]}"; do

@@ -2,9 +2,11 @@ import { DOCUMENT } from '@angular/common';
 import { inject, makeEnvironmentProviders, provideAppInitializer, type EnvironmentProviders } from '@angular/core';
 import { isSolanaAddress } from '@raijin/shared-util';
 import { AnalysisPrefetch, type EarlyAnalysis } from './analysis/analysis-prefetch';
+import { AuthStore } from './auth/auth.store';
 import { CSRF_TOKEN_PATTERN, CsrfToken } from './auth/csrf-token';
 import { API_BASE_URL } from './config/api-config';
 import { prefetchContracts } from './contracts';
+import { adoptEarlyRadarAccess, type EarlyResponse } from './radar/radar-prefetch';
 
 /** Base des requêtes du script `analyse-prefetch.js` (doit être celle de l'app pour qu'elles soient reprises). */
 export const EARLY_STARTUP_API_BASE = '/api/v1';
@@ -17,7 +19,8 @@ export const EARLY_STARTUP_MAX_WAIT_MS = 1000;
 
 /**
  * Préchargement lancé par `apps/web/public/analyse-prefetch.js` avant Angular (`window.__rjStartup`) :
- * `analyse` = CSRF puis `POST analyses` (`/analyse/<mint>`) ; `latest` = `GET analyses/:mint/latest` (`/t/<mint>`).
+ * `analyse` = CSRF puis `POST analyses` (`/analyse/<mint>`) ; `latest` = `GET analyses/:mint/latest` (`/t/<mint>`) ;
+ * `radar` = `GET auth/session` et `GET radar/access` en parallèle (`/radar`).
  */
 export type EarlyStartup =
   | {
@@ -27,7 +30,8 @@ export type EarlyStartup =
       readonly csrf: Promise<string>;
       readonly analysis: Promise<EarlyAnalysis>;
     }
-  | { readonly kind: 'latest'; readonly mint: string; readonly startedAt: number; readonly latest: Promise<EarlyAnalysis> };
+  | { readonly kind: 'latest'; readonly mint: string; readonly startedAt: number; readonly latest: Promise<EarlyAnalysis> }
+  | { readonly kind: 'radar'; readonly startedAt: number; readonly session: Promise<EarlyResponse>; readonly access: Promise<EarlyResponse> };
 
 /** Lit puis efface `window.__rjStartup` (une seule reprise, aucune trace laissée sur `window`). */
 export function takeEarlyStartup(view: Window | null): EarlyStartup | null {
@@ -37,7 +41,11 @@ export function takeEarlyStartup(view: Window | null): EarlyStartup | null {
   delete holder.__rjStartup;
   if (typeof value !== 'object' || value === null) return null;
   const early = value as Record<string, unknown>;
-  if (typeof early['mint'] !== 'string' || typeof early['startedAt'] !== 'number') return null;
+  if (typeof early['startedAt'] !== 'number') return null;
+  if (early['kind'] === 'radar') {
+    return early['session'] instanceof Promise && early['access'] instanceof Promise ? (early as unknown as EarlyStartup) : null;
+  }
+  if (typeof early['mint'] !== 'string') return null;
   if (early['kind'] === 'analyse' && early['csrf'] instanceof Promise && early['analysis'] instanceof Promise) {
     return early as unknown as EarlyStartup;
   }
@@ -86,6 +94,12 @@ export interface StartupPrefetchOptions {
    * `analyse-prefetch.js` est reprise par `AnalysisStore.loadLatest` (aucune seconde requête).
    */
   readonly latest?: RegExp;
+  /**
+   * Radar (`/radar`, docs/ARCHITECTURE.md §10.8) : session et droits lancés avec le HTML sont repris (session
+   * reprise seulement si vide, droits par `RadarStore`), et le premier rendu attend ces réponses et le chunk de
+   * l'écran (`preload`, au plus `EARLY_STARTUP_MAX_WAIT_MS`) : l'accroche du visiteur est dans la première image.
+   */
+  readonly radar?: { readonly path: RegExp; readonly preload?: () => Promise<unknown> };
 }
 
 /**
@@ -112,6 +126,12 @@ export function provideStartupPrefetch(options: StartupPrefetchOptions): Environ
       const csrf = inject(CsrfToken);
       if (matches(options.contracts)) prefetchContracts();
 
+      if (early?.kind === 'radar' && sameBase && options.radar?.path.test(path)) {
+        inject(AuthStore).adoptEarlySession(early.session);
+        adoptEarlyRadarAccess(early.access);
+        const chunk = options.radar.preload?.() ?? Promise.resolve();
+        return settledOrTimeout(view, Promise.all([early.session, early.access, chunk]));
+      }
       if (early?.kind === 'latest' && sameBase && latestMint !== null && early.mint === latestMint) {
         prefetch.adoptLatest(latestMint, early.startedAt, early.latest);
         return settledOrTimeout(view, early.latest);

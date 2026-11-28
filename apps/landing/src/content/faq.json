@@ -70,15 +70,22 @@
     "answer": "Avec Pro, tu colles l'adresse publique d'un wallet : Raijin liste les tokens détenus avec un verdict pour chacun et signale les délégations actives, avec la marche à suivre pour les révoquer dans ton propre wallet. Aucune connexion ni signature n'est demandée."
   },
   {
-    "id": "resiliation",
+    "id": "radar",
     "order": 11,
+    "home": false,
+    "question": "Qu'est-ce que le radar des nouveaux tokens ?",
+    "answer": "Avec Pro, Raijin liste les nouveaux tokens Solana repérés sur DexScreener, triés par date, avec leur verdict Raijin. Les contrôles sans donnée sont marqués « Non vérifié », jamais devinés, et la couverture est partielle. C'est une liste informative, pas une sélection : un clic ouvre l'analyse complète. Pas un conseil en investissement."
+  },
+  {
+    "id": "resiliation",
+    "order": 12,
     "home": false,
     "question": "Comment résilier l'abonnement Pro ?",
     "answer": "Depuis l'app, dans Compte puis Abonnement : le portail sécurisé de Stripe te permet de changer de formule ou de résilier en quelques clics. Pro reste actif jusqu'à la fin de la période déjà payée ({proMonthly} par mois ou {proYearly} par an), sans nouveau prélèvement."
   },
   {
     "id": "donnees",
-    "order": 12,
+    "order": 13,
     "home": false,
     "question": "Quelles données personnelles Raijin conserve-t-il ?",
     "answer": "Le strict nécessaire : ton e-mail, un mot de passe haché, ton historique d'analyses, tes suivis et tes préférences d'alertes. Tu peux exporter ou supprimer ton compte à tout moment depuis l'app. Le détail est dans la politique de confidentialité."

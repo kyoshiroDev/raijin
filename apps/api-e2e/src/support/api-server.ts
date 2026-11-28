@@ -7,7 +7,15 @@ import { join } from 'node:path';
  * Environnement de l'API des tests e2e (sources simulées, jobs déclenchés par les tests, push simulé,
  * e-mails groupés après 1 s, préfixe BullMQ dédié). Jamais utilisé hors de ce banc local.
  */
+/**
+ * Jeton de service du bot pour ce banc local seulement (bot.e2e.spec.ts) : valeur de test publique, sans rapport avec
+ * le `BOT_SERVICE_TOKEN` de production (jamais lu ici). Active les routes internes `/api/v1/internal/bot/*`.
+ */
+export const E2E_BOT_SERVICE_TOKEN = 'e2e-bot-service-token-banc-local-0123456789abcdef';
+
 export const E2E_API_ENV: Readonly<Record<string, string>> = {
+  BOT_SERVICE_TOKEN: E2E_BOT_SERVICE_TOKEN,
+  TELEGRAM_BOT_USERNAME: 'RaijinShieldBot',
   NODE_ENV: 'development',
   ANALYSIS_FIXTURES: '1',
   TRUST_PROXY: '1',

@@ -106,6 +106,48 @@ describe('loadConfig', () => {
     ).toThrow(/COOKIE_SECURE[\s\S]*CORS_ORIGINS[\s\S]*REDIS_URL|REDIS_URL/);
   });
 
+  it('bot Telegram : facultatif (routes internes désactivées), défauts du contrat, jeton faible refusé en production', () => {
+    const none = loadConfig(prodEnv);
+    expect(none.bot).toEqual({
+      serviceToken: null,
+      username: null,
+      available: false,
+      unlinkedAnalysesPerDay: 5,
+      freeAlertDelaySeconds: 600,
+      perSubjectPerMinute: 30,
+    });
+    const token = 'b'.repeat(64);
+    const full = loadConfig({
+      ...prodEnv,
+      BOT_SERVICE_TOKEN: token,
+      TELEGRAM_BOT_USERNAME: 'RaijinShieldBot',
+      BOT_UNLINKED_ANALYSES_PER_DAY: '3',
+      BOT_FREE_ALERT_DELAY_SECONDS: '0',
+      BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE: '10',
+    });
+    expect(full.bot).toMatchObject({ serviceToken: token, username: 'RaijinShieldBot', available: true, unlinkedAnalysesPerDay: 3, freeAlertDelaySeconds: 0, perSubjectPerMinute: 10 });
+    expect(planPolicyLimits(full).telegramAlertDelaySeconds.free).toBe(0);
+    let error: unknown;
+    try {
+      loadConfig({ ...prodEnv, BOT_SERVICE_TOKEN: 'jeton-xyz' });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(String(error)).toContain('BOT_SERVICE_TOKEN');
+    expect(String(error)).not.toContain('jeton-xyz');
+    expect(() => loadConfig({ ...prodEnv, TELEGRAM_BOT_USERNAME: '@RaijinShield' })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...prodEnv, BOT_FREE_ALERT_DELAY_SECONDS: '-1' })).toThrow(ConfigError);
+    // Plafond 3600 s (1 h) : au-delà, refus au démarrage.
+    expect(() => loadConfig({ ...prodEnv, BOT_FREE_ALERT_DELAY_SECONDS: '3601' })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...prodEnv, BOT_FREE_ALERT_DELAY_SECONDS: '86400' })).toThrow(ConfigError);
+    expect(loadConfig({ NODE_ENV: 'development', BOT_FREE_ALERT_DELAY_SECONDS: '3600' }).bot.freeAlertDelaySeconds).toBe(3600);
+    const warnings: string[] = [];
+    expect(loadConfig({ NODE_ENV: 'development', BOT_SERVICE_TOKEN: 'changeme' }, (m) => warnings.push(m)).bot.serviceToken).toBeNull();
+    expect(warnings.some((m) => m.includes('BOT_SERVICE_TOKEN'))).toBe(true);
+    expect(loadConfig({ NODE_ENV: 'development', BOT_FREE_ALERT_DELAY_SECONDS: ' ' }).bot.freeAlertDelaySeconds).toBe(600);
+  });
+
   it('production : TRUST_PROXY obligatoire (0 explicite accepté)', () => {
     expect(() => loadConfig({ ...prodEnv, TRUST_PROXY: undefined })).toThrow(/TRUST_PROXY : obligatoire/);
     expect(loadConfig({ ...prodEnv, TRUST_PROXY: '0' }).trustProxy).toBe(false);
@@ -252,6 +294,43 @@ describe('loadConfig', () => {
       /WATCH_DAILY_CREDIT_BUDGET \+ WALLET_DAILY_CREDIT_BUDGET/,
     );
     expect(() => loadConfig({ WALLET_SCAN_CACHE_TTL_NO_KEY_S: '601' })).toThrow(/WALLET_SCAN_CACHE_TTL_NO_KEY_S/);
+  });
+
+  it('radar : défauts sûrs (désactivé en test, actif ailleurs), valeur vide = défaut', () => {
+    const test = loadConfig({ NODE_ENV: 'test' }).radar;
+    expect(test).toEqual({
+      enabled: false,
+      discoverSeconds: 120,
+      checkSeconds: 60,
+      checksPerTick: 4,
+      maxNewPerHour: 60,
+      recheckAfterMinutes: [60, 360],
+      windowHours: 24,
+      refreshMinutes: 5,
+      rugcheckPerMinute: 6,
+      retentionDays: 7,
+    });
+    expect(loadConfig({ ...prodEnv }).radar.enabled).toBe(true);
+    expect(loadConfig({ ...prodEnv, RADAR_ENABLED: '0' }).radar.enabled).toBe(false);
+    expect(loadConfig({ NODE_ENV: 'development' }).radar.enabled).toBe(true);
+    const empty = loadConfig({ NODE_ENV: 'test', RADAR_ENABLED: '', RADAR_CHECKS_PER_TICK: ' ', RADAR_RECHECK_AFTER_MINUTES: '' }).radar;
+    expect(empty).toMatchObject({ enabled: false, checksPerTick: 4, recheckAfterMinutes: [60, 360] });
+    expect(loadConfig({ NODE_ENV: 'test', RADAR_RECHECK_AFTER_MINUTES: ' 30 , 120,600' }).radar.recheckAfterMinutes).toEqual([30, 120, 600]);
+  });
+
+  it('radar : plafonds et cohérence (débit RugCheck, fenêtre, rétention)', () => {
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_CHECKS_PER_TICK: '31' })).toThrow(/RADAR_CHECKS_PER_TICK/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_DISCOVER_SECONDS: '10' })).toThrow(/RADAR_DISCOVER_SECONDS/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_RUGCHECK_PER_MIN: '16' })).toThrow(/RADAR_RUGCHECK_PER_MIN/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_WINDOW_HOURS: '73' })).toThrow(/RADAR_WINDOW_HOURS/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_REFRESH_MINUTES: '0' })).toThrow(/RADAR_REFRESH_MINUTES/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_RECHECK_AFTER_MINUTES: '360,60' })).toThrow(/RADAR_RECHECK_AFTER_MINUTES/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_RECHECK_AFTER_MINUTES: 'une heure' })).toThrow(/RADAR_RECHECK_AFTER_MINUTES/);
+    // 8 contrôles toutes les 60 s > 6 rapports RugCheck par minute.
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_CHECKS_PER_TICK: '8' })).toThrow(/RADAR_CHECKS_PER_TICK : dépasse RADAR_RUGCHECK_PER_MIN/);
+    expect(loadConfig({ NODE_ENV: 'test', RADAR_CHECKS_PER_TICK: '8', RADAR_CHECK_SECONDS: '120' }).radar.checksPerTick).toBe(8);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_WINDOW_HOURS: '6' })).toThrow(/RADAR_RECHECK_AFTER_MINUTES : chaque recontrôle/);
+    expect(() => loadConfig({ NODE_ENV: 'test', RADAR_WINDOW_HOURS: '48', RADAR_RETENTION_DAYS: '1' })).toThrow(/RADAR_RETENTION_DAYS/);
   });
 
   it('refuse les valeurs mal formées', () => {

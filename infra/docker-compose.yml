@@ -25,8 +25,8 @@
 # Les valeurs qui doivent être justes en production sont IMPOSÉES ci-dessous (environment l'emporte sur
 # env_file) : NODE_ENV, API_PORT, DATABASE_URL, REDIS_URL, TRUST_PROXY, COOKIE_SECURE, URLs, CORS.
 #
-# Profils : (aucun) = Raijin ; « bench » = banc de test (phase 8 bis) ; « tools » = migrations Prisma (raijin-migrate,
-# raijin-bench-migrate).
+# Profils : (aucun) = Raijin ; « bench » = banc de test (phase 8 bis) ; « bot » = bot Telegram (raijin-bot) ;
+# « tools » = migrations Prisma (raijin-migrate, raijin-bench-migrate).
 # Mots de passe Postgres/Redis : hexadécimaux (openssl rand -hex 32), insérés tels quels dans des URL.
 # =====================================================================================================
 name: raijin
@@ -107,6 +107,8 @@ services:
   # variables (jamais sur la ligne de commande) :
   #   raijin-api    (REDIS_PASSWORD)        clés et canaux raijin:*        (API Raijin : keyPrefix + BullMQ « raijin »)
   #   raijin-bench  (REDIS_BENCH_PASSWORD)  clés et canaux raijin-bench:*  (banc ; désactivé si la variable est vide)
+  #   raijin-bot    (REDIS_BOT_PASSWORD)    clés et canaux raijin-bot:*    (bot Telegram : anti-spam, verrous, file
+  #                                                                         BullMQ « raijin-bot » ; désactivé si vide)
   #   default       désactivé (aucune connexion anonyme)
   # Commandes : tout sauf @dangerous / @admin (FLUSHALL, KEYS, CONFIG, DEBUG, MONITOR, CLIENT LIST|KILL…), INFO rendu
   # (BullMQ et ioredis le lisent), et sans SCAN / RANDOMKEY (ils listeraient les clés de l'autre application),
@@ -123,13 +125,17 @@ services:
         set -eu
         umask 077
         bench="$${REDIS_BENCH_PASSWORD:-}"
-        for v in "$$REDIS_PASSWORD" "$${bench:-x}"; do
+        bot="$${REDIS_BOT_PASSWORD:-}"
+        for v in "$$REDIS_PASSWORD" "$${bench:-x}" "$${bot:-x}"; do
           case "$$v" in
             ''|*[!A-Za-z0-9_-]*) echo 'raijin-redis : mot de passe Redis invalide (openssl rand -hex 32)' >&2; exit 1 ;;
           esac
         done
         if [ "$$bench" = "$$REDIS_PASSWORD" ]; then
           echo 'raijin-redis : REDIS_BENCH_PASSWORD doit différer de REDIS_PASSWORD' >&2; exit 1
+        fi
+        if [ "$$bot" = "$$REDIS_PASSWORD" ] || { [ -n "$$bot" ] && [ "$$bot" = "$$bench" ]; }; then
+          echo 'raijin-redis : REDIS_BOT_PASSWORD doit différer de REDIS_PASSWORD et de REDIS_BENCH_PASSWORD' >&2; exit 1
         fi
         rules='+@all -@dangerous -@admin +info -scan -randomkey -script|flush -script|kill -function'
         {
@@ -140,11 +146,16 @@ services:
           else
             echo 'user raijin-bench off resetpass resetkeys resetchannels -@all'
           fi
+          if [ -n "$$bot" ]; then
+            printf 'user raijin-bot on resetpass >%s resetkeys ~raijin-bot:* resetchannels &raijin-bot:* %s\n' "$$bot" "$$rules"
+          else
+            echo 'user raijin-bot off resetpass resetkeys resetchannels -@all'
+          fi
         } > /tmp/users.acl
         case "$${REDIS_MAXMEMORY%mb}" in
           ''|0*|*[!0-9]*) echo 'raijin-redis : REDIS_MAXMEMORY invalide (ex. 200mb)' >&2; exit 1 ;;
         esac
-        unset REDIS_PASSWORD REDIS_BENCH_PASSWORD bench
+        unset REDIS_PASSWORD REDIS_BENCH_PASSWORD REDIS_BOT_PASSWORD bench bot
         exec redis-server --aclfile /tmp/users.acl \
           --appendonly yes --appendfsync everysec --save '' \
           --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy noeviction \
@@ -153,6 +164,8 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD manquant (infra/.env)}
       # Vide tant que le banc n'est pas déployé (utilisateur raijin-bench désactivé) ; exigé par deploy.sh --bench.
       REDIS_BENCH_PASSWORD: ${REDIS_BENCH_PASSWORD:-}
+      # Vide tant que le bot Telegram n'est pas déployé (utilisateur raijin-bot désactivé) ; exigé par deploy.sh --bot.
+      REDIS_BOT_PASSWORD: ${REDIS_BOT_PASSWORD:-}
       # Plafond des données (200mb en production ; réduit pour l'environnement dev, docker-compose.env-dev.yml).
       REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-200mb}
       # Healthcheck (redis-cli --user raijin-api) : mot de passe lu dans l'environnement, jamais en argument.
@@ -320,6 +333,29 @@ services:
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-share.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-share.service=${RAIJIN_NAME:-raijin}-api
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-share.middlewares=${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-share-errors,${RAIJIN_NAME:-raijin}-share-rewrite,${RAIJIN_NAME:-raijin}-share-headers,${RAIJIN_NAME:-raijin}-api-compress
+      # Routes de service du bot (/api/v1/internal/*, docs/BOT.md §4) : JAMAIS servies par Traefik, sur aucun des deux
+      # noms, quelle que soit la casse (PathRegexp `(?i)^…` : Express route sans casse, /API/V1/INTERNAL/… atteindrait l'API).
+      # Routeurs prioritaires (au-dessus de tous les autres, dev compris) qui réécrivent le chemin vers une route
+      # inexistante de l'API (404), sans jamais atteindre /internal/. Défense en profondeur : la garde de l'API refuse
+      # en plus toute requête portant X-Forwarded-For / X-Forwarded-Host (posés par Traefik) et exige le jeton de
+      # service ; le bot, lui, appelle http://raijin-api:3000 par le réseau interne. (Pas d'ipAllowList : type de
+      # middleware hors de infra/lib/deploy_policy.py, qui refuserait la livraison sur un VPS non mis à jour.)
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.rule=Host(`${API_DOMAIN}`) && PathRegexp(`(?i)^/api/v1/internal/`)
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.priority=900
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.tls=true
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.service=${RAIJIN_NAME:-raijin}-api
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.rule=Host(`${APP_DOMAIN}`) && PathRegexp(`(?i)^/api/v1/internal/`)
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.priority=900
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.tls=true
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.service=${RAIJIN_NAME:-raijin}-api
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-internal-deny.replacepathregex.regex=^.*
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-internal-deny.replacepathregex.replacement=/api/v1/internal-refuse
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-share-rewrite.replacepathregex.regex=^/t/(.*)
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-share-rewrite.replacepathregex.replacement=/api/v1/share/t/$${1}
       # API indisponible sur /t : page statique de maintenance servie par raijin-web
@@ -464,6 +500,98 @@ services:
       # par docker-compose.env-dev.yml. Un visiteur ne peut donc pas l'envoyer lui-même.
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-landing-headers.headers.customRequestHeaders.X-Raijin-Robots=
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-landing-compress.compress=true
+
+  # ---------------------------------------------------------------------------------------------------
+  # Bot Telegram (profil « bot », docs/BOT.md §11, docs/DEPLOY.md A16) : démarré par infra/deploy.sh --bot, ou par
+  # release.sh (déploiement continu) si l'image raijin/bot:<commit> est livrée et que REDIS_BOT_PASSWORD est renseigné.
+  # Seul le webhook est public : https://<API_DOMAIN>/telegram/webhook (routeur Host && Path, aucun autre chemin du
+  # bot n'est routé ; /health reste local au conteneur). Le bot appelle l'API par le réseau INTERNE
+  # (http://raijin-api:3000/api/v1/internal/bot/*, jeton BOT_SERVICE_TOKEN), jamais par Traefik ; il n'a ni base de
+  # données ni clé Solana. Réseau Traefik : entrée du webhook et sortie vers api.telegram.org.
+  # Sans TELEGRAM_BOT_TOKEN : mode désactivé (santé 200, webhook 401, aucun appel sortant, pas de boucle d'erreur).
+  # Secrets : section « Bot Telegram » de infra/.env (interpolation, jamais commité ; pas d'env_file propre : la porte
+  # figée du VPS n'accepte que les deux modèles existants) : TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET,
+  # BOT_SERVICE_TOKEN (même valeur que dans infra/.env.api), BOT_LOG_SALT, REDIS_BOT_PASSWORD (utilisateur ACL raijin-bot).
+  # Seules ces variables sont transmises au bot (aucun autre secret de infra/.env).
+  # ---------------------------------------------------------------------------------------------------
+  raijin-bot:
+    profiles: ['bot']
+    image: ${RAIJIN_NAME:-raijin}/bot:${RAIJIN_TAG:-latest}
+    build:
+      <<: *build
+      target: bot
+    container_name: ${RAIJIN_NAME:-raijin}-bot
+    restart: unless-stopped
+    environment:
+      # Secrets et réglages (infra/.env, section « Bot Telegram ») ; vides = valeurs par défaut du bot, et sans token :
+      # mode désactivé. Le bot refuse de démarrer si le token est présent et qu'un autre secret manque.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      BOT_SERVICE_TOKEN: ${BOT_SERVICE_TOKEN:-}
+      BOT_LOG_SALT: ${BOT_LOG_SALT:-}
+      BOT_GROUP_ANALYSES_PER_HOUR: ${BOT_GROUP_ANALYSES_PER_HOUR:-}
+      BOT_ALERT_POLL_SECONDS: ${BOT_ALERT_POLL_SECONDS:-}
+      BOT_ALERT_WORKER: ${BOT_ALERT_WORKER:-}
+      # Imposées.
+      NODE_ENV: production
+      BOT_PORT: '3300'
+      NODE_OPTIONS: --max-old-space-size=160
+      BOT_TRANSPORT: webhook
+      # Vide = https://api.telegram.org (seule racine acceptée en production par la configuration du bot).
+      TELEGRAM_API_ROOT: ''
+      # setWebhook fait par le bot lui-même au démarrage (secret_token = TELEGRAM_WEBHOOK_SECRET).
+      BOT_WEBHOOK_URL: https://${API_DOMAIN:?API_DOMAIN manquant}/telegram/webhook
+      RAIJIN_API_INTERNAL_URL: http://raijin-api:3000/api/v1
+      # Utilisateur ACL raijin-bot (clés raijin-bot:* seulement) ; BullMQ « raijin-bot » → clés raijin-bot:<file>:*.
+      BOT_REDIS_URL: redis://raijin-bot:${REDIS_BOT_PASSWORD:-}@raijin-redis:6379
+      BOT_BULLMQ_PREFIX: raijin-bot
+      APP_URL: https://${APP_DOMAIN:?APP_DOMAIN manquant}
+      API_URL: https://${API_DOMAIN}
+      LANDING_URL: https://${LANDING_DOMAIN:?LANDING_DOMAIN manquant}
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    networks:
+      - raijin-internal
+      - traefik
+    depends_on:
+      raijin-redis:
+        condition: service_healthy
+      raijin-api:
+        condition: service_healthy
+    stop_grace_period: 20s
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    pids_limit: 100
+    <<: *hardening
+    logging: *logging
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK}
+      - traefik.http.services.${RAIJIN_NAME:-raijin}-bot.loadbalancer.server.port=3300
+      - traefik.http.services.${RAIJIN_NAME:-raijin}-bot.loadbalancer.healthcheck.path=/health
+      - traefik.http.services.${RAIJIN_NAME:-raijin}-bot.loadbalancer.healthcheck.interval=30s
+      # api.raijinshield.com/telegram/webhook (chemin exact, au-dessus du routeur général de l'API) ; le bot répond 401
+      # sans l'en-tête X-Telegram-Bot-Api-Secret-Token correct, 405 hors POST.
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bot-webhook.rule=Host(`${API_DOMAIN}`) && Path(`/telegram/webhook`)
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bot-webhook.priority=200
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bot-webhook.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bot-webhook.tls=true
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bot-webhook.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bot-webhook.service=${RAIJIN_NAME:-raijin}-bot
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bot-webhook.middlewares=${RAIJIN_NAME:-raijin}-bot-ratelimit,${RAIJIN_NAME:-raijin}-bot-headers
+      # Telegram : 20 connexions simultanées au plus (max_connections de setWebhook) ; plafond par IP au-dessus.
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-ratelimit.ratelimit.average=30
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-ratelimit.ratelimit.period=1s
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-ratelimit.ratelimit.burst=60
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-headers.headers.stsSeconds=63072000
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-headers.headers.stsIncludeSubdomains=true
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-headers.headers.frameDeny=true
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-headers.headers.customResponseHeaders.X-Robots-Tag=noindex, nofollow
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-headers.headers.customResponseHeaders.Server=
 
   # ===================================================================================================
   # Banc de test (profil « bench », phase 8 bis) : banc.raijinshield.com, double verrou (PROMPT.md §4.8) :

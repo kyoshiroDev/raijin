@@ -80,6 +80,11 @@ export class UpstreamGate {
     return this.options.source;
   }
 
+  /** Appels en attente dans la file (le radar cède la place aux analyses si elle n'est pas vide). */
+  get queued(): number {
+    return this.queue.length;
+  }
+
   /** État du disjoncteur (supervision). */
   get breakerState(): BreakerState {
     this.refreshBreaker();

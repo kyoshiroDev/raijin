@@ -5,7 +5,8 @@ import type { BillingPlansResponse } from './plans';
  *
  * - La landing (statique, zéro JS) l'affiche au build : pas d'appel à l'API pendant le build ni à l'exécution.
  * - L'API (`api-core` / `api-billing`) en tire les défauts de `PRO_PRICE_*_CENTS`, `*_ANALYSIS_DAILY_LIMIT`,
- *   `*_WATCH_LIMIT`, `*_ALERT_HISTORY_DAYS`, `WALLET_SCAN_DAILY_LIMIT_*`, `TRIAL_DAYS` ; en production, une valeur
+ *   `*_WATCH_LIMIT`, `*_ALERT_HISTORY_DAYS`, `WALLET_SCAN_DAILY_LIMIT_*`, `TRIAL_DAYS` et l'accès au radar
+ *   (`entitlements.radar`, repris tel quel par `planPolicyLimits`) ; en production, une valeur
  *   d'environnement différente est journalisée au démarrage (« landing désalignée ») : changer un prix =
  *   modifier ce fichier, puis reconstruire l'API et la landing.
  * - `GET billing/plans` reste la source des écrans de l'app (valeurs effectives).
@@ -27,6 +28,7 @@ export const PUBLIC_PLAN_CATALOG: PublicPlanCatalog = {
       pushAlerts: false,
       walletScansPerDay: 0,
       alertHistoryDays: 30,
+      radar: false,
     },
   },
   pro: {
@@ -37,6 +39,7 @@ export const PUBLIC_PLAN_CATALOG: PublicPlanCatalog = {
       pushAlerts: true,
       walletScansPerDay: 20,
       alertHistoryDays: 90,
+      radar: true,
     },
     monthly: { interval: 'month', amountCents: 1490, currency: 'EUR' },
     yearly: { interval: 'year', amountCents: 14900, currency: 'EUR' },
@@ -49,6 +52,7 @@ export const PUBLIC_PLAN_CATALOG: PublicPlanCatalog = {
       pushAlerts: true,
       walletScansPerDay: 10,
       alertHistoryDays: 90,
+      radar: true,
     },
   },
 };

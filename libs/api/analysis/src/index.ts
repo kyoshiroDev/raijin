@@ -11,5 +11,6 @@ export * from './lib/quota/ip-hash';
 export * from './lib/quota/quota.service';
 export * from './lib/share/share-page.service';
 export * from './lib/store/key-value-store';
+export * from './lib/solana/radar-upstream';
 export * from './lib/solana/redis-ports';
 export * from './lib/solana/solana-facts-collector';

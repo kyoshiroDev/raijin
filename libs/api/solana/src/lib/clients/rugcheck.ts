@@ -28,13 +28,32 @@ const holderSchema = z.object({
   address,
   owner: address,
   pct: z.number().finite(),
+  insider: z.boolean().nullish(),
 });
+
+/**
+ * Objet externe lu clé par clé (radar) : la **présence** d'une clé compte (clé absente ≠ `null`).
+ * Toute forme inattendue (tableau, texte, plus de 64 clés) devient `null` = donnée inconnue.
+ */
+const looseRecord = z
+  .record(z.string().max(64), z.unknown())
+  .refine((value) => Object.keys(value).length <= 64)
+  .nullish()
+  .catch(null);
 
 /**
  * Rapport RugCheck (champs lus, route publique sans clé `GET /v1/tokens/{mint}/report`).
  * Doc : https://api.rugcheck.xyz/swagger/index.html
  */
 const reportSchema = z.object({
+  /** Compte de mint vu par RugCheck (`mintAuthority`, `freezeAuthority`, `decimals`…) : radar uniquement. */
+  token: looseRecord,
+  /** Programme du token (`Tokenkeg…` ou `Tokenz…`), radar uniquement. */
+  tokenProgram: z.string().max(64).nullish().catch(null),
+  /** Extensions Token-2022 (`permanentDelegate`, `transferHook`, `nonTransferable`, `transferFeeConfig`…). */
+  token_extensions: looseRecord,
+  /** Première détection par RugCheck (ISO), informatif. */
+  detectedAt: z.string().max(64).nullish().catch(null),
   score_normalised: z.number().nullish(),
   rugged: z.boolean().nullish(),
   risks: lenientArray(riskSchema, 500).nullish(),

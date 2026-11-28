@@ -1,0 +1,83 @@
+---
+import { telegramBotHref } from '../lib/telegram';
+import type { TelegramPlacement } from '../lib/telegram-links';
+import Icon from './Icon.astro';
+
+/**
+ * Bot Telegram de Raijin (docs/BOT.md) : section complète (`/faq#telegram`) ou bloc court (accueil).
+ * Sans `TELEGRAM_BOT_USERNAME` au build : aucun lien, mention « bientôt disponible ». Aucun JS.
+ */
+interface Props {
+  variant?: 'full' | 'compact';
+}
+
+const { variant = 'full' } = Astro.props;
+const placement: TelegramPlacement = variant === 'full' ? 'landing-faq' : 'landing-home';
+const href = telegramBotHref(placement);
+const headingId = `telegram-${variant}-title`;
+const commands = [
+  { cmd: '/scan', text: "suivi de l'adresse ou du lien d'un token : verdict, raisons principales et lien vers l'analyse complète." },
+  { cmd: '/watch', text: "suit un token depuis Telegram (compte relié, limites de ton plan)." },
+  { cmd: '/alerts', text: 'active ou coupe les alertes dans Telegram.' },
+  { cmd: '/pro', text: "présente le plan Pro et l'essai de 7 jours." },
+  { cmd: '/help', text: 'liste les commandes et rappelle comment lire un verdict.' },
+];
+const button =
+  'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-thunder px-6 text-body font-semibold text-on-thunder transition-shadow hover:shadow-glow focus-visible:shadow-glow sm:w-auto';
+---
+
+<section
+  id={variant === 'full' ? 'telegram' : undefined}
+  aria-labelledby={headingId}
+  class="scroll-mt-24 rounded-lg border border-line bg-surface p-4 md:p-6"
+>
+  <h2 id={headingId} class="font-display text-h2 font-bold text-ink">
+    {variant === 'full' ? 'Bot Telegram' : 'Vérifie un token directement dans Telegram'}
+  </h2>
+  <p class="mt-3 text-body text-ink-muted">
+    Le bot Raijin vérifie le risque d'un token Solana depuis Telegram, en privé ou dans un groupe. C'est un
+    vérificateur&nbsp;: il ne connecte aucun wallet, ne propose aucun achat et ne signe rien.
+  </p>
+  {
+    variant === 'full' && (
+      <>
+        <h3 class="mt-6 text-h3 font-semibold text-ink">Commandes principales</h3>
+        <ul class="mt-3 space-y-2 text-body text-ink-muted">
+          {commands.map((item) => (
+            <li>
+              <code class="font-mono font-semibold text-ink">{item.cmd}</code>&nbsp;: {item.text}
+            </li>
+          ))}
+        </ul>
+        <p class="mt-3 text-body text-ink-muted">
+          Tu peux aussi coller une adresse seule en privé. Dans un groupe, le bot répond quand on le mentionne ou
+          quand un admin active <code class="font-mono font-semibold text-ink">/autoscan</code>.
+        </p>
+        <h3 class="mt-6 text-h3 font-semibold text-ink">Relier ton compte</h3>
+        <p class="mt-3 text-body text-ink-muted">
+          Dans l'app, écran Compte, choisis «&nbsp;Connect Telegram&nbsp;»&nbsp;: un lien à usage unique ouvre le bot et
+          relie les deux comptes. Tes analyses et tes suivis partagent alors les limites de ton plan. Tu peux délier à
+          tout moment depuis l'app ou avec <code class="font-mono font-semibold text-ink">/unlink</code>.
+        </p>
+        <h3 class="mt-6 text-h3 font-semibold text-ink">Alertes</h3>
+        <p class="mt-3 text-body text-ink-muted">
+          Ce sont les mêmes alertes que dans l'app, sur les tokens que tu suis. En Pro, elles arrivent dès leur
+          détection&nbsp;; en Gratuit, avec 10&nbsp;minutes de décalage.
+        </p>
+      </>
+    )
+  }
+  <div class="mt-6">
+    {
+      href ? (
+        <a href={href} rel="noopener noreferrer" class={button}>
+          Ouvrir le bot dans Telegram
+          <Icon name="arrowRight" size={18} />
+        </a>
+      ) : (
+        <p class="text-body font-semibold text-ink">Le bot Telegram sera bientôt disponible.</p>
+      )
+    }
+  </div>
+  <p class="mt-4 text-body-sm text-ink-muted">Analyse de risque, pas un conseil en investissement.</p>
+</section>

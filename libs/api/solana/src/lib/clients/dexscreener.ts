@@ -37,6 +37,22 @@ export function parseCachedPairs(value: unknown): DexPair[] | null {
 }
 const pairLookupSchema = z.object({ pairs: lenientArray(pairSchema, 30).nullable() });
 
+/**
+ * Entrée de découverte du radar (`token-profiles/latest/v1`, `community-takeovers/latest/v1`, vérifiées
+ * le 26/11/2026). Seuls `chainId` et `tokenAddress` sont lus : `icon`, `header`, `openGraph`, `links`,
+ * `description`, `url` (données du projet, non fiables) sont **ignorés** (retirés par Zod).
+ */
+const discoveryEntrySchema = z.object({
+  chainId: z.string().max(32),
+  tokenAddress: z.string().max(64),
+});
+const discoveryListSchema = lenientArray(discoveryEntrySchema, 200);
+
+/** Mint Solana découvert (adresse base58 validée, dans l'ordre de la réponse, sans doublon). */
+export interface DexDiscoveredToken {
+  readonly mint: string;
+}
+
 /** Taille maximale d'un lot DexScreener (`tokens/v1` et `latest/dex/pairs` : 30 adresses). */
 export const DEXSCREENER_BATCH_MAX = 30;
 
@@ -71,6 +87,35 @@ export class DexScreenerClient {
       const parsed = pairsArraySchema.safeParse(response.body);
       if (!parsed.success) throw new UpstreamError('dexscreener', 'invalid_response', response.status);
       return parsed.data.filter((pair) => pair.chainId === 'solana');
+    });
+  }
+
+  /**
+   * Derniers profils de tokens (« Enhanced Token Info », payés par les projets : couverture partielle),
+   * toutes chaînes : seuls les mints Solana valides sont gardés. 60 req/min (doc officielle).
+   */
+  async getLatestProfiles(signal?: AbortSignal): Promise<DexDiscoveredToken[]> {
+    return this.discovery('token-profiles-latest', '/token-profiles/latest/v1', signal);
+  }
+
+  /** Dernières reprises communautaires (CTO), mêmes règles que `getLatestProfiles`. 60 req/min. */
+  async getLatestTakeovers(signal?: AbortSignal): Promise<DexDiscoveredToken[]> {
+    return this.discovery('community-takeovers-latest', '/community-takeovers/latest/v1', signal);
+  }
+
+  private async discovery(route: string, path: string, signal?: AbortSignal): Promise<DexDiscoveredToken[]> {
+    return getJson(this.transport, route, path, signal, (response) => {
+      if (response.status !== 200) throw new UpstreamError('dexscreener', 'http_error', response.status);
+      const parsed = discoveryListSchema.safeParse(response.body);
+      if (!parsed.success) throw new UpstreamError('dexscreener', 'invalid_response', response.status);
+      const seen = new Set<string>();
+      const out: DexDiscoveredToken[] = [];
+      for (const entry of parsed.data) {
+        if (entry.chainId !== 'solana' || !isSolanaAddress(entry.tokenAddress) || seen.has(entry.tokenAddress)) continue;
+        seen.add(entry.tokenAddress);
+        out.push({ mint: entry.tokenAddress });
+      }
+      return out;
     });
   }
 

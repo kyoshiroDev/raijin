@@ -158,6 +158,36 @@ else
   ko "api-dev : webhook Stripe → $code (réponse de l'API attendue, sans basicAuth)"
 fi
 
+echo "== Routes internes et bot Telegram du dev"
+# Routes de service du bot : jamais servies par Traefik, même avec le mot de passe du dev (routeur de refus → 404).
+check api-dev.raijinshield.com /api/v1/internal/bot/links 404 '!www-authenticate'
+check api-dev.raijinshield.com /API/V1/Internal/Bot/links 404 '!www-authenticate'
+AUTH=1 check dev.raijinshield.com /api/v1/internal/bot/links 404
+if docker inspect raijin-dev-bot >/dev/null 2>&1; then
+  state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' raijin-dev-bot)"
+  [[ "$state" == "running healthy" ]] && ok "raijin-dev-bot $state" || ko "raijin-dev-bot : $state"
+  # Réseaux : interne du dev + réseau d'entrée de l'option choisie (C2), jamais le réseau interne de la prod.
+  nets="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' raijin-dev-bot)"
+  [[ " $nets" == *" raijin-dev-internal "* && " $nets" == *" $edge_net "* && " $nets" != *" raijin-internal "* ]] \
+    && ok "raijin-dev-bot : réseaux $nets(option $edge_mode)" || ko "raijin-dev-bot : réseaux inattendus ($nets, option $edge_mode)"
+  mem="$(docker inspect -f '{{.HostConfig.Memory}}' raijin-dev-bot)"
+  [[ "$mem" == $((192 * 1024 * 1024)) ]] && ok "raijin-dev-bot : 192 Mo" || ko "raijin-dev-bot : mémoire $mem"
+  # Webhook hors basicAuth (Telegram ne peut pas en envoyer) : 401 du bot sans secret, jamais de www-authenticate.
+  METHOD=POST HDR='Content-Type: application/json' check api-dev.raijinshield.com /telegram/webhook 401 '!www-authenticate' 'x-robots-tag: noindex'
+  grep -q '"code":"UNAUTHORIZED"' "$tmp/body" && ok "api-dev : webhook routé vers raijin-dev-bot" || ko "api-dev : webhook, réponse inattendue"
+  # Option A : le bot du dev ne joint pas l'API de la prod. Option B : joignable par IP (risque résiduel, §17), mais
+  # X-Raijin-Edge (403) et le jeton de service propre à la prod (404 sur internal/bot) le bloquent (contrôles plus bas).
+  if docker exec raijin-dev-bot node -e "fetch('http://$prod_api_ip:3000/api/v1/health',{signal:AbortSignal.timeout(4000)}).then(()=>process.exit(0),()=>process.exit(1))"; then
+    if [[ "$edge_mode" == dedicated ]]; then ko "option A : le bot dev joint l'API de la prod"
+    else ok "option B : l'API de la prod est joignable depuis le bot dev (risque résiduel documenté, docs/SECURITY.md §17)"; fi
+  else
+    ok "le bot dev ne joint pas l'API de la prod"
+  fi
+  envs="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' raijin-dev-bot)"
+  grep -qx 'BOT_WEBHOOK_URL=https://api-dev.raijinshield.com/telegram/webhook' <<<"$envs" && ok "bot dev : webhook api-dev" || ko "bot dev : BOT_WEBHOOK_URL inattendue"
+  unset envs
+fi
+
 echo "== Accès direct du dev vers la prod (en-tête X-Raijin-Edge, docs/SECURITY.md §17)"
 # Option B : raijin-dev-api partage le réseau du Traefik avec raijin-api et raijin-bench-api. Un appel direct (sans
 # Traefik, donc sans l'en-tête secret) doit recevoir 403, même avec un faux en-tête ; le même chemin via Traefik passe.
@@ -183,6 +213,12 @@ else
   [[ "$code" == 403 ]] && ok "dev → raijin-api ($prod_ip) en direct : 403" || ko "dev → raijin-api ($prod_ip) en direct : $code au lieu de 403"
   code="$(direct "$prod_ip:3000/api/v1/billing/plans" "$wrong_edge")"
   [[ "$code" == 403 ]] && ok "dev → raijin-api en direct, faux X-Raijin-Edge : 403" || ko "dev → raijin-api, faux en-tête : $code au lieu de 403"
+  # Routes du bot : exemptées de X-Raijin-Edge (appels internes du bot), mais BotServiceGuard exige le jeton de service
+  # de la PROD, que le dev n'a pas : 404 (jeton non configuré) ou 401 (jeton absent), jamais servies.
+  code="$(direct "$prod_ip:3000/api/v1/internal/bot/links")"
+  [[ "$code" == 404 || "$code" == 401 ]] && ok "dev → raijin-api internal/bot en direct sans jeton : $code" || ko "dev → raijin-api internal/bot : $code au lieu de 401/404"
+  code="$(direct "$prod_ip:3000/api/v1/internal/billing")"
+  [[ "$code" == 403 ]] && ok "dev → raijin-api internal/billing en direct : 403 (seul internal/bot est exempté)" || ko "dev → raijin-api internal/billing : $code au lieu de 403"
   code="$(direct "$prod_ip:3000/api/v1/health")"
   [[ "$code" == 200 ]] && ok "dev → raijin-api /health en direct : 200 (santé exemptée)" || ko "dev → raijin-api /health : $code au lieu de 200"
 fi

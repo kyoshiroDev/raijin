@@ -1,0 +1,13 @@
+{
+  "recordedAt": "2026-11-26T06:00:02.581Z",
+  "source": "rugcheck",
+  "request": {
+    "method": "GET",
+    "path": "/tokens/DMXm1gSmAZn1RV4fGXGG8Y1cXfKWXMDYaiKF4B6Cpump/report",
+    "params": {}
+  },
+  "status": 400,
+  "body": {
+    "error": "unable to generate report"
+  }
+}

@@ -23,6 +23,12 @@ export function formatPrice(amountCents: number, currency: string): string {
     .replace(/\u202f|\u00a0/g, '\u00a0');
 }
 
+/**
+ * Radar des nouveaux tokens (v1.1, docs/RADAR.md) : affiché si `entitlements.radar` (Pro et essai).
+ * Vocabulaire strictement informatif (`findForbiddenRadarWords`).
+ */
+export const RADAR_PRO_LINE = 'Radar des nouveaux tokens (informatif)';
+
 /** Liste des droits d'un plan, en phrases courtes (mêmes valeurs que `GET billing/plans`). */
 export function entitlementLines(entitlements: Entitlements): string[] {
   const lines: string[] = [];
@@ -35,6 +41,9 @@ export function entitlementLines(entitlements: Entitlements): string[] {
   lines.push(entitlements.pushAlerts ? 'Alertes push et e-mail' : 'Alertes par e-mail');
   if (entitlements.walletScansPerDay > 0) {
     lines.push(`Scan de wallet (${entitlements.walletScansPerDay} par jour)`);
+  }
+  if (entitlements.radar) {
+    lines.push(RADAR_PRO_LINE);
   }
   lines.push(`Historique des alertes : ${entitlements.alertHistoryDays} jours`);
   return lines;

@@ -1,0 +1,18 @@
+{
+  "name": "@raijin/bot-feature",
+  "version": "0.0.1",
+  "private": true,
+  "type": "commonjs",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@raijin/bot-data-access": "*",
+    "@raijin/bot-i18n": "*",
+    "@raijin/bot-util": "*",
+    "@raijin/shared-contracts": "*",
+    "@raijin/shared-util": "*",
+    "grammy": "^1.48.0",
+    "tslib": "^2.3.0"
+  }
+}

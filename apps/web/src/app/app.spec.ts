@@ -34,7 +34,7 @@ describe('App', () => {
   it('déclare les routes des features et /_design en dev', () => {
     const paths = appRoutes.map((route) => route.path);
     expect(paths).toEqual(
-      expect.arrayContaining(['analyse', 't', 'suivis', 'alertes', 'wallet', 'compte', 'abonnement', 'maintenance', '_design', '**']),
+      expect.arrayContaining(['analyse', 't', 'suivis', 'alertes', 'wallet', 'radar', 'compte', 'abonnement', 'maintenance', '_design', '**']),
     );
   });
 
@@ -64,7 +64,7 @@ describe('App', () => {
       expect(route?.children?.length).toBeGreaterThan(0);
       expect(route?.loadChildren).toBeUndefined();
     }
-    for (const path of ['suivis', 'alertes', 'wallet', 'compte', 'abonnement']) {
+    for (const path of ['suivis', 'alertes', 'wallet', 'radar', 'compte', 'abonnement']) {
       expect(appRoutes.find((r) => r.path === path)?.loadChildren).toBeDefined();
     }
   });

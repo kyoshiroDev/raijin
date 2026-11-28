@@ -142,6 +142,31 @@ Ordre des contrôles : session → plan → schéma. Quota : Pro **20**/jour, es
 (`WALLET_SCAN_DAILY_LIMIT_PRO`, `WALLET_SCAN_DAILY_LIMIT_TRIAL`) ; débit `RATE_LIMIT_WALLET_SCAN_PER_MINUTE` **par
 utilisateur** (5/min en production).
 
+### 3.5 bis Radar des nouveaux tokens (`/radar`, v1.1)
+
+| Méthode | Chemin | Auth | Requête | Réponse | Erreurs |
+|---|---|---|---|---|---|
+| GET | `/radar` | session, **Pro, essai Pro actif ou Pro offert**, **e-mail vérifié** | `radarListQuerySchema` strict : `cursor`, `limit` (1–50, défaut 20), `verdict` (`safe` \| `warn` \| `danger` \| `pending`) ; **aucun paramètre de tri** (tout paramètre inconnu → 400) | 200 `radarListResponseSchema` ; `Cache-Control: private, max-age=30` | 401 `UNAUTHORIZED` / `AUTH_SESSION_EXPIRED`, 429 `RATE_LIMITED`, 403 `RADAR_PLAN_REQUIRED`, 400 `VALIDATION_ERROR` (curseur ou paramètre invalide) |
+| GET | `/radar/access` | session facultative | — | 200 `radarAccessResponseSchema` (`allowed`, `windowHours`, `refreshMinutes`) ; `no-store` | jamais de 403 (`allowed: false` pour un visiteur, un Gratuit, un e-mail non vérifié ou si la base ne répond pas) ; 401 `AUTH_SESSION_EXPIRED` seulement pour un cookie expiré (refresh) |
+
+- Ordre des contrôles de `GET radar` : session → débit par utilisateur (60/min) → droits (`RadarPlanGuard` : droit `radar`
+  de `resolvePlanPolicy`, relu en base à chaque requête, **et** e-mail vérifié, comme le scan de wallet) → schéma de la
+  requête. Un Gratuit ne reçoit jamais de donnée, même avec des paramètres invalides (403 d'abord).
+- Lecture seule de la table `RadarEntry` (écrite par les jobs `radar-discover` / `radar-check`) : **aucun appel externe**
+  ni crédit Helius par consultation ; le radar ne consomme aucun quota d'analyse. Fenêtre `RADAR_WINDOW_HOURS` (24 h),
+  entrées `EXPIRED` exclues ; faits bruts (`facts`) jamais exposés ; aucun prix, volume, market cap ni variation.
+- Tri unique : `discoveredAt` décroissant, puis `mint` (ordre binaire) ; les dates de découverte d'une même passe sont
+  espacées d'une milliseconde (aucun ex æquo). Curseur opaque base64url de `discoveredAt|mint` (`nextCursor: null` en fin
+  de liste). Filtre `verdict=pending` : entrées sans verdict (jamais contrôlées ou contrôle sans verdict).
+- `meta.status` : `paused` si `RADAR_ENABLED=0` (dernières données servies, `nextRefreshAt: null`) ; `degraded` si une
+  source a échoué récemment (`degraded`) ou est en pause (`down`, coupe-circuit), ou si le dernier `radar-check` réussi
+  date de plus de 30 min (ou n'a jamais eu lieu) ; `ok` sinon. `refreshedAt` : fin du dernier `radar-check` réussi
+  (`JobRun`) ; `nextRefreshAt` : `refreshedAt + RADAR_REFRESH_MINUTES`, jamais avant la prochaine passe.
+- Coupe-circuit par source (`raijin:radar:breaker:<source>`, 3 échecs consécutifs ou un 429 → pause de 10 min, rétabli
+  seul à l'expiration de la clé) et plafonds par minute (`raijin:radar:rl:<source>:<minute>` : `RADAR_RUGCHECK_PER_MIN`,
+  DexScreener 30/min) : clés sous le préfixe `raijin:` de la connexion (ACL `~raijin:*`). Un appel différé (plafond,
+  file RugCheck des analyses occupée, pause) ne consomme aucun des contrôles du token.
+
 ### 3.6 Suivis (`/watches`)
 
 | Méthode | Chemin | Auth | Corps | Réponse | Erreurs |
@@ -210,6 +235,22 @@ Stripe ; `BILLING_PROVIDER=fake` est refusé en production.
 | POST | `/trial/end-screen/seen` | session | 204 (l'écran de fin d'essai ne réapparaît plus) | — |
 
 Durée de l'essai : 7 jours (`TRIAL_DAYS`).
+
+### 3.9 bis Liaison Telegram (`/telegram`, v1.1)
+
+Écran Compte (docs/BOT.md §6), contrats `libs/shared/contracts/src/lib/bot/link.ts`. Session obligatoire ; CSRF global
+sur les mutations. Aucune donnée Telegram personnelle renvoyée (ni identifiant ni nom d'utilisateur).
+
+| Méthode | Chemin | Auth | Corps | Réponse | Erreurs |
+|---|---|---|---|---|---|
+| GET | `/telegram/link` | session | — | 200 `telegramLinkStatusSchema` (`no-store`) | — |
+| POST | `/telegram/link-code` | session | — | 200 `telegramLinkCodeResponseSchema` (deep link `https://t.me/<bot>?start=link_<code>`, 10 min, usage unique) | 404 `NOT_FOUND` (bot non configuré) |
+| PATCH | `/telegram/link` | session | `telegramLinkUpdateRequestSchema` (`{ alertsEnabled }`, strict) | 200 `telegramLinkStatusSchema` (`no-store`) | 400 `VALIDATION_ERROR`, 409 `BOT_ACCOUNT_NOT_LINKED` |
+| DELETE | `/telegram/link` | session | — | 204 (idempotent) | — |
+
+`PATCH telegram/link` coupe ou rétablit les alertes Telegram (activées à la liaison, décision D3). Réactiver efface un
+blocage du bot (`blockedAt`), comme `/alerts on` ; désactiver le laisse en place. Changement audité
+(`telegram.alerts_updated`, `{ alertsEnabled, via: 'app' }`).
 
 ### 3.10 Espace admin (`/admin`)
 
@@ -287,6 +328,7 @@ Throttler NestJS, stockage Redis partagé (repli en mémoire si Redis est indisp
 | Auth (★) | par IP et par route | `RATE_LIMIT_AUTH_PER_MINUTE` | 10/min en production, 60 en dev |
 | Analyse | `POST /analyses`, par IP | `RATE_LIMIT_ANALYSIS_PER_MINUTE` | 10/min en production, 60 en dev |
 | Scan de wallet | par utilisateur | `RATE_LIMIT_WALLET_SCAN_PER_MINUTE` | 5/min en production, 60 en dev |
+| Radar | `GET /radar`, par utilisateur | — (`RADAR_PER_USER_PER_MINUTE`) | 60/min |
 | Abonnement | Checkout, portail, simulation, par utilisateur | `RATE_LIMIT_BILLING_PER_MINUTE` | 10/min |
 | Admin | `admin/*`, par utilisateur | `RATE_LIMIT_ADMIN_PER_MINUTE` | 120/min |
 
@@ -304,6 +346,8 @@ Liste fermée `apiErrorCodeSchema` (`libs/shared/contracts/src/lib/error.ts`) :
 | Analyse | `MINT_INVALID`, `TOKEN_NOT_FOUND`, `TOKEN_UNANALYZABLE`, `ANALYSIS_NOT_FOUND` |
 | Suivis, alertes, push | `WATCH_LIMIT_REACHED`, `WATCH_NOT_FOUND`, `ALERT_NOT_FOUND`, `PUSH_NOT_SUPPORTED`, `PUSH_PLAN_REQUIRED`, `PUSH_SUBSCRIPTION_INVALID`, `WATCH_KEEP_INVALID` |
 | Wallet | `WALLET_INVALID`, `WALLET_IS_TOKEN`, `WALLET_SCAN_PLAN_REQUIRED`, `WALLET_TOO_LARGE`, `WALLET_SCAN_QUOTA_EXCEEDED` |
+| Radar | `RADAR_PLAN_REQUIRED` (403 : plan, essai expiré ou e-mail non vérifié) |
+| Bot Telegram | `BOT_LINK_CODE_INVALID` (400), `BOT_ACCOUNT_NOT_LINKED` (403 côté bot, 409 sur `PATCH telegram/link`), `BOT_ACCOUNT_ALREADY_LINKED` (409) |
 | Abonnement, essai | `BILLING_NOT_CONFIGURED`, `ALREADY_SUBSCRIBED`, `NO_BILLING_ACCOUNT`, `BILLING_WEBHOOK_INVALID`, `TRIAL_NOT_FOUND` |
 | Admin | `ADMIN_2FA_ENROLLMENT_REQUIRED`, `ADMIN_2FA_REQUIRED`, `ADMIN_SESSION_EXPIRED`, `ADMIN_2FA_INVALID`, `ADMIN_2FA_LOCKED`, `ADMIN_2FA_ALREADY_ENROLLED`, `ADMIN_2FA_ENROLLMENT_EXPIRED`, `ADMIN_ACTION_NOT_ALLOWED`, `ADMIN_CONFIRMATION_MISMATCH`, `ACCOUNT_SUSPENDED` |
 

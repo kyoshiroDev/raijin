@@ -14,7 +14,7 @@ import { breadcrumbLd } from '../lib/seo';
 
 const page = STATIC_PAGES.tarifs;
 const crumbs = pageCrumbs('tarifs');
-const faq = (await getFaq()).filter((item) => ['essai-pro', 'resiliation', 'sans-compte', 'scan-wallet'].includes(item.id));
+const faq = (await getFaq()).filter((item) => ['essai-pro', 'resiliation', 'sans-compte', 'scan-wallet', 'radar'].includes(item.id));
 const { free, pro, trialDays, trialAnalysesPerDay, anonAnalysesPerDay } = PRICING;
 const yes = 'Oui';
 const no = 'Non';
@@ -29,6 +29,7 @@ const rows: { label: string; anon: string; free: string; pro: string }[] = [
   { label: 'Alertes e-mail', anon: no, free: yes, pro: yes },
   { label: 'Alertes push', anon: no, free: no, pro: yes },
   { label: 'Scan de wallet', anon: no, free: no, pro: yes },
+  { label: 'Radar des nouveaux tokens', anon: no, free: no, pro: yes },
 ];
 ---
 

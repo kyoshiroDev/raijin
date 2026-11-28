@@ -5,6 +5,9 @@ import { provideRouter } from '@angular/router';
 import { PushService, fakeNotificationSettings, loadContracts, type PushEnableResult } from '@raijin/web-data-access';
 import { IOS_PUSH_HELP, RjNotificationSettings } from './notification-settings';
 
+// Machine chargée (compilations en parallèle) : même marge que les autres specs de la feature.
+vi.setConfig({ testTimeout: 30_000 });
+
 const API = '/api/v1';
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 

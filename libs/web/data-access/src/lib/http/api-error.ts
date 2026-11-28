@@ -4,8 +4,10 @@ import {
   ANALYSIS_ERROR_MESSAGES,
   AUTH_ERROR_MESSAGES,
   BILLING_ERROR_MESSAGES,
+  BOT_ERROR_MESSAGES,
   WALLET_ERROR_MESSAGES,
   WATCH_ERROR_MESSAGES,
+  RADAR_ERROR_MESSAGES,
   apiErrorSchema,
   authErrorCodeSchema,
   type ApiErrorCode,
@@ -45,6 +47,8 @@ export const GENERIC_ERROR_MESSAGES: Readonly<Record<Exclude<ClientErrorCode, ke
   ...WALLET_ERROR_MESSAGES,
   ...BILLING_ERROR_MESSAGES,
   ...ADMIN_ERROR_MESSAGES,
+  ...RADAR_ERROR_MESSAGES,
+  ...BOT_ERROR_MESSAGES,
 };
 
 const ERROR_MESSAGES: Readonly<Record<ClientErrorCode, string>> = {

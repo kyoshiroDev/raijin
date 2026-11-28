@@ -10,6 +10,7 @@ export * from './lib/http/edge-guard';
 export * from './lib/http/setup-app';
 export * from './lib/pagination/page-cursor';
 export * from './lib/plan/plan-policy';
+export * from './lib/plan/bot-attribution';
 export * from './lib/security/cookies';
 export * from './lib/security/crypto';
 export * from './lib/security/csrf';

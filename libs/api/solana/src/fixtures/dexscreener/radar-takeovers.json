@@ -1,0 +1,78 @@
+{
+  "recordedAt": "2026-11-26T05:59:48.925Z",
+  "source": "dexscreener",
+  "request": {
+    "method": "GET",
+    "path": "/community-takeovers/latest/v1",
+    "params": {}
+  },
+  "status": 200,
+  "body": [
+    {
+      "url": "https://dexscreener.com/solana/auachxcojops3815hndnh5ag4veu9pzx5s1kctcupump",
+      "chainId": "solana",
+      "tokenAddress": "AUaCHxCoJoPS3815hndnh5AG4Veu9pzX5S1kcTcUpump",
+      "claimDate": "2026-11-26T01:07:03.132Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/3enspxghg4nkdvz3ryfthnf4fguk4yb8hfgnjeeunytk",
+      "chainId": "solana",
+      "tokenAddress": "3ENSPxghg4nKdvZ3RyfTHNf4FGuk4Yb8HFgnjeEunYTK",
+      "claimDate": "2026-11-26T00:59:52.228Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/2udxrpvkl37tyjucjd6hudzayny5kxdtt6ffochupump",
+      "chainId": "solana",
+      "tokenAddress": "2UDxRPVkL37tyJucJd6hUDzaYNy5KXdtt6fFochupump",
+      "claimDate": "2026-11-25T22:30:27.452Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/3r5wgr4wvk3wsbq1xxxsufk9v6rqezif7yflavh1pump",
+      "chainId": "solana",
+      "tokenAddress": "3r5wGR4wvk3wsbQ1XXXsUFk9V6RQEzif7YFLAVH1pump",
+      "claimDate": "2026-11-25T21:53:19.147Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/c3xkuwwyy52dpnageiv2koe1k62cjumzcrsiroezq2he",
+      "chainId": "solana",
+      "tokenAddress": "C3XKUwWYY52DpNAgEiV2Koe1k62cjUmzcRSiroeZQ2HE",
+      "claimDate": "2026-11-25T20:08:56.646Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/cocrz7br2xe2sgkn3vbmatxh6htvgcivfwtvwmytpump",
+      "chainId": "solana",
+      "tokenAddress": "Cocrz7BR2xE2sgKn3VbmaTXH6HTVgCiVFWTVWmyTpump",
+      "claimDate": "2026-11-25T19:48:25.131Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/9xxsoab47vknn15izoj2we2x4boyufpnxqaumrogpump",
+      "chainId": "solana",
+      "tokenAddress": "9Xxsoab47VknN15izoj2wE2x4BoYUfpnxQAUmroGpump",
+      "claimDate": "2026-11-25T19:20:15.783Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/4mrsxqzaosynyfd4wkdvgnc5xrtrqgxrrijftgj9pump",
+      "chainId": "solana",
+      "tokenAddress": "4MrsXQzaosYNyFd4wKDvgnC5xRtRqgXRrijFTGj9pump",
+      "claimDate": "2026-11-25T17:56:51.465Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/9qdgppmvsrqwommfawtqah2bjjrfym8ys1xwyccspump",
+      "chainId": "solana",
+      "tokenAddress": "9QDgPpMvsRQwoMmfaWtQah2bjjRFym8YS1xwYCcspump",
+      "claimDate": "2026-11-25T09:02:29.210Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/2ajanfa8ukpeybwsoewobgqrlvduumjipjpongmepump",
+      "chainId": "solana",
+      "tokenAddress": "2ajAnFA8UKpeYbWSoEwobGQrLvdUUmjipjpongMepump",
+      "claimDate": "2026-11-25T08:52:25.692Z"
+    },
+    {
+      "url": "https://dexscreener.com/solana/6aiyj9uwgyre3tm6rk7oeqlwpddcdtvgu7aw2mffpump",
+      "chainId": "solana",
+      "tokenAddress": "6aiyJ9uwGYRE3tM6rk7oeqLwpdDcdtVgU7aW2mFFpump",
+      "claimDate": "2026-11-25T06:25:11.255Z"
+    }
+  ]
+}

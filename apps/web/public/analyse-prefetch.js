@@ -1,5 +1,6 @@
 /*
- * Raijin Shield — préchargement de l'analyse d'arrivée (docs/ARCHITECTURE.md §10.6, LCP de /analyse/<mint>).
+ * Raijin Shield — préchargement de la page d'arrivée (docs/ARCHITECTURE.md §10.6 et §10.8, LCP de /analyse/<mint>,
+ * /t/<mint> et /radar).
  * Script classique, chargé en `async` dans <head> (CSP script-src 'self') : sur /analyse/<mint>, il demande le
  * jeton CSRF puis lance `POST /api/v1/analyses` ; sur /t/<mint>, il lit `GET /api/v1/analyses/<mint>/latest`. Le
  * tout dès la lecture du HTML, sans attendre le JavaScript d'Angular. L'app reprend ces promesses (`window.__rjStartup`, lu puis effacé par provideStartupPrefetch) :
@@ -11,8 +12,26 @@
 (() => {
   'use strict';
   const path = window.location.pathname;
+  if (typeof window.fetch !== 'function') return;
+  const base = '/api/v1';
+  const json = (response) =>
+    response.json().then(
+      (body) => ({ status: response.status, body }),
+      () => ({ status: response.status, body: null }),
+    );
+  const read = (url) => {
+    const request = window.fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(json);
+    request.catch(() => undefined);
+    return request;
+  };
+  // /radar (docs/ARCHITECTURE.md §10.8) : session et droits lus en parallèle, sans attendre Angular. L'app ne
+  // reprend la session que si elle est vide (visiteur) ; sinon elle la relit normalement (refresh compris).
+  if (/^\/radar\/?$/.test(path)) {
+    window.__rjStartup = { kind: 'radar', startedAt: Date.now(), session: read(`${base}/auth/session`), access: read(`${base}/radar/access`) };
+    return;
+  }
   const match = /^\/(analyse|t)\/([^/?#]+)\/?$/.exec(path);
-  if (!match || typeof window.fetch !== 'function') return;
+  if (!match) return;
   let mint;
   try {
     mint = decodeURIComponent(match[2]);
@@ -22,21 +41,9 @@
   // Adresse base58 de 32 à 44 caractères (revalidée par l'app, `isSolanaAddress`).
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return;
 
-  const base = '/api/v1';
-  const json = (response) =>
-    response.json().then(
-      (body) => ({ status: response.status, body }),
-      () => ({ status: response.status, body: null }),
-    );
   if (match[1] === 't') {
     // Page publique : simple lecture (sans CSRF) de la dernière analyse publiée.
-    const latest = window
-      .fetch(`${base}/analyses/${encodeURIComponent(mint)}/latest`, {
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json' },
-      })
-      .then(json);
-    latest.catch(() => undefined);
+    const latest = read(`${base}/analyses/${encodeURIComponent(mint)}/latest`);
     window.__rjStartup = { kind: 'latest', mint, startedAt: Date.now(), latest };
     return;
   }
