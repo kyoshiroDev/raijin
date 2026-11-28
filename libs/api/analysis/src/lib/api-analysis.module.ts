@@ -1,5 +1,5 @@
 import { Logger, Module, OnApplicationShutdown } from '@nestjs/common';
-import { RedisUsageCounterStore } from '@raijin/api-analytics';
+import { ClickDeduplicator, RedisUsageCounterStore } from '@raijin/api-analytics';
 import { ApiAuthModule } from '@raijin/api-auth';
 import { APP_CONFIG, errorCode, raijinRedisOptions, type AppConfig } from '@raijin/api-core';
 import {
@@ -146,6 +146,12 @@ export function solanaDataOptions(
       useFactory: (redis: Redis | null): KeyValueStore => (redis ? new RedisKeyValueStore(redis) : new MemoryKeyValueStore()),
     },
     { provide: RedisCreditBudget, inject: [APP_CONFIG, ANALYSIS_REDIS], useFactory: createCreditBudget },
+    {
+      // Clics des liens publics (`share/t/:mint`, `go/pro` du bot) : robots d'aperçu ignorés, 1 par IP hachée / 10 min.
+      provide: ClickDeduplicator,
+      inject: [APP_CONFIG, ANALYSIS_REDIS],
+      useFactory: (config: AppConfig, redis: Redis | null) => new ClickDeduplicator(redis, config.analysis.ipHashSecret),
+    },
     { provide: FixtureScenarios, inject: [APP_CONFIG], useFactory: createFixtureScenarios },
     {
       provide: SolanaDataService,
@@ -183,6 +189,7 @@ export function solanaDataOptions(
     FixtureScenarios,
     ANALYSIS_REDIS,
     AnalysisClock,
+    ClickDeduplicator,
   ],
 })
 export class ApiAnalysisModule implements OnApplicationShutdown {

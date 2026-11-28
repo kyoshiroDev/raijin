@@ -1,5 +1,6 @@
 import { Controller, Get, Inject, Param, Query, Req, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
+import { ClickDeduplicator } from '@raijin/api-analytics';
 import { APP_CONFIG, type AppConfig } from '@raijin/api-core';
 import { BOT_UTM_MEDIUM, BOT_UTM_SOURCE } from '@raijin/shared-contracts';
 import type { Request, Response } from 'express';
@@ -40,6 +41,12 @@ export function botClickChatKind(query: unknown): 'private' | 'group' | null {
   return params['utm_campaign'] === 'group' ? 'group' : 'private';
 }
 
+/** Clic à dédupliquer : IP réelle (`trust proxy`) et User-Agent de la requête. */
+export function botClickOf(event: string, target: string, req: Request): { event: string; target: string; ip: string | null; userAgent: string | null } {
+  const userAgent = req.headers?.['user-agent'];
+  return { event, target, ip: req.ip ?? null, userAgent: typeof userAgent === 'string' ? userAgent : null };
+}
+
 /** Page publique et image Open Graph (robots des réseaux sociaux), docs/ARCHITECTURE.md §9.7. */
 @ApiExcludeController()
 @Controller()
@@ -48,14 +55,18 @@ export class ShareController {
     private readonly pages: SharePageService,
     private readonly images: OgImageService,
     private readonly repository: AnalysisRepository,
+    private readonly clicks: ClickDeduplicator,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   @Get('share/t/:mint')
-  async page(@Param('mint') raw: string, @Query() query: unknown, @Res() res: Response): Promise<void> {
+  async page(@Param('mint') raw: string, @Query() query: unknown, @Req() req: Request, @Res() res: Response): Promise<void> {
     const mint = parseMint(raw);
     const chatKind = mint ? botClickChatKind(query) : null;
-    if (chatKind) await this.repository.recordBotClick(chatKind);
+    // Robots d'aperçu ignorés, un clic par (mint, IP hachée) sur 10 min ; Redis en panne : clic perdu, page servie.
+    if (mint && chatKind && (await this.clicks.shouldRecord(botClickOf('bot_click_full_analysis', mint, req)))) {
+      await this.repository.recordBotClick(chatKind);
+    }
     const html = await this.pages.render(mint);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Content-Security-Policy', sharePageCsp(this.config.apiUrl));
