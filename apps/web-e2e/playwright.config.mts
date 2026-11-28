@@ -13,6 +13,13 @@ const PROD_ORIGIN = process.env['PROD_ORIGIN'] ?? 'http://127.0.0.1:4310';
  */
 const LANDING_ORIGIN = process.env['LANDING_ORIGIN'] ?? 'http://localhost:4330';
 const LANDING_GA4_ID = 'G-E2ETEST01';
+/**
+ * Seconde landing de test, construite avec `TELEGRAM_BOT_USERNAME` (bouton « Ouvrir le bot dans Telegram » et bloc
+ * d'accueil Telegram, v1.1) : captures-v1-1.spec.ts. Construite seulement pour les lots qui contiennent ce spec
+ * (`reste`, ou toute la suite sans `E2E_LOT`) ; support/landing.ts lit la même valeur.
+ */
+const LANDING_BOT_ORIGIN = process.env['LANDING_BOT_ORIGIN'] ?? 'http://localhost:4331';
+const WITH_LANDING_BOT = !process.env['E2E_LOT'] || process.env['E2E_LOT'] === 'reste';
 
 const preset = nxE2EPreset(import.meta.dirname, { testDir: './src' });
 
@@ -182,6 +189,25 @@ export default defineConfig({
         APP_URL: baseURL,
       },
     },
+    ...(WITH_LANDING_BOT
+      ? [
+          {
+            // Même build que ci-dessus, avec l'identifiant public du bot : variantes « avec bot » de /faq#telegram et de
+            // l'accueil. Dossier à part (dist/apps/landing-e2e-bot), servi par le même script.
+            command: `../../node_modules/.bin/astro build --outDir ../../dist/apps/landing-e2e-bot && node ../web-e2e/scripts/serve-landing.mjs --port ${new URL(LANDING_BOT_ORIGIN).port}`,
+            timeout: 180_000,
+            url: `${LANDING_BOT_ORIGIN}/robots.txt`,
+            reuseExistingServer: true,
+            cwd: `${workspaceRoot}/apps/landing`,
+            env: {
+              GA4_MEASUREMENT_ID: LANDING_GA4_ID,
+              APP_URL: baseURL,
+              TELEGRAM_BOT_USERNAME: 'RaijinShieldBot',
+              LANDING_DIST: `${workspaceRoot}/dist/apps/landing-e2e-bot`,
+            },
+          },
+        ]
+      : []),
   ],
   // Chromium uniquement (CI GitHub Free) ; les largeurs responsives sont ajoutées par test-e2e.
   projects: [

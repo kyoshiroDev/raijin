@@ -38,6 +38,8 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const WIDTHS = [320, 390, 768, 1024, 1440] as const;
+/** Hauteurs d'écran de support/pages.ts (`VIEWPORTS`) pour les captures dans la coque. */
+const VIEWPORT_HEIGHTS: Record<(typeof WIDTHS)[number], number> = { 320: 568, 390: 844, 768: 1024, 1024: 768, 1440: 900 };
 const SHOTS = join(workspaceRoot, 'docs', 'screenshots', 'v1.1');
 
 async function axe(page: Page) {
@@ -374,6 +376,83 @@ test.describe('référence /_design/radar', () => {
         await page.setViewportSize({ width, height: 900 });
         await openRadar(page, `/_design/radar?etat=${state}`);
         expect(await axe(page)).toEqual([]);
+      });
+    }
+  }
+});
+
+/**
+ * Relecture finale v1.1 (docs/REVIEW.md, point 5c) : `/radar` dans la coque réelle de l'app (en-tête, barre d'onglets
+ * sous 1024 px, barre latérale au-delà, entrée « Radar · Pro » active), aux 5 largeurs, hauteur d'écran. États :
+ * liste et vide (réponses simulées de `GET radar`, compte en essai Pro), accès refusé Gratuit et visiteur (API réelle).
+ * Captures `radar-coque-<état>-<largeur>.png` dans docs/screenshots/v1.1/.
+ */
+const SHELL_STATES: { name: string; open: (page: Page) => Promise<void> }[] = [
+  {
+    name: 'liste',
+    open: async (page) => {
+      const { email, password } = await radarTrialAccount();
+      await loginViaApi(page.context(), email, password);
+      await mockRadarList(page, (_url, route) => route.fulfill({ json: mockPage(mockItems(6), 'page2') }));
+      await openRadar(page);
+      await expect(cards(page)).toHaveCount(6);
+      // Cartes visibles sous la coque (en-tête collant, barre d'onglets) : attribution RugCheck et DexScreener comprise.
+      await expect(cards(page).first().getByRole('link', { name: /^Voir .+ sur RugCheck/ })).toBeVisible();
+      await page.locator('[data-items]').evaluate((list) => {
+        list.scrollIntoView({ block: 'start' });
+        window.scrollBy(0, -88);
+      });
+    },
+  },
+  {
+    name: 'vide',
+    open: async (page) => {
+      const { email, password } = await radarTrialAccount();
+      await loginViaApi(page.context(), email, password);
+      await mockRadarList(page, (_url, route) => route.fulfill({ json: mockPage([]) }));
+      await openRadar(page);
+      await expect(page.getByRole('heading', { name: /Aucun nouveau token dans les dernières 24\sh/ })).toBeVisible();
+    },
+  },
+  {
+    name: 'gratuit',
+    open: async (page) => {
+      await createVerifiedAccount(page.context(), 'radar-coque-gratuit');
+      await openRadar(page);
+      await expect(teaser(page, 'free').getByRole('heading', { name: RADAR_TEASER_TITLE })).toBeVisible();
+    },
+  },
+  {
+    name: 'visiteur',
+    open: async (page) => {
+      await openRadar(page);
+      await expect(teaser(page, 'signed-out').getByRole('heading', { name: RADAR_TEASER_TITLE })).toBeVisible();
+    },
+  },
+];
+
+test.describe('captures /radar dans la coque', () => {
+  test.use({ colorScheme: 'dark', reducedMotion: 'reduce' });
+
+  for (const state of SHELL_STATES) {
+    for (const width of WIDTHS) {
+      test(`capture radar-coque-${state.name} ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: VIEWPORT_HEIGHTS[width] });
+        await state.open(page);
+        // La coque est bien là : barre latérale (≥ 1024 px) ou barre d'onglets + raccourcis du header, entrée « Radar »
+        // active (barre latérale, ou raccourci du header sous 1024 px, chargé `@defer (on idle)`).
+        await expect(page.locator('rj-app-shell header').first()).toBeVisible();
+        const desktop = width >= 1024;
+        await expect(desktop ? page.locator('rj-app-shell > rj-sidebar > aside') : page.locator('rj-app-shell > rj-tab-bar > nav')).toBeVisible();
+        const radarLink = desktop
+          ? page.locator('rj-app-shell > rj-sidebar > aside a[href="/radar"]')
+          : page.locator('rj-app-shell header rj-header-shortcuts a[href="/radar"]');
+        await expect(radarLink).toHaveAttribute('aria-current', 'page');
+        expect(await horizontalOverflow(page), 'scroll horizontal').toBeLessThanOrEqual(0);
+        await expectDisclaimers(page);
+        await expectNoForbiddenRadarWords(page, `coque ${state.name} ${width}px`);
+        const png = await page.screenshot({ path: join(SHOTS, `radar-coque-${state.name}-${width}.png`), animations: 'disabled' });
+        expect(png.byteLength).toBeGreaterThan(1000);
       });
     }
   }

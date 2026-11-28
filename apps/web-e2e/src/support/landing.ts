@@ -6,6 +6,8 @@ import { type Page, type Request } from '@playwright/test';
  */
 export const LANDING_ORIGIN = process.env['LANDING_ORIGIN'] ?? 'http://localhost:4330';
 export const LANDING_GA4_ID = 'G-E2ETEST01';
+/** Landing de test construite avec `TELEGRAM_BOT_USERNAME=RaijinShieldBot` (playwright.config.mts, v1.1). */
+export const LANDING_BOT_ORIGIN = process.env['LANDING_BOT_ORIGIN'] ?? 'http://localhost:4331';
 
 /** Cookies de la landing (miroir de `CONSENT_COOKIE_NAME` / `ATTRIBUTION_COOKIE_NAME`, contrats `analytics/ga4.ts`). */
 export const CONSENT_COOKIE = 'rj_consent';
