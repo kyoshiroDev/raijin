@@ -111,6 +111,19 @@ const toUser = (entry: SentEntry) => String(entry.chat_id) === TG_USER;
 const toGroup = (entry: SentEntry) => String(entry.chat_id) === TG_GROUP;
 const buttons = (entry: SentEntry) => entry.reply_markup?.inline_keyboard?.flat() ?? [];
 
+/**
+ * Remet à zéro le compteur anti-spam de l'utilisateur factice (5 demandes par minute, puis 10 min ignoré, docs/BOT.md) :
+ * les tests privés (« Confirmer » de la liaison, deux /scan) et le groupe (deux mentions, l'adresse collée) dépassent
+ * sinon 5 demandes dans la même minute. L'anti-spam n'est pas l'objet de ce banc (couvert par les tests unitaires).
+ */
+async function resetUserRateLimit(): Promise<void> {
+  const redis = new Redis(BOT_REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1 });
+  await redis.connect();
+  const keys = [...(await redis.keys(`*spam:user:${TG_USER}:*`)), ...(await redis.keys(`*spam:mute:${TG_USER}`))];
+  if (keys.length > 0) await redis.del(...keys);
+  await redis.quit();
+}
+
 async function runJob(client: ApiClient, name: string, mints?: string[]) {
   const res = await client.post<{ results: Record<string, number>[] }>(`/internal/jobs/${name}/run`, mints ? { mints } : {});
   expect(res.status).toBe(200);
@@ -126,10 +139,12 @@ describe('Bot Telegram en mode fake contre l’API réelle (base raijin_bot)', (
 
   beforeAll(async () => {
     if (!existsSync(join(ROOT, 'dist', 'apps', 'bot', 'main.js'))) throw new Error('dist/apps/bot/main.js absent : lancer « nx run bot:build »');
-    // Anti-spam d'un passage précédent (même groupe, mêmes tokens < 10 min) : effacé, base Redis dédiée au banc.
+    // Anti-spam d'un passage précédent (même groupe, mêmes tokens < 10 min) et `update_id` déjà réservés (anti-doublon,
+    // 1 h) : effacés, base Redis dédiée au banc. Le faux serveur renumérote ses mises à jour à partir de 1 à chaque
+    // démarrage : sans cela, un second passage dans l'heure verrait toutes ses mises à jour ignorées comme doublons.
     const redis = new Redis(BOT_REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1 });
     await redis.connect();
-    const keys = await redis.keys('*spam:*');
+    const keys = [...(await redis.keys('*spam:*')), ...(await redis.keys('*update:*'))];
     if (keys.length > 0) await redis.del(...keys);
     await redis.quit();
     // Utilisateur factice du faux serveur : délié d'un passage précédent.
@@ -237,6 +252,7 @@ describe('Bot Telegram en mode fake contre l’API réelle (base raijin_bot)', (
   }, 60_000);
 
   it('groupe : ajout (accueil), mention analysée, /autoscan on puis adresse collée analysée', async () => {
+    await resetUserRateLimit();
     const before = (await sent()).length;
     await axios.post(`${FAKE}/_raijin/added`, {});
     await waitSent(toGroup, before, 15_000, 'accueil du groupe');
