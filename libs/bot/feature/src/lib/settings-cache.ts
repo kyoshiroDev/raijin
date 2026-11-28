@@ -7,7 +7,11 @@ import {
   type BotChatType,
 } from '@raijin/shared-contracts';
 
-/** Compte Telegram en cache : la langue et l'état de liaison servent à chaque réponse privée. */
+/**
+ * Compte Telegram en cache : sert surtout la langue de chaque réponse privée. Tout affichage de l'état de liaison relit
+ * l'API (`{ fresh: true }` : /start, /unlink, quota épuisé) ; /watch, /watchlist, /alerts sont tranchés par l'API, et
+ * sa réponse `BOT_ACCOUNT_NOT_LINKED` retire l'entrée (déliaison depuis l'app ou compte Raijin supprimé).
+ */
 export const BOT_ACCOUNT_CACHE_SECONDS = 120;
 /** Réglages de groupe en cache : seul le bot les modifie (`/lang`, `/autoscan`), le cache suit. */
 export const BOT_CHAT_CACHE_SECONDS = 300;

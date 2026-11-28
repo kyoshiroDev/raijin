@@ -72,14 +72,23 @@ function requestMiddleware(toolkit: BotToolkit) {
  * Doublons de livraison (renvoi de Telegram après un délai, redémarrage, deux instances) : `update_id` réservé dans
  * Redis (`SET NX EX 3600`, repli en mémoire) avant tout traitement ; un renvoi est ignoré sans réponse. Le dispatcher du
  * webhook écarte déjà les renvois vus par ce processus ; ceci couvre aussi le polling et le multi-instance.
+ * Erreur inattendue (API en 5xx, Redis…) : réservation annulée puis erreur relancée, pour qu'un renvoi de la même mise à
+ * jour soit traité et non perdu comme doublon. Les erreurs des commandes, rattrapées par `errorBoundary`, l'annulent
+ * dans `onError`.
  */
 function dedupeMiddleware(deps: BotDeps) {
   return async (ctx: RaijinContext, next: () => Promise<void>): Promise<void> => {
-    if (!(await deps.state.claimUpdate(ctx.update.update_id))) {
+    const updateId = ctx.update.update_id;
+    if (!(await deps.state.claimUpdate(updateId))) {
       deps.logger.log('update kind=duplicate result=ignored');
       return;
     }
-    await next();
+    try {
+      await next();
+    } catch (error) {
+      await deps.state.releaseUpdate(updateId);
+      throw error;
+    }
   };
 }
 
@@ -99,6 +108,8 @@ export function createRaijinBot(deps: BotDeps, options: CreateBotOptions = {}): 
   const onError = async (error: BotError<RaijinContext>): Promise<void> => {
     const ctx = error.ctx;
     deps.logger.error(`mise à jour en échec ${describeError(error.error)}`);
+    // Commande non aboutie : la mise à jour n'est plus réservée, un renvoi de Telegram sera traité (pas un doublon).
+    await deps.state.releaseUpdate(ctx.update.update_id);
     if (!ctx.raijin) return;
     ctx.raijin.outcome = 'error';
     try {

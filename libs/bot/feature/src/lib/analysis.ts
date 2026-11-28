@@ -138,7 +138,8 @@ async function replyScanError(toolkit: BotToolkit, ctx: RaijinContext, lang: Bot
   let html: string;
   let keyboard: InlineKeyboard | undefined;
   if (code === 'QUOTA_EXCEEDED') {
-    const account = ctx.raijin.userId ? await toolkit.cache.account(ctx.raijin.userId, ctx.raijin.languageCode).catch(() => null) : null;
+    // Lecture fraîche : le message dit « lié » ou « non lié » ; le cache (120 s) peut ignorer une déliaison depuis l'app.
+    const account = ctx.raijin.userId ? await toolkit.cache.account(ctx.raijin.userId, ctx.raijin.languageCode, { fresh: true }).catch(() => null) : null;
     if (account?.linked) {
       html = `${t(lang, 'scan.quota_exceeded_linked')}\n${t(lang, 'scan.quota_hint_linked')}`;
       keyboard = toolkit.proKeyboard(lang, ctx);

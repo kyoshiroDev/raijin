@@ -174,6 +174,26 @@ describe('BotState : mises à jour en double et confirmations de liaison', () =>
     expect(await state.claimUpdate(7)).toBe(true);
   });
 
+  it('releaseUpdate : réservation annulée (Redis et repli mémoire), le renvoi est de nouveau traité', async () => {
+    const store = new MemoryBotStateStore();
+    const state = new BotState(store);
+    expect(await state.claimUpdate(9)).toBe(true);
+    await state.releaseUpdate(9);
+    expect(await store.get('update:9')).toBeNull();
+    expect(await state.claimUpdate(9)).toBe(true);
+    const down = new MemoryBotStateStore();
+    down.setIfAbsent = async () => {
+      throw new Error('ECONNREFUSED');
+    };
+    down.delete = async () => {
+      throw new Error('ECONNREFUSED');
+    };
+    const fallback = new BotState(down);
+    expect(await fallback.claimUpdate(3)).toBe(true);
+    await expect(fallback.releaseUpdate(3)).resolves.toBeUndefined();
+    expect(await fallback.claimUpdate(3)).toBe(true);
+  });
+
   it('Redis indisponible : repli en mémoire, toujours dédupliqué', async () => {
     const down = new MemoryBotStateStore();
     down.setIfAbsent = async () => {

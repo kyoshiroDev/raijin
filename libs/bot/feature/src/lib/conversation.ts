@@ -5,7 +5,7 @@ import { Composer } from 'grammy';
 import type { Message, MessageEntity } from 'grammy/types';
 import { runAnalysis } from './analysis';
 import type { RaijinContext } from './bot-deps';
-import { admit, replyLinkError, watchErrorText } from './commands';
+import { admit, forgetStaleAccount, replyLinkError, watchErrorText } from './commands';
 import { describeError } from './messenger';
 import { mintFrom, type BotToolkit } from './toolkit';
 
@@ -139,6 +139,7 @@ function callbacks(toolkit: BotToolkit): Composer<RaijinContext> {
         ctx.raijin.outcome = created ? 'added' : 'already';
         await answer(tPlain(lang, created ? 'watch.added' : 'watch.already'));
       } catch (error) {
+        await forgetStaleAccount(toolkit, ctx, error);
         const key = watchErrorText(error);
         ctx.raijin.outcome = key ? 'refused' : 'error';
         if (!key) toolkit.deps.logger.warn(`suivi en échec ${describeError(error)}`);

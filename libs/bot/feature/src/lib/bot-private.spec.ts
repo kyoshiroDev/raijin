@@ -92,14 +92,14 @@ describe('bot en privé', () => {
     });
 
     it('liaison complète : confirmation d’abord (code non consommé), puis « Confirmer » ; code réutilisé refusé', async () => {
-      tb.api.issueLinkCode(LINK_CODE, { plan: 'PRO', trialActive: true, maskedEmail: 'g***@raijinshield.com' });
+      tb.api.issueLinkCode(LINK_CODE, { plan: 'PRO', trialActive: true, maskedEmail: 'g•••••y@raijinshield.com' });
       await send(textUpdate(`/start link_${LINK_CODE}`));
       // Rien n'est lié avant la confirmation : l'e-mail masqué du compte cible est montré avec deux boutons.
-      expect(tb.telegram.lastText()).toContain('Link this Telegram account to the Raijin account <b>g***@raijinshield.com</b>?');
+      expect(tb.telegram.lastText()).toContain('Link this Telegram account to the Raijin account <b>g•••••y@raijinshield.com</b>?');
       expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
       expect(tb.api.accounts.get(String(TEST_USER.id))?.linked).toBe(false);
       const [confirm, cancel] = buttons(tb.telegram.outbox().at(-1));
-      expect(confirm).toMatchObject({ text: 'Link to g***@raijinshield.com', callback_data: expect.stringMatching(/^l:[A-Za-z0-9_-]{22}$/) });
+      expect(confirm).toMatchObject({ text: 'Link to g•••••y@raijinshield.com', callback_data: expect.stringMatching(/^l:[A-Za-z0-9_-]{22}$/) });
       expect(cancel).toMatchObject({ text: 'Cancel', callback_data: expect.stringMatching(/^n:[A-Za-z0-9_-]{22}$/) });
       // Ni le code ni le jeton du bouton n'apparaissent en clair dans l'état du bot.
       const stored = JSON.stringify([...(tb.store as unknown as { entries: Map<string, unknown> }).entries]);
@@ -110,7 +110,7 @@ describe('bot en privé', () => {
       // Le message de confirmation est remplacé (boutons retirés) par la confirmation de liaison.
       const edit = tb.telegram.sent('editMessageText').at(-1);
       expect(edit?.payload['reply_markup']).toBeUndefined();
-      expect(tb.telegram.lastText()).toContain('Your Raijin account <b>g***@raijinshield.com</b> is linked');
+      expect(tb.telegram.lastText()).toContain('Your Raijin account <b>g•••••y@raijinshield.com</b> is linked');
       expect(tb.telegram.lastText()).toContain('Not your account? Send /unlink');
       expect(tb.api.accounts.get(String(TEST_USER.id))).toMatchObject({ linked: true, plan: 'PRO', alertsEnabled: true });
       expect(tb.api.events.at(-1)).toEqual({ type: 'bot_start', properties: { payload: 'link', lang: 'en' } });
@@ -128,7 +128,7 @@ describe('bot en privé', () => {
     });
 
     it('liaison forcée (lien d’un autre ouvert par la victime) : « Annuler » ne lie rien, le code reste inutilisé', async () => {
-      tb.api.issueLinkCode(LINK_CODE, { plan: 'FREE', trialActive: false, maskedEmail: 'a***@attacker.example' });
+      tb.api.issueLinkCode(LINK_CODE, { plan: 'FREE', trialActive: false, maskedEmail: 'a••••n@attacker.example' });
       await send(textUpdate(`/start link_${LINK_CODE}`));
       const [, cancel] = buttons(tb.telegram.outbox().at(-1));
       await send(callbackUpdate(String(cancel?.callback_data)));
@@ -137,7 +137,7 @@ describe('bot en privé', () => {
       expect(tb.api.accounts.get(String(TEST_USER.id))?.linked).toBe(false);
       // Le code n'a pas été consommé : une nouvelle demande montre de nouveau la confirmation.
       await send(textUpdate(`/start link_${LINK_CODE}`));
-      expect(tb.telegram.lastText()).toContain('a***@attacker.example');
+      expect(tb.telegram.lastText()).toContain('a••••n@attacker.example');
     });
 
     it('confirmation liée à l’utilisateur et au chat qui ont ouvert le lien, expirant après 5 min', async () => {
@@ -161,13 +161,13 @@ describe('bot en privé', () => {
     });
 
     it('liaison : e-mail masqué hostile échappé et tronqué (message et bouton), jamais mis en cache', async () => {
-      const hostile = `<a href="https://evil.example">x</a>&***@${'d'.repeat(60)}.example`;
+      const hostile = `<a href="https://evil.example">x</a>&***@${'d'.repeat(140)}.example`;
       tb.api.issueLinkCode(LINK_CODE, { plan: 'FREE', trialActive: false, maskedEmail: hostile });
       await send(textUpdate(`/start link_${LINK_CODE}`));
       const confirmation = tb.telegram.lastText();
       expect(confirmation).not.toContain('<a ');
       expect(confirmation).toContain('&lt;a href=');
-      expect(confirmation).not.toContain('d'.repeat(60));
+      expect(confirmation).not.toContain('d'.repeat(140));
       const [confirm] = buttons(tb.telegram.outbox().at(-1));
       expect(Array.from(confirm?.text ?? '').length).toBeLessThanOrEqual('Link to '.length + 32);
       await send(callbackUpdate(String(confirm?.callback_data)));
@@ -175,8 +175,18 @@ describe('bot en privé', () => {
       expect(html).toContain('is linked');
       expect(html).not.toContain('<a ');
       expect(html).toContain('&lt;a href=');
-      expect(html).not.toContain('d'.repeat(60));
+      expect(html).not.toContain('d'.repeat(140));
       expect(tb.logs.join('\n')).not.toContain('evil.example');
+    });
+
+    it('/start link_<code> en rafale : anti-spam avant l’aperçu, l’API n’est plus interrogée', async () => {
+      tb.api.issueLinkCode(LINK_CODE);
+      for (let index = 0; index < 5; index += 1) await send(textUpdate(`/start link_${LINK_CODE}`));
+      expect(tb.api.calls.filter((call) => call.method === 'previewLink')).toHaveLength(5);
+      tb.telegram.reset();
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      expect(tb.api.calls.filter((call) => call.method === 'previewLink')).toHaveLength(5);
+      expect(tb.telegram.outbox()).toHaveLength(0);
     });
 
     it('compte Telegram déjà lié : message dédié dès le lien, sans confirmation', async () => {
@@ -442,6 +452,52 @@ describe('bot en privé', () => {
       await send(update);
       expect(scanCalls(tb)).toHaveLength(1);
       expect(tb.logs.some((line) => line.includes('kind=duplicate'))).toBe(true);
+    });
+
+    it('erreur inattendue (API en 5xx) : réservation de l’update_id annulée, le renvoi de Telegram est traité', async () => {
+      const update = textUpdate('/unlink');
+      tb.api.failNext('upsertAccount', new RaijinApiError(500, 'INTERNAL_ERROR'));
+      tb.api.failNext('upsertAccount', new RaijinApiError(500, 'INTERNAL_ERROR'));
+      await send(update);
+      expect(tb.telegram.lastText()).toContain('Something went wrong on Raijin’s side');
+      expect(await tb.store.get(`update:${update.update_id}`)).toBeNull();
+      await send(update);
+      expect(tb.logs.some((line) => line.includes('kind=duplicate'))).toBe(false);
+      expect(tb.telegram.lastText()).toContain('No Raijin account is linked');
+      // Traitée avec succès : un nouveau renvoi est bien un doublon.
+      await send(update);
+      expect(tb.logs.some((line) => line.includes('kind=duplicate'))).toBe(true);
+    });
+
+    it('délié depuis l’app : /watch, /alerts et le quota épuisé ne disent plus « lié » (cache du compte retiré)', async () => {
+      tb.api.issueLinkCode(LINK_CODE);
+      await linkWith(LINK_CODE);
+      const id = String(TEST_USER.id);
+      // Entrée retirée, ou relue aussitôt depuis l'API (langue de la réponse) : jamais « lié ».
+      const cachedLinked = async (): Promise<boolean | null> => {
+        const raw = await tb.store.get(`acct:${id}`);
+        return raw === null ? null : (JSON.parse(raw) as { linked: boolean }).linked;
+      };
+      expect(await cachedLinked()).toBe(true);
+      // Déliaison depuis l'écran Compte de l'app : le bot n'en est pas prévenu.
+      const linked = tb.api.accounts.get(id);
+      if (linked) tb.api.accounts.set(id, { ...linked, linked: false, plan: null, trialActive: false, alertsEnabled: false });
+      await send(textUpdate(`/watch ${MINT}`));
+      expect(tb.telegram.lastText()).toContain('This needs a linked Raijin account');
+      expect(await cachedLinked()).not.toBe(true);
+      const stale = JSON.stringify({ ...linked, linked: true, plan: 'FREE' });
+      for (const command of ['/watchlist', '/alerts on']) {
+        await tb.store.set(`acct:${id}`, stale, 120);
+        await send(textUpdate(command));
+        expect(tb.telegram.lastText()).toContain('This needs a linked Raijin account');
+        expect(await cachedLinked()).not.toBe(true);
+      }
+      // Quota épuisé avec un cache encore « lié » : relecture fraîche, message du compte non lié.
+      await tb.store.set(`acct:${id}`, stale, 120);
+      tb.api.failNext('scan', new RaijinApiError(429, 'QUOTA_EXCEEDED'));
+      tb.clock.now += 61_000;
+      await send(textUpdate(`/scan ${MINT}`));
+      expect(tb.telegram.lastText()).toContain('You’ve used all your scans for today (5)');
     });
 
     it('/lang fr puis /help en français ; /lang inconnu : mode d’emploi', async () => {

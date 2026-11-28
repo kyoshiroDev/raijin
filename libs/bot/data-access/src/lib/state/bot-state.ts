@@ -173,6 +173,19 @@ export class BotState {
   }
 
   /**
+   * Annule la réservation d'un `update_id` (Redis et repli mémoire) après une erreur inattendue du traitement : un
+   * renvoi de Telegram sera alors traité au lieu d'être écarté comme doublon. Redis indisponible : sans effet de plus.
+   */
+  async releaseUpdate(updateId: number): Promise<void> {
+    this.recentUpdates.delete(updateId);
+    try {
+      await this.store.delete(`update:${updateId}`);
+    } catch {
+      // Réservation laissée à son expiration (1 h) : au pire un renvoi est écarté, jamais traité deux fois.
+    }
+  }
+
+  /**
    * Liaison en attente de confirmation (5 min au plus, et jamais au-delà de l'expiration du code) : renvoie le jeton
    * à mettre dans les boutons « Confirmer » / « Annuler ».
    */

@@ -89,8 +89,8 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
    `https://t.me/<TELEGRAM_BOT_USERNAME>?start=link_<code>` (32 car. base64url, 192 bits, haché SHA-256 en base,
    usage unique, 10 min, lié à l'utilisateur ; un nouveau code invalide le précédent).
 2. Bot : `/start link_<code>` → `POST internal/bot/links/preview` (code **non consommé** ; réponse
-   `botLinkPreviewResponseSchema` : `maskedEmail` `g***@domaine`, `expiresAt`) → message « Relier ce compte Telegram au
-   compte Raijin g***@… ? » avec deux boutons « Confirmer la liaison à g***@… » (`l:<jeton>`) et « Annuler »
+   `botLinkPreviewResponseSchema` : `maskedEmail` `g•••••y@domaine` (première et dernière lettre, un `•` par caractère caché, domaine complet), `expiresAt`) → message « Relier ce compte Telegram au
+   compte Raijin g•••••y@… ? » avec deux boutons « Confirmer la liaison à g•••••y@… » (`l:<jeton>`) et « Annuler »
    (`n:<jeton>`). Le jeton (16 octets aléatoires) n'est valable que pour l'utilisateur et le chat privé qui ont ouvert
    le lien, une seule fois, 5 min au plus (`BOT_LINK_CONFIRM_TTL_SECONDS`, jamais au-delà de l'expiration du code) ;
    l'état Redis (`raijin-bot:link:confirm:<empreinte>`) est scellé en AES-256-GCM par une clé dérivée du jeton : ni le
@@ -102,6 +102,9 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
    `BOT_ACCOUNT_ALREADY_LINKED` dès l'aperçu, sans boutons.
 3. Un compte Raijin ↔ un compte Telegram (unicité des deux côtés). Délier : app (`DELETE telegram/link`) ou `/unlink` ;
    sans choix de langue explicite (`/lang`), la ligne `TelegramAccount` est alors supprimée (rien d'utile ne reste).
+   Cache du compte côté bot (`raijin-bot:acct:<tg>`, 120 s, surtout pour la langue) : tout affichage de l'état de
+   liaison relit l'API (`/start`, `/unlink`, quota épuisé) et une réponse `BOT_ACCOUNT_NOT_LINKED` (`/watch`,
+   `/watchlist`, `/alerts`, bouton « Watch ») retire l'entrée : une déliaison depuis l'app est vue aussitôt.
    `/forget` (privé) → `DELETE internal/bot/accounts/:telegramUserId` : compte Telegram, langue, parrainage, liaison et
    livraisons d'alertes effacés (le compteur de quota du jour reste : `/forget` ne remet pas le quota à zéro).
    Comptes non liés sans activité depuis 90 jours : job `telegram-account-purge` (`PURGE_CRON`). Suppression du compte
@@ -139,7 +142,8 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
   même token dans ce groupe il y a < 10 min → « Déjà analysé il y a X min », en **réponse** au message
   précédent (`reply_parameters`, valable dans tous les types de groupe ; lien `t.me/c/…` en supergroupe) ;
   20 analyses/heure/groupe (configurable, `BotChat.analysesPerHour`) ; utilisateur au-delà de 5 demandes
-  en 1 min → ignoré 10 min (aucune réponse) ; Rescan 1/min/token.
+  en 1 min → ignoré 10 min (aucune réponse), y compris `/start link_<code>` (avant l'aperçu) et « Confirmer » ;
+  Rescan 1/min/token.
 - Limites d'envoi Telegram (docs/decisions.md) : 1 msg/s par chat privé, 20/min par groupe, 25/s global.
 
 ## 9. Mesures
@@ -157,7 +161,8 @@ venus du bot). Détail à ajouter dans docs/ANALYTICS.md (admin-analytics).
   callback data parsées (préfixe + mint valide, ou `l:`/`n:` + jeton de 22 caractères), texte ≤ 4096 lu une fois puis jeté.
 - Doublons : `update_id` réservé dans Redis (`raijin-bot:update:<id>`, `SET NX EX 3600`) avant tout traitement,
   repli en mémoire (4 096 derniers) si Redis ne répond pas ; le dispatcher du webhook écarte aussi les renvois vus par
-  le processus. Livraison des alertes : « au moins une fois » (voir docs/SECURITY.md §18).
+  le processus. Erreur inattendue du traitement (API en 5xx, Redis…) : réservation annulée (`releaseUpdate`), pour
+  qu'un renvoi soit traité et non écarté comme doublon. Livraison des alertes : « au moins une fois » (voir docs/SECURITY.md §18).
 - Données hostiles : nom, symbole, raisons issues de sources, titre de groupe, prénom de l'utilisateur ne sont
   **jamais** insérés sans échappement HTML ; aucun lien construit depuis des métadonnées de token ; le titre
   du groupe n'est pas stocké.

@@ -96,14 +96,24 @@ describe('contrats du bot Telegram', () => {
     expect(quotaSubjectSchema.safeParse('telegram').success).toBe(true);
   });
 
-  it('e-mail masqué de la liaison : premier caractère, ***, domaine borné', () => {
-    expect(maskBotEmail('gregory@raijinshield.com')).toBe('g***@raijinshield.com');
-    expect(maskBotEmail('a@b.fr')).toBe('a***@b.fr');
-    expect(maskBotEmail('x.y+z@sous.domaine.fr')).toBe('x***@sous.domaine.fr');
+  it('e-mail masqué de la liaison : première et dernière lettre, un • par caractère caché, domaine complet', () => {
+    expect(maskBotEmail('gregory@gmail.com')).toBe('g•••••y@gmail.com');
+    expect(maskBotEmail('gregory@raijinshield.com')).toBe('g•••••y@raijinshield.com');
+    expect(maskBotEmail('x.y+z@sous.domaine.fr')).toBe('x•••z@sous.domaine.fr');
+    expect(maskBotEmail('abc@b.fr')).toBe('a•c@b.fr');
+    // Partie locale de 1 ou 2 caractères : jamais révélée en entier.
+    expect(maskBotEmail('ab@b.fr')).toBe('a•@b.fr');
+    expect(maskBotEmail('a@b.fr')).toBe('•@b.fr');
+    // Longueur fidèle, caractères hors BMP comptés une fois ; @ dans la partie locale : dernier @ retenu.
+    expect(maskBotEmail('é😀zz😀@b.fr')).toBe('é•••😀@b.fr');
+    expect(maskBotEmail('"a@b"@c.fr')).toBe('"•••"@c.fr');
+    const longest = maskBotEmail(`😀${'x'.repeat(62)}😀@${'d'.repeat(200)}.fr`);
+    expect(longest.length).toBeLessThanOrEqual(BOT_MASKED_EMAIL_MAX_LENGTH);
+    expect(longest.split('@')[1]).toHaveLength(64);
     const long = maskBotEmail(`a@${'d'.repeat(200)}.fr`);
     expect(long.length).toBeLessThanOrEqual(BOT_MASKED_EMAIL_MAX_LENGTH);
     const account = { telegramUserId: '42', lang: 'en', linked: true, plan: 'FREE', trialActive: false, alertsEnabled: true };
-    expect(botLinkResponseSchema.safeParse({ ...account, maskedEmail: 'g***@raijinshield.com' }).success).toBe(true);
+    expect(botLinkResponseSchema.safeParse({ ...account, maskedEmail: 'g•••••y@raijinshield.com' }).success).toBe(true);
     expect(botLinkResponseSchema.safeParse(account).success).toBe(false);
     expect(botLinkResponseSchema.safeParse({ ...account, maskedEmail: 'x'.repeat(BOT_MASKED_EMAIL_MAX_LENGTH + 1) }).success).toBe(false);
   });

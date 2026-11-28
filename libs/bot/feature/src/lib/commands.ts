@@ -52,6 +52,15 @@ export async function admit(toolkit: BotToolkit, ctx: RaijinContext): Promise<bo
   return false;
 }
 
+/**
+ * L'API a répondu « compte non lié » (délié depuis l'app, compte Raijin supprimé) : l'entrée `acct:<tg>` du cache est
+ * périmée, elle est retirée pour que le bot n'affiche plus « lié ».
+ */
+export async function forgetStaleAccount(toolkit: BotToolkit, ctx: RaijinContext, error: unknown): Promise<void> {
+  if (apiErrorCode(error) !== 'BOT_ACCOUNT_NOT_LINKED' || !ctx.raijin.userId) return;
+  await toolkit.cache.forgetAccount(ctx.raijin.userId).catch(() => undefined);
+}
+
 function lowerArg(ctx: RaijinContext): string {
   return typeof ctx.match === 'string' ? ctx.match.trim().toLowerCase() : '';
 }
@@ -123,6 +132,8 @@ function startCommand(toolkit: BotToolkit): Composer<RaijinContext> {
       // Liaison en deux temps : aperçu (code non consommé), puis boutons « Confirmer » / « Annuler ». Un lien
       // `link_<code>` d'un autre compte qu'on m'aurait fait ouvrir ne lie donc rien sans mon accord explicite.
       if (ctx.raijin.chat.kind !== 'private') return;
+      // Anti-spam avant l'aperçu : chaque `/start link_<code>` interroge l'API (tentatives de code bornées).
+      if (!(await admit(toolkit, ctx))) return;
       await toolkit.cache.account(userId, ctx.raijin.languageCode, { fresh: true });
       const lang = await ctx.raijin.lang();
       try {
@@ -190,6 +201,7 @@ function watchCommands(toolkit: BotToolkit): Composer<RaijinContext> {
   const guard = privateOnly(toolkit);
 
   const replyWatchError = async (ctx: RaijinContext, error: unknown): Promise<void> => {
+    await forgetStaleAccount(toolkit, ctx, error);
     const key = watchErrorText(error);
     if (!key) throw error;
     ctx.raijin.outcome = apiErrorCode(error)?.toLowerCase() ?? 'error';
@@ -275,6 +287,7 @@ function accountCommands(toolkit: BotToolkit): Composer<RaijinContext> {
       await toolkit.reply(ctx, enabled ? 'alerts.on' : 'alerts.off');
     } catch (error) {
       if (apiErrorCode(error) !== 'BOT_ACCOUNT_NOT_LINKED') throw error;
+      await forgetStaleAccount(toolkit, ctx, error);
       ctx.raijin.outcome = 'not_linked';
       const lang = await ctx.raijin.lang();
       await toolkit.reply(ctx, 'account.not_linked', undefined, toolkit.linkAccountKeyboard(lang, ctx));
