@@ -1,5 +1,57 @@
 VERDICT : REFUSÉ
 
+# v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 2)
+
+Relecture indépendante du 2026-11-28, branche `dev`, **commit `46df0a9`** (arbre propre, identique à `origin/dev`). Périmètre : `git diff origin/main..dev` (595 fichiers), dont les 21 commits `1120cbd..46df0a9` postérieurs au tour 1. Cahier des charges : `PROMPT.md`, `docs/prompts/telegram-bot.md`, `docs/RADAR.md`. Le relecteur n'a modifié aucune ligne de code ; il n'a écrit que cette section.
+
+## Corrections exigées (liste exacte)
+
+1. **Audit de sécurité du lot `d0e8170..46df0a9` à faire et à consigner** (security-reviewer, puis orchestrateur dans `PROGRESS.md`). L'audit 9 porte sur `4709e29..68f0da2` ; ses correctifs n'ont pas été réaudités, alors que `5fde64d` (16 fichiers, bot) change du code sensible : libération de l'`update_id` dans `dedupeMiddleware` **et** dans `onError` (`libs/bot/feature/src/lib/create-bot.ts`), avec un risque de double traitement (quota d'analyses consommé deux fois, double réponse) si Telegram renvoie une mise à jour déjà partiellement traitée ; nouveau masquage `maskBotEmail` (`libs/shared/contracts/src/lib/bot/internal.ts`) qui révèle désormais la dernière lettre, la **longueur exacte** de la partie locale et le domaine complet, à quiconque ouvre un `link_<code>` ; anti-spam avant l'aperçu ; purge du cache `acct:`. S'y ajoutent `3298054` et `0fe4137` (lien sortant RugCheck), `45ca094` (nettoyage Redis des tests). Même règle qu'aux tours 5 à 7 de la v1.0 et au tour 1 de la v1.1 : tout lot livré a un audit consigné.
+2. **Libellé faux sur la landing** (seo-astro) : `apps/landing/src/components/TelegramBot.astro` l. 58 (visible sur `/faq#telegram`, captures `landing-faq-*-telegram-*`) dit « choisis « Connect Telegram » », alors que le bouton de l'app s'appelle **« Connecter Telegram »** (`libs/web/feature-compte/src/lib/account/telegram-settings.ts` l. 120). Aligner le texte, refaire les captures `landing-faq-telegram-*` et `landing-faq-ancre-telegram-*` aux 5 largeurs. Même libellé anglais à corriger dans `docs/BOT.md` l. 88, `docs/ENV.md` l. 376 et le commentaire de `libs/api/core/src/lib/config/app-config.ts` l. 233 (architect / nestjs-api).
+3. **`docs/RADAR.md` §2 périmé** (solana-data) : l. 64-65 « CGU RugCheck : page en SPA non lisible sans navigateur → vérification par ops-chrome (tâche R9, lecture seule) ». La vérification a eu lieu (`c30635f`, `docs/OPS-LOG.md` 2026-11-28 : « non précisé », certificat expiré, aucune condition dans la spec de l'API) et l'attribution a été ajoutée (`3298054`) : le document de référence du radar doit le dire et renvoyer vers `OPS-LOG.md` et la ligne « Radar v1.1 » de « À brancher ».
+
+## Points EN ATTENTE (compte manquant ou action de l'utilisateur)
+
+| Point | Simulation testée | Branchement documenté |
+|---|---|---|
+| Bot Telegram réel (BotFather, `TELEGRAM_BOT_TOKEN`, secrets générés au déploiement) | mode fake : `apps/bot/src/app/app.spec.ts`, `apps/api-e2e/src/api/bot-fake.e2e.spec.ts` (api-e2e 11 suites / 97 tests, run 46180746190) ; transport désactivé sans token | `docs/BOT.md` §12, `docs/DEPLOY.md`, `docs/SECRETS-CHECKLIST.md` ; 4 étapes BotFather désormais en tête de `PROGRESS.md` (ACTION REQUISE) |
+| Landing : bouton vers le bot (si `TELEGRAM_BOT_USERNAME` au build) | `apps/landing/src/lib/telegram-links.spec.ts` ; captures « avec bot » / « sans bot » | `docs/BOT.md`, `docs/DEPLOY.md` |
+| CGU RugCheck pour l'usage payant du radar (site `rugcheck.xyz` au certificat expiré le jour de la vérification ; décision ou autorisation écrite à obtenir par l'utilisateur) | attribution « Données RugCheck » + lien par token (`format.spec.ts`, `radar.page.spec.ts`, `radar.flow.spec.ts`) ; coupe-circuit `RADAR_ENABLED` | `docs/OPS-LOG.md` 2026-11-28, ligne « Radar v1.1 » de « À brancher » (à reporter dans `RADAR.md`, point 3) |
+| Points EN ATTENTE de la v1.0 (Resend, B2, UptimeRobot, Sentry, Google après mise en ligne, secrets du VPS, mentions légales) | inchangés | section v1.0 ci-dessous |
+
+## Corrections du tour 1 : vérification
+
+| Correction exigée au tour 1 | Statut | Preuve |
+|---|---|---|
+| 1. Réaudit des correctifs de l'audit 8 | OK pour le lot visé, mais nouveau lot non audité (point 1 ci-dessus) | Audit 9 consigné (`PROGRESS.md` l. 535 : 0 critique, 0 important, 5 mineurs) ; mineurs 1-4 corrigés `5fde64d`, mineur 5 `45ca094` |
+| 2. README racine | OK | `df31b42` : bot et radar dans la présentation (l. 6-7), `apps/bot`, `libs/bot/*`, `libs/api/{bot,radar}`, `feature-radar` dans l'arborescence, section « Bot Telegram en local (mode fake) » l. 90-112, liens `docs/BOT.md` et `docs/RADAR.md` l. 148-149 |
+| 3. CGU RugCheck | EN ATTENTE (action utilisateur) | `c30635f` (OPS-LOG détaillé, lecture seule, aucune CGU acceptée), attribution `3298054`, ligne « À brancher » ; `RADAR.md` non mis à jour (point 3) |
+| 4. `PROGRESS.md` | OK | ACTION REQUISE : 4 étapes BotFather (`/newbot`, token dans `.env.prod`, `/setuserpic` `mark-512.png`, « bot créé ») ; lignes « Bot Telegram » et « Radar v1.1 » à jour ; « Docker local bloqué » barré |
+| 5. Captures (admin Telegram, landing, `/radar` dans la coque) | OK | `15428db` + `captures-v1-1.spec.ts` : `admin-produit-telegram-*`, `landing-accueil-telegram-avec-bot-*`, `landing-accueil-bloc-telegram-avec-bot-*`, `landing-faq-telegram-{avec,sans}-bot-*`, `landing-faq-ancre-telegram-{avec,sans}-bot-*`, `radar-coque-{liste,vide,gratuit,visiteur}-*`, chacune en 320/390/768/1024/1440 |
+| 6. `/scan` sur la landing | OK | `97bade1` : « analyse ponctuelle d'un token … verdict, raisons principales » ; `/watch` = suivi |
+| 7. `docs/UI-STATES.md` | OK | `80848f6` : lignes `/radar` et carte Telegram (l. 32-33) et section « v1.1 : radar et Telegram » (l. 40 et suivantes) |
+
+## Tableau point par point (v1.1, tour 2)
+
+| # | Point | Statut | Preuve |
+|---|---|---|---|
+| R.1-R.4 | Radar : ordre par découverte, Pro/essai seulement, sans Helius, vocabulaire interdit et mention légale | OK | inchangés depuis le tour 1 sauf l'attribution RugCheck ; lien reconstruit côté front depuis le mint validé (`rugcheckTokenUrl`, `mintAddressSchema`, `encodeURIComponent`, `noopener noreferrer`) ; e2e `radar.flow.spec.ts` (+79 lignes) vert |
+| B.1-B.9 | Bot : commandes, légendes, groupes, liaison, alertes, architecture, sécurité, mesures, compose | OK (code et tests) | `bot-private.spec.ts` (+74 lignes : update libéré, cache retiré, anti-spam de l'aperçu), `bot-state.spec.ts`, `bot.spec.ts` (masquage) ; carte admin capturée (`admin-produit-telegram-*`) |
+| 2.1 | `nx run-many -t lint typecheck test build` | OK | CI push `f8c1406` (run 46179362504) : lint · typecheck · test · build (affected), infra, gitleaks verts ; run du push `46df0a9` (46181707671) entièrement vert. Relance locale par le relecteur (`nx affected -t lint typecheck test --base=1120cbd --skip-nx-cache`, Node 24.14) arrêtée par le délai de 15 min sans conclusion (charge 22 sur 8 cœurs) : la CI fait foi |
+| 2.2 | e2e API, web, banc, responsive, axe | OK | run 46180746190 sur `f8c1406` (dernier commit de code) : api-e2e 11 suites / 97 tests, web visuel 236, reste 243 (+1 instable `watch.flow.spec.ts:342`, hors v1.1, déjà signalé), parcours 43, responsive 425 + 424, banc 79 ; `captures-v1-1.spec.ts` exécuté |
+| 2.3 | Lighthouse mobile ≥ 95 | OK | run 46169045802 (`8848d47`, attribution RugCheck incluse ; seul `0fe4137`, attribut sr-only, a changé depuis côté web) : `/radar` 98, `/t` 100, `/analyse` 100, `/analyse/<mint>` 99 |
+| 2.4 | Images Docker | OK | run 46172939938 (`f564894`, Postgres 17.12) vert ; Postgres 19 entièrement annulé (`aab3af1`) : `git grep "postgres:1[0-9]"` ne montre que 17.12 épinglé par digest (compose, CI, scripts) ; Dependabot ignore les majeures d'images (`2aa1146`) |
+| 3 | Captures relues et élégance | KO (point 2) | relues : `radar-coque-liste-320/390/1440`, `radar-coque-gratuit-768`, `admin-produit-telegram-320/1440`, `landing-accueil-telegram-avec-bot-390`, `landing-accueil-bloc-telegram-avec-bot-320`, `landing-faq-ancre-telegram-sans-bot-1440`. Rendu propre : grille 1/3 colonnes, entrée « Radar · Pro » dans la barre latérale, icône radar active dans l'en-tête mobile, 4 onglets en bas, une seule action jaune (« Voir l'offre Pro », « Ouvrir le bot dans Telegram »), verdicts icône + mot, « Non vérifié · Source indisponible », Rai dans l'accroche seulement, carte admin en 2 colonnes à 320 px. Défaut de contenu : « Connect Telegram » sur `/faq#telegram`. Remarque non bloquante : à 320 px le bouton jaune « Ouvrir le bot dans Telegram » passe sur 2 lignes, serré verticalement |
+| 4 | Charte | OK | `git diff 1120cbd..dev` sur `libs/web`, `apps/web/src`, `apps/landing/src` : aucun `#hex`, `NNpx`, `rgba(` ni valeur arbitraire ajoutés |
+| 5.1 | Dernier audit soldé | KO (point 1) | audit 9 soldé ; correctifs `5fde64d`, `3298054`, `45ca094`, `0fe4137` non réaudités |
+| 5.2 | Secrets | OK | `git log -p origin/main..dev` + motifs clés Stripe (`sk_`/`rk_`/`whsec_`), Resend, token Telegram `NNN:AA…`, AWS, Google, GitHub, PEM : 0 ; seul `.env.example` suivi, rien sous `.secrets/` ; gitleaks vert (runs 46179362504, 46181707671) |
+| 6 bis | Juridique | OK / EN ATTENTE | aucune signature, aucun achat, mention « pas un conseil en investissement » sur le radar, le bot et la landing ; CGU RugCheck en attente (tableau ci-dessus) |
+| 7 | Nx | OK | aucune modification de frontières depuis le tour 1 ; imports `@raijin/…` (`mintAddressSchema` depuis `@raijin/shared-contracts`) |
+| 8 | Docs | KO (points 2, 3) | README, PROGRESS, UI-STATES corrigés ; `RADAR.md` §2 périmé ; « Connect Telegram » dans `BOT.md` et `ENV.md` |
+
+---
+
+
 # v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 1)
 
 Relecture indépendante du 2026-11-28, branche `dev`, **commit `1120cbd`** (arbre propre, identique à `origin/dev`). Périmètre : `git diff origin/main..dev` (43 commits, 525 fichiers). Cahier des charges : `PROMPT.md`, `docs/prompts/telegram-bot.md` (bot), décisions « Après la v1 » de `docs/PROGRESS.md` et `docs/RADAR.md` (radar). Le relecteur n'a modifié aucune ligne de code ; il n'a écrit que ce fichier.
