@@ -107,9 +107,8 @@ import { rugcheckTokenUrl, coverageText, formatFullDate, formatRelative, hasName
                 target="_blank"
                 rel="noopener noreferrer"
                 class="inline-flex min-h-11 items-center gap-1 rounded-sm font-medium text-info underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                [attr.aria-label]="'Voir ' + name() + ' sur RugCheck (nouvel onglet)'"
                 data-rugcheck-link
-                >Voir sur RugCheck<rj-icon name="external" [size]="16" /></a>
+                >Voir sur RugCheck<span class="sr-only"> : {{ name() }} (nouvel onglet)</span><rj-icon name="external" [size]="16" /></a>
             }
             @for (source of otherSources(); track source.id) {
               <a
@@ -117,8 +116,7 @@ import { rugcheckTokenUrl, coverageText, formatFullDate, formatRelative, hasName
                 target="_blank"
                 rel="noopener noreferrer nofollow"
                 class="inline-flex min-h-11 items-center gap-1 rounded-sm font-medium text-info underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-                [attr.aria-label]="source.name + ' (nouvel onglet)'"
-                >{{ source.name }}<rj-icon name="external" [size]="16" /></a>
+                >{{ source.name }}<span class="sr-only"> (nouvel onglet)</span><rj-icon name="external" [size]="16" /></a>
             }
           </p>
         </div>

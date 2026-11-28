@@ -142,7 +142,9 @@ describe('RadarPage', () => {
     const rugcheck = $$('[data-rugcheck-link]');
     expect(rugcheck.map((a) => a.getAttribute('href'))).toEqual(page.items.map((item) => `https://rugcheck.xyz/tokens/${item.mint}`));
     expect(rugcheck.every((a) => a.getAttribute('target') === '_blank' && a.getAttribute('rel')?.includes('noopener') && a.getAttribute('rel')?.includes('noreferrer'))).toBe(true);
-    expect(rugcheck.every((a) => a.textContent?.includes('Voir sur RugCheck') && a.getAttribute('aria-label')?.includes('nouvel onglet'))).toBe(true);
+    expect(rugcheck.every((a) => a.textContent?.trim().startsWith('Voir sur RugCheck') && a.textContent.includes('(nouvel onglet)'))).toBe(true);
+    // Nom accessible = texte visible + compléments sr-only, sans aria-label (règle axe label-content-name-mismatch).
+    expect($$('[data-sources] a').every((a) => !a.hasAttribute('aria-label') && a.querySelector('.sr-only')?.textContent?.includes('nouvel onglet'))).toBe(true);
     expect($('[data-attribution-footer]')?.textContent).toContain('données RugCheck');
     expect(findForbiddenRadarWords(allTexts(host()))).toEqual([]);
   });
