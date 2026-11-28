@@ -1,4 +1,61 @@
-VERDICT : VALIDÉ
+VERDICT : REFUSÉ
+
+# v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 1)
+
+Relecture indépendante du 2026-11-28, branche `dev`, **commit `1120cbd`** (arbre propre, identique à `origin/dev`). Périmètre : `git diff origin/main..dev` (43 commits, 525 fichiers). Cahier des charges : `PROMPT.md`, `docs/prompts/telegram-bot.md` (bot), décisions « Après la v1 » de `docs/PROGRESS.md` et `docs/RADAR.md` (radar). Le relecteur n'a modifié aucune ligne de code ; il n'a écrit que ce fichier.
+
+## Corrections exigées (liste exacte)
+
+1. **Réaudit de sécurité du lot `0e8cad2..dev` à faire et à consigner** (security-reviewer, puis orchestrateur dans `PROGRESS.md`). L'audit 8 porte sur `origin/main..0e8cad2` ; ses correctifs (`4709e29`, `bb37ca2`, `982a532`, `930bd75` : 36 fichiers, ≈ 1 300 lignes) ajoutent du code sensible jamais audité : confirmation de liaison par jeton de 22 caractères, `/forget`, purge des comptes Telegram non liés à 90 j, déduplication des `update_id`, export RGPD et suppression du compte Telegram, filtrage et déduplication des clics publics. Même règle qu'aux tours 5 à 7 de la v1.0 : tout lot livré doit avoir un audit consigné.
+2. **README racine à jour** (architect) : aucune mention du bot ni du radar (`grep -ci "telegram|bot|radar" README.md` = 0). Manquent : le radar et le bot dans la présentation, `apps/bot`, `libs/bot/*`, `libs/api/radar`, `libs/api/bot`, `libs/web/feature-radar` dans l'arborescence, le lancement local du bot en mode fake, les liens vers `docs/RADAR.md` et `docs/BOT.md` dans le tableau de documentation.
+3. **CGU RugCheck à vérifier** (ops-chrome, lecture seule, page publique : aucun compte requis), puis décision consignée. Le radar, réservé au Pro payant, repose sur les rapports RugCheck ; `docs/RADAR.md` §2 note « vérification par ops-chrome (tâche R9) », jamais faite, et le point ne figure pas dans « À brancher ». Si l'usage commercial n'est pas permis, le radar doit être adapté avant la mise en ligne.
+4. **`docs/PROGRESS.md` à remettre d'aplomb** (orchestrateur) : (a) les 4 étapes BotFather du §9 de `docs/prompts/telegram-bot.md` (`/newbot` `RaijinShieldBot`, token dans `.env` seulement, `/setuserpic` avec `libs/brand/icons/mark-512.png`, « bot créé ») absentes de « ACTION REQUISE » ; (b) ligne « Bot Telegram » de « À brancher » périmée (« code et tests en mode fake à venir », « bloc à copier dans `.env.example` » alors que `.env.example` est généré depuis `tools/env/env-schema.mjs`, `3620d47`) ; (c) « Docker local bloqué … (captures admin, e2e radar/bot) » périmé ; (d) aucune ligne radar (CGU RugCheck, budget, coupe-circuit `RADAR_ENABLED`).
+5. **Captures manquantes** (test-e2e, puis relecture des captures) : (a) la carte « Bot Telegram » de l'écran admin Produit (`libs/web/feature-admin/src/lib/pages/product/telegram-card.ts`, `c307cb3`) n'a aucune capture : les seules captures `admin-ecran-produit-*` datent de la v1.0 (`a75859f`, déjà dans `main`) ; (b) la section `/faq#telegram` et le bloc d'accueil de la landing (`TelegramBot.astro`, variantes avec et sans `TELEGRAM_BOT_USERNAME`) ; (c) `/radar` dans la coque de l'app (entrée « Radar · Pro » de la navigation, `apps/web/src/app/app.ts`) : les 125 captures `docs/screenshots/v1.1/` sont des captures d'éléments (`rj-radar-view`, `rj-telegram-settings`) sans la coque. Les 5 largeurs à chaque fois.
+6. **Texte faux sur la landing** (seo-astro) : `apps/landing/src/components/TelegramBot.astro`, commande `/scan` décrite comme « suivi de l'adresse ou du lien d'un token » ; « suivi » désigne `/watch` dans tout le produit. Attendu : « analyse l'adresse ou le lien d'un token : verdict, … ».
+7. **`docs/UI-STATES.md`** (ui-mobile-first) : aucun état du radar ni de la section Telegram du Compte (`grep -ci "radar|telegram"` = 0) alors que le README le présente comme « états de chaque écran » ; ajouter les états, ou un renvoi explicite vers `docs/RADAR.md` §9 et `docs/BOT.md`.
+
+## Points EN ATTENTE (compte manquant ou action de l'utilisateur)
+
+| Point | Simulation testée | Branchement documenté |
+|---|---|---|
+| Bot Telegram réel (compte BotFather, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `BOT_SERVICE_TOKEN`, `BOT_LOG_SALT`, `REDIS_BOT_PASSWORD`) | mode fake : `apps/bot/src/app/app.spec.ts`, `bot-fake.e2e.spec.ts` (bot réel compilé contre l'API, run 46158917795 vert) ; transport désactivé sans token (`disabled.spec.ts`) | `docs/BOT.md` §12, `docs/DEPLOY.md` l. 527 et suivantes, `docs/SECRETS-CHECKLIST.md` l. 20 et 31-34 |
+| Landing : bouton vers le bot (affiché seulement si `TELEGRAM_BOT_USERNAME` est fourni au build) | `apps/landing/src/lib/telegram-links.spec.ts` (deep link, UTM, `null` sans bot) | `docs/BOT.md`, `docs/DEPLOY.md` |
+| Points EN ATTENTE de la v1.0 (Resend, B2, UptimeRobot, Sentry, Google après mise en ligne, secrets du VPS, mentions légales) | inchangés | voir la section v1.0 ci-dessous |
+
+## Tableau point par point (v1.1)
+
+| # | Point | Statut | Preuve |
+|---|---|---|---|
+| R.1 | Radar : liste informative triée par date de découverte, jamais par prix ou potentiel | OK | `libs/api/radar/src/lib/list`, contrat `radarListQuerySchema` sans tri ; `radar.e2e.spec.ts` l. 250 (ordre `discoveredAt` décroissant), l. 296 (`sort=price`, `orderBy=volume`, `verdict=top` refusés) |
+| R.2 | Radar : Pro et essai seulement, aucune donnée au Gratuit ni au visiteur | OK | `radar.e2e.spec.ts` l. 196-224 (403 `RADAR_PLAN_REQUIRED`, e-mail non vérifié refusé même en Pro) ; captures `radar-gratuit-*`, `radar-visiteur-*`, `radar-essai-termine-*` relues : accroche sans aucune donnée |
+| R.3 | Radar sans Helius ni RPC, verdict par le moteur inchangé, « Non vérifié » jamais deviné | OK | `libs/api/radar/src/lib/collector/solana-radar-collector.ts`, `libs/api/solana/src/lib/radar/radar-facts.ts` (seules des constantes de programme importées de `solana-rpc`) ; captures `radar-liste-*` (« Non vérifié · Contrôle en attente ») |
+| R.4 | Vocabulaire interdit, mention « pas un conseil en investissement » | OK | `RADAR_FORBIDDEN_WORDS` + `expectNoForbiddenRadarWords` dans `radar.flow.spec.ts` (accroche, liste, filtre, chaque état) ; bandeau et pied relus sur les captures |
+| B.1 | Bot : commandes `/start` (link_, ref_), `/scan`, adresse seule, `/watch` `/unwatch` `/watchlist`, `/alerts`, `/pro`, `/lang`, `/help`, `/autoscan`, `/unlink` (+ `/forget`) | OK | `libs/bot/feature/src/lib/commands.ts` l. 110-379 ; `bot-private.spec.ts` (47 tests), `bot-group.spec.ts` (18) |
+| B.2 | Légende HTML échappée, 32 caractères, 3 raisons, emojis 🛡 ⚠️ ⛔ • seuls, avertissement | OK | `libs/bot/util` (`caption.spec.ts` 12, `hostile-text.spec.ts` 9, `content-policy.spec.ts`) ; `caption.disclaimer` fr/en |
+| B.3 | Groupes : mode confidentialité, autoscan et lang réservés aux admins, anti-spam 10 min / 20 par heure / silence 10 min, accueil | OK | constantes `BOT_GROUP_DEDUPE_SECONDS`, `BOT_GROUP_ANALYSES_PER_HOUR`, `BOT_USER_MUTE_SECONDS` ; `bot-group.spec.ts` |
+| B.4 | Liaison : code aléatoire à usage unique 10 min, confirmation, délier dans l'app ou `/unlink`, 5 analyses/jour non lié | OK | `libs/api/bot/src/lib/link`, `api-bot.spec.ts`, `bot.e2e.spec.ts` ; captures `telegram-compte-*` relues |
+| B.5 | Alertes : Gratuit +10 min avec mention et bouton /pro, Pro/essai immédiates, file BullMQ, 429 `retry_after`, 403 → coupées | OK | `alert-worker.spec.ts` (15) ; `alert.delayed_notice` fr/en |
+| B.6 | Architecture : `apps/bot` NestJS + grammY, HTTP seul vers `/api/v1/internal/bot/*`, jeton de service, refus Traefik et `X-Forwarded-*` | OK | `eslint.config.mjs` l. 27 (`scope:bot` → `scope:bot`, `scope:shared`) ; imports du bot : `@raijin/bot-*`, `@raijin/shared-*` seulement ; `infra/docker-compose.yml` l. 343 (`internal-deny`), `test-deploy-policy.sh` l. 125 ; `api-bot.spec.ts` l. 148 |
+| B.7 | Sécurité : webhook sans secret → 401, jeton interne invalide → 401 | OK | `apps/bot/src/app/app.spec.ts` l. 83-87, `disabled.spec.ts` l. 41 ; `api-bot.spec.ts` l. 138-143 |
+| B.8 | Mesures `bot_*` et carte admin « Telegram » | OK (code) / KO (capture, point 5a) | 7 événements dans `docs/ANALYTICS.md` ; `telegram-card.ts`, `pages.spec.ts` ; écran couvert par responsive et axe en CI, mais aucune capture à relire |
+| B.9 | docker-compose `raijin-bot` : profil, `mem_limit` 256m, healthcheck, labels Traefik seulement, aucun port publié, rien sur MTC | OK | `infra/docker-compose.yml` (service `raijin-bot`), `infra/docker/Dockerfile` l. 255 (HEALTHCHECK) ; aucun `80:`/`443:` publié |
+| 2.1 | `nx run-many -t lint typecheck test build` | OK | CI push `0e8cad2` (run 46147654312, fusion de toute la v1.1 dans `dev`, *affected* depuis l'ancienne tête de `dev` : couvre tous les projets touchés) vert, puis pushes `8cc5312`, `9dc92ab`, `68f0da2`, `1120cbd` verts (runs 46150364167, 46155815053, 46158066206, 46159715675). Run complet local lancé par le relecteur puis arrêté au bout de 25 min sans conclusion (machine saturée par d'autres projets, charge 21) : à relancer au tour 2 si la machine le permet |
+| 2.2 | e2e API, web, banc, responsive, axe | OK | run 46158917795 sur `68f0da2` (le seul commit suivant ne touche que `PROGRESS.md`) : API 11 suites / 97 tests (dont `radar`, `bot`, `bot-fake`), web 202 + 424 + 425 + 236 + 79, banc 43 ; 2 instables passés au 2e essai, hors v1.1 (`landing.pages.spec.ts:368`, `watch.flow.spec.ts:342`) |
+| 2.3 | Lighthouse mobile ≥ 95 | OK | run 46153444143 (`8cc5312`, seuls des fichiers d'e2e API ont changé depuis) : `/radar` 97, `/t` 100, `/analyse` 99, `/analyse/<mint>` 97, landing 100 ; Access./BP/SEO 100 |
+| 2.4 | Images Docker | OK | run 46152533820 (`8cc5312`) vert |
+| 3 | Captures relues et élégance | KO (point 5) | relues par le relecteur : `radar-liste-320/1440`, `radar-gratuit-390`, `radar-degrade-768`, `radar-visiteur-1024`, `telegram-compte-relie-390`, `telegram-compte-lien-320` : aucun défaut visuel (grilles 1/2/3 colonnes, cibles larges, une action jaune, verdicts icône + mot, Rai dans l'accroche seulement) ; manquent l'admin, la landing et la coque |
+| 4 | Charte : aucune couleur ni taille en dur, une action jaune, verdicts icône + mot, Rai | OK | grep des `#hex`, `NNpx`, `rgba(` sur les 61 fichiers web et landing ajoutés ou modifiés : 0 ; `rjButton="primary"` unique par état (`radar-view.ts` l. 126-133) |
+| 5.1 | Dernier audit soldé | KO (point 1) | audit 8 : 6 mineurs corrigés, correctifs non réaudités |
+| 5.2 | Secrets | OK | `git log -p origin/main..dev` + motifs `sk_live/sk_test`, `whsec_`, `re_…`, token Telegram `NNN:AA…`, `AKIA`, clé privée : 0 ; un seul fichier `.env*` suivi (`.env.example`) ; gitleaks vert (run 46159715675) ; `pnpm audit --prod` : « No known vulnerabilities found » |
+| 6 bis | Juridique | KO (point 3) | aucun bouton d'achat, aucune signature, mentions présentes ; CGU RugCheck non vérifiées |
+| 7 | Nx : frontières, alias, apps fines, CI | OK | règle `scope:bot` ; `apps/bot/src/app` = transport (webhook, secret, santé) ; imports par alias `@raijin/…` ; aucun import relatif inter-projets |
+| 8 | Docs | KO (points 2, 4, 7) | `docs/RADAR.md`, `docs/BOT.md`, `docs/ENV.md`, `docs/API.md`, `docs/DEPLOY.md` (bot), `docs/SECURITY.md` (bot), `docs/ANALYTICS.md`, `docs/SECRETS-CHECKLIST.md` à jour ; README, PROGRESS et UI-STATES non |
+
+---
+
+# v1.0 (tour 9, conservé)
+
+Verdict v1.0 : VALIDÉ (PR #1 fusionnée, `bff3eb1`).
 
 # Relecture finale : Raijin Shield (final-reviewer, tour 9)
 
