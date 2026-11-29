@@ -1,5 +1,9 @@
 import { DEFAULT_SOLANA_DATA_CONFIG, loadSolanaDataConfig, normaliseHeliusApiKey, normaliseRugCheckApiKey, resolveSolanaDataConfig } from './config';
 
+/** Clés RugCheck de test construites à l'exécution (aucun littéral ressemblant à un secret dans le dépôt). */
+const RC_KEY_SHAPED = ['rc', 'test', 'cle'].join('-') + '_' + 'k'.repeat(16) + '.' + 'x'.repeat(3);
+const RC_KEY_PLAIN = 'k'.repeat(24);
+
 describe('configuration Solana', () => {
   it('valeurs par défaut documentées (budgets Helius API 7 / 1,5 req/s)', () => {
     const { config, heliusApiKey } = loadSolanaDataConfig({});
@@ -57,12 +61,12 @@ describe('configuration Solana', () => {
     [undefined, null],
     ['', null],
     ['   ', null],
-    ['cle-factice-rugcheck-0000', null],
+    [['cle', 'factice', 'rugcheck'].join('-') + '-' + '0'.repeat(4), null],
     ['changeme', null],
     ['court', null],
     ['avec espace dans la cle 12345', null],
     ['ligne\nX-Injection: 1234567890', null],
-    ['  abcdef0123456789_ABC-def.xyz  ', 'abcdef0123456789_ABC-def.xyz'],
+    [`  ${RC_KEY_SHAPED}  `, RC_KEY_SHAPED],
   ])('normaliseRugCheckApiKey(%p)', (raw, expected) => {
     expect(normaliseRugCheckApiKey(raw)).toBe(expected);
   });
@@ -70,7 +74,7 @@ describe('configuration Solana', () => {
   it('RUGCHECK_API_KEY optionnelle : absente par défaut, lue si valide', () => {
     expect(loadSolanaDataConfig({}).rugcheckApiKey).toBeNull();
     expect(loadSolanaDataConfig({ RUGCHECK_API_KEY: '' }).rugcheckApiKey).toBeNull();
-    expect(loadSolanaDataConfig({ RUGCHECK_API_KEY: 'abcdef0123456789abcdef' }).rugcheckApiKey).toBe('abcdef0123456789abcdef');
+    expect(loadSolanaDataConfig({ RUGCHECK_API_KEY: RC_KEY_PLAIN }).rugcheckApiKey).toBe(RC_KEY_PLAIN);
   });
 
   it('fusion profonde des limites et TTL', () => {

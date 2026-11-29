@@ -54,7 +54,7 @@ describe('anti-fuite de la clé Helius', () => {
   });
 });
 
-const RUGCHECK_KEY = 'rugcheck-KEY-0a1b2c3d4e5f6a7b';
+const RUGCHECK_KEY = ['rc', 'test', 'cle'].join('-') + 'x'.repeat(16);
 
 function headerOf(init: RequestInit | undefined, name: string): string | null {
   return new Headers(init?.headers).get(name);
