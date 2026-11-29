@@ -1,6 +1,6 @@
 import { BOT_FIXTURE_MINTS } from '@raijin/bot-util';
 import { BOT_LINK_CONFIRM_TTL_SECONDS, BOT_UPDATE_DEDUPE_SECONDS } from '@raijin/shared-contracts';
-import { BOT_UPDATE_MEMORY_IDS, BotState, LINK_CONFIRM_NONCE_PATTERN } from './bot-state';
+import { BOT_LINK_CALLBACKS_PER_MINUTE, BOT_UPDATE_MEMORY_IDS, BotState, LINK_CONFIRM_NONCE_PATTERN } from './bot-state';
 import {
   ACQUIRE_LEASE_SCRIPT,
   INCREMENT_WITH_TTL_SCRIPT,
@@ -52,6 +52,21 @@ describe('BotState (anti-spam)', () => {
     time.advance(5 * 60_000 + 1);
     await expect(state.admitUserRequest('42')).resolves.toBe(true);
     await expect(state.admitUserRequest('43')).resolves.toBe(true);
+  });
+
+  it('boutons de liaison : plafond dédié de 10 appuis par minute et par utilisateur, indépendant du silence', async () => {
+    const time = clock();
+    const state = new BotState(new MemoryBotStateStore(time.now), time.now);
+    const results: boolean[] = [];
+    for (let i = 0; i < BOT_LINK_CALLBACKS_PER_MINUTE + 2; i++) results.push(await state.admitLinkCallback('42'));
+    expect(results.filter(Boolean)).toHaveLength(BOT_LINK_CALLBACKS_PER_MINUTE);
+    expect(results.slice(-2)).toEqual([false, false]);
+    // Ni compté dans les 5 demandes par minute, ni source de silence.
+    await expect(state.isMuted('42')).resolves.toBe(false);
+    await expect(state.admitUserRequest('42')).resolves.toBe(true);
+    await expect(state.admitLinkCallback('43')).resolves.toBe(true);
+    time.advance(60_000);
+    await expect(state.admitLinkCallback('42')).resolves.toBe(true);
   });
 
   it('Rescan : 1 par minute et par token', async () => {

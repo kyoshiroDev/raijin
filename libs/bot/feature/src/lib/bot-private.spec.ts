@@ -254,6 +254,47 @@ describe('bot en privé', () => {
       expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
     });
 
+    it('faux jetons de liaison en rafale : au-delà de 10 appuis par minute, Redis de confirmation non interrogé', async () => {
+      const lookups = jest.spyOn(tb.state, 'takeLinkConfirmation');
+      for (let index = 0; index < 25; index += 1) await send(callbackUpdate(`l:${String.fromCharCode(65 + index)}${'A'.repeat(21)}`));
+      expect(lookups).toHaveBeenCalledTimes(10);
+      // Chaque appui reçoit une réponse (vide au-delà du plafond ou pendant le silence), jamais d'appel à l'API.
+      expect(tb.telegram.sent('answerCallbackQuery')).toHaveLength(25);
+      expect(tb.telegram.sent('answerCallbackQuery').slice(10).every((call) => call.payload['text'] === undefined)).toBe(true);
+      expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
+      // Minute suivante : de nouveau recherché (le silence de 10 min, lui, coupe les autres demandes).
+      tb.clock.now += 60_000;
+      await send(callbackUpdate(`l:${'Z'.repeat(22)}`));
+      expect(lookups).toHaveBeenCalledTimes(11);
+    });
+
+    it('pendant le silence : faux appuis plafonnés, un jeton valide reste traité (D2)', async () => {
+      tb.api.issueLinkCode(LINK_CODE, { plan: 'FREE', trialActive: false, maskedEmail: 'g•••@gmail.com' });
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      const [confirm] = buttons(tb.telegram.outbox().at(-1));
+      for (let index = 0; index < 5; index += 1) await send(textUpdate('/scan'));
+      expect(spamKeys().some((key) => key.includes('spam:mute:'))).toBe(true);
+      const lookups = jest.spyOn(tb.state, 'takeLinkConfirmation');
+      for (let index = 0; index < 9; index += 1) await send(callbackUpdate(`l:${'B'.repeat(22)}`));
+      expect(lookups).toHaveBeenCalledTimes(9);
+      await send(callbackUpdate(String(confirm?.callback_data)));
+      expect(tb.telegram.lastText()).toContain('is linked');
+      expect(lookups).toHaveBeenCalledTimes(10);
+      await send(callbackUpdate(`l:${'B'.repeat(22)}`));
+      expect(lookups).toHaveBeenCalledTimes(10);
+      expect(tb.api.calls.filter((call) => call.method === 'link')).toHaveLength(1);
+    });
+
+    it('utilisateur normal : un appui sur « Confirmer », une seule recherche, liaison traitée', async () => {
+      tb.api.issueLinkCode(LINK_CODE, { plan: 'FREE', trialActive: false, maskedEmail: 'g•••@gmail.com' });
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      const [confirm] = buttons(tb.telegram.outbox().at(-1));
+      const lookups = jest.spyOn(tb.state, 'takeLinkConfirmation');
+      await send(callbackUpdate(String(confirm?.callback_data)));
+      expect(lookups).toHaveBeenCalledTimes(1);
+      expect(tb.telegram.lastText()).toContain('is linked');
+    });
+
     it('compte Telegram déjà lié : message dédié dès le lien, sans confirmation', async () => {
       tb.api.issueLinkCode(LINK_CODE);
       tb.api.issueLinkCode('ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvu');

@@ -149,8 +149,12 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
   en 1 min → ignoré 10 min (aucune réponse), y compris `/start link_<code>` (avant l'aperçu). Un appui sur
   « Confirmer » ou « Annuler » avec un jeton valide n'est ni compté ni bloqué par ce silence : il a déjà été compté
   au `/start link_<code>` qui l'a créé (un jeton par `/start`, usage unique, 5 min). Un jeton inconnu, expiré, déjà
-  utilisé ou d'un autre utilisateur est compté et peut déclencher le silence (réponse vide s'il est déjà actif) ;
-  Rescan 1/min/token.
+  utilisé ou d'un autre utilisateur est compté et peut déclencher le silence (réponse vide s'il est déjà actif).
+  Avant toute recherche du jeton, chaque appui sur un bouton de liaison passe par un plafond dédié de 10 appuis/min
+  par utilisateur (`raijin-bot:spam:linkcb:<tg>:<minute>`, TTL 60 s) : au-delà, réponse vide sans lecture de la
+  confirmation dans Redis. Une rafale de faux rappels, silence actif ou non, coûte donc au plus 10 recherches par
+  minute ; ce plafond n'entre pas dans les 5 demandes/min et ne déclenche pas le silence (un utilisateur normal fait
+  1 ou 2 appuis) ; Rescan 1/min/token.
 - Limites d'envoi Telegram (docs/decisions.md) : 1 msg/s par chat privé, 20/min par groupe, 25/s global.
 
 ## 9. Mesures

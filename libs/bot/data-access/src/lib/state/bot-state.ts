@@ -14,6 +14,11 @@ import type { BotStateStore } from './bot-state-store';
 
 /** Demandes d'un utilisateur par minute au-delà desquelles il est ignoré 10 min (docs/BOT.md §8). */
 export const BOT_USER_REQUESTS_PER_MINUTE = 5;
+/**
+ * Appuis sur « Confirmer » / « Annuler » d'une liaison par utilisateur et par minute au-delà desquels le jeton n'est
+ * plus recherché dans Redis (réponse vide). Un utilisateur normal en fait 1 ou 2 (docs/BOT.md §8).
+ */
+export const BOT_LINK_CALLBACKS_PER_MINUTE = 10;
 /** Cache du statut d'admin d'un membre de groupe (`getChatMember`). */
 export const BOT_ADMIN_CACHE_SECONDS = 300;
 /** Cache du `file_id` de l'image OG par (mint, ETag). */
@@ -133,6 +138,17 @@ export class BotState {
       return false;
     }
     return true;
+  }
+
+  /**
+   * Plafond propre aux boutons de liaison, compté avant toute recherche du jeton (`spam:linkcb:<tg>:<minute>`, TTL
+   * 60 s) : une rafale de faux appuis coûte un `INCR`, jamais la lecture de la confirmation. Indépendant de
+   * `admitUserRequest` : un jeton valide n'est ni compté dans les 5 demandes par minute ni bloqué par le silence (D2).
+   * Renvoie `false` au-delà de 10 appuis dans la minute.
+   */
+  async admitLinkCallback(telegramUserId: string): Promise<boolean> {
+    const window = Math.floor(this.now() / 60_000);
+    return (await this.store.increment(`spam:linkcb:${telegramUserId}:${window}`, 60)) <= BOT_LINK_CALLBACKS_PER_MINUTE;
   }
 
   async isMuted(telegramUserId: string): Promise<boolean> {
