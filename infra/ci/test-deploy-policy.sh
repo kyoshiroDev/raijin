@@ -577,6 +577,7 @@ route_case() {  # route_case <0|1> <libellé> <env> <code> [en-tête de réponse
   ( log() { printf '%s\n' "$*"; }; warn() { log "ATTENTION : $*" >&2; }; sleep() { :; }
     curl() { printf 'HTTP/2 %s\r\n' "$FAKE_CODE"; [[ -n "$FAKE_HDR" ]] && printf '%s\r\n' "$FAKE_HDR"; printf '\r\n\n%s\n' "$FAKE_CODE"; }
     export FAKE_CODE="$4" FAKE_HDR="${5:-}"
+    # shellcheck disable=SC2034  # lues par les fonctions de release.sh chargées par source
     env="$3" bot=0 traefik_addr=127.0.0.1:443 API_DOMAIN=api.ci.test APP_DOMAIN=app.ci.test
     # shellcheck source=/dev/null
     source "$route_fn"; check_bot_routes ) >"$work/out" 2>&1 || got=$?
