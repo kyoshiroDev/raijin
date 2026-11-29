@@ -1,4 +1,52 @@
-VERDICT : VALIDÉ
+VERDICT : REFUSÉ
+
+# v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 4)
+
+Relecture indépendante du 2026-11-29, branche `dev`, **commit `cc157b2`** (arbre propre, identique à `origin/dev`). Périmètre : `git diff origin/main..dev` (104 commits), dont les 31 commits `6cf0bd4..cc157b2` postérieurs au tour 3 (145 fichiers, +2037/−245). Le relecteur n'a modifié aucune ligne de code ; il n'a écrit que cette section. Exécutions lourdes faites en CI (Docker local indisponible).
+
+## Corrections exigées (liste exacte)
+
+1. **Scan de secrets rouge sur la PR #6** (security-reviewer pour qualifier, puis architect pour corriger). Le job « scan de secrets (gitleaks) » échoue sur **chaque run `pull_request`** depuis le 2026-11-29 (runs 46249712967, 46258150137, 46261449921, 46263996336 sur `cc157b2` : « leaks found: 1 », plage `bff3eb1..HEAD`). Origine localisée : run push 46248269848 (plage `d28b1ab..21d1275`, 10 commits, « leaks found: 1 »), échec jamais traité ; les runs push suivants sont verts uniquement parce qu'ils ne scannent que leur propre plage. Candidat le plus probable (relu par le relecteur, valeurs visiblement factices) : `2108aad`, `libs/api/solana/src/lib/config.spec.ts` l. 73 (`RUGCHECK_API_KEY: 'abcdef0123456789abcdef'`) ou `libs/api/solana/src/lib/key-leak.spec.ts` l. 57 (`RUGCHECK_KEY = 'rugcheck-KEY-…'`). À faire : obtenir l'empreinte exacte (gitleaks `--redact` en CI, sans afficher la valeur), confirmer qu'il ne s'agit pas d'une vraie clé (sinon : révoquer chez FluxRPC et réécrire l'historique avec l'accord de l'utilisateur), puis ajouter l'empreinte `commit:fichier:règle:ligne` à `.gitleaksignore` (convention de `73394a1`) et générer ces valeurs à l'exécution (convention de `cb1422d`). Critère : job gitleaks vert sur un run `pull_request` de la PR #6. Une PR dont la CI est rouge ne peut pas être validée, et `PROGRESS.md` (« v1.1 VALIDÉE (tour 3) ») ne doit pas laisser croire le contraire.
+2. **`docs/PROGRESS.md`, ligne « Radar v1.1 » de « À brancher » périmée** (orchestrateur). Elle dit encore « CGU RugCheck **non lues** (2026-11-28 : certificat expiré…) », alors que `docs/OPS-LOG.md` (« 2026-11-29 — CGU RugCheck (suite) ») et `docs/RADAR.md` §2 l. 67-69 consignent la lecture du 2026-11-29 et concluent que le critère de D3 est rempli. D3 exigeait la mise à jour de cette ligne. Mettre aussi à jour la ligne « Statut ».
+
+## Points EN ATTENTE (compte manquant ou action de l'utilisateur) — à reprendre dans le corps de la PR
+
+| Point | Simulation testée | Branchement documenté |
+|---|---|---|
+| Bot Telegram réel (BotFather, `TELEGRAM_BOT_TOKEN`, puis secrets générés) | mode fake : `apps/bot/src/app/app.spec.ts`, `apps/api-e2e/src/api/bot-fake.e2e.spec.ts` | `docs/BOT.md` §12, `docs/DEPLOY.md`, `docs/SECRETS-CHECKLIST.md` ; ACTION REQUISE en tête de `PROGRESS.md` |
+| Landing : bouton vers le bot (si `TELEGRAM_BOT_USERNAME` au build) | `telegram-links.spec.ts` ; captures avec / sans bot | `docs/BOT.md`, `docs/DEPLOY.md` |
+| Radar en production : **coupé par défaut** (`RADAR_ENABLED=0`) ; activation par l'utilisateur | `radar-disabled.e2e.spec.ts` (API 404 `RADAR_DISABLED`), `radar-disabled.flow.spec.ts` (web), `dist.spec.ts` et `pricing.spec.ts` (landing), `app-config.spec.ts`, `radar-flag.spec.ts` ; refus du déploiement si landing et API divergent (`d8248a2`, `62a3dce`, `infra/ci/test-deploy-policy.sh`) | `docs/RADAR.md` §2, `docs/DEPLOY.md` A17 (`RADAR_ENABLED=1` dans `infra/.env` + variable GitHub `RAIJIN_RADAR_ENABLED=1`). Le relecteur accepte la lecture du 2026-11-29 comme remplissant le critère (a) de D3 (aucune CGU propre à rugcheck.xyz ; CGU FluxRPC muettes sur l'usage commercial ; intégration « into your product » proposée) ; une confirmation écrite de RugCheck reste recommandée avant d'ouvrir le radar aux payants |
+| `RUGCHECK_API_KEY` (facultative, FluxRPC) | vide = API publique ; `config.spec.ts`, `key-leak.spec.ts` (clé jamais journalisée) | `docs/SECRETS-CHECKLIST.md`, `docs/ENV.md`, `infra/vps-setup.sh` |
+| Points EN ATTENTE de la v1.0 (Resend, B2, UptimeRobot, Sentry, Google après mise en ligne, secrets du VPS, mentions légales) | inchangés | section v1.0 ci-dessous |
+
+## Décisions du 2026-11-29 : application
+
+| Décision | Statut | Preuve |
+|---|---|---|
+| D1 #5 (actions) intégrée et testée | OK | PR #5 MERGED (`d28b1ab`) ; push 46244965651 vert ; e2e 46245968085, images 46246772864, Lighthouse 46247822395 verts |
+| D1 #3 (Redis 8.12) + alignement CI | OK | `a693ba5`, `3a05af3` : `infra/docker-compose.yml` l. 120 et `.github/workflows/ci.yml` l. 190 et 517 sur `redis:8.12.0-alpine@sha256:5af80107…163483` ; digest vérifié (audit 13) ; images 46252048146 et 46262811876 vertes. Contrôle ACL/BullMQ sur l'environnement dev déployé : non attesté dans `PROGRESS.md` (à faire par l'utilisateur après déploiement, non bloquant : images et e2e verts avec Redis 8.12) |
+| D1 #4 (Node 26) fermée | OK | PR #4 CLOSED ; alignement `node-version-file: .nvmrc` reporté (sans urgence) |
+| D2 confirmation de liaison hors anti-spam | OK | `3ddf255`, `c7c32e2` : `libs/bot/feature/src/lib/conversation.ts` l. 85-98 (jeton valide sans `admit()`, jeton invalide compté ; plafond dédié de 10 appuis/min avant la recherche, audit 12 M3) ; tests `bot-private.spec.ts` (+105), `bot-state.spec.ts` ; `docs/BOT.md` §8 |
+| D3 radar coupé en production, aucune promesse commerciale | OK (hors correction 2) | `app-config.ts` l. 876 (production : seul `1` ouvre) ; compose l. 292 et 461 `${RADAR_ENABLED:-0}`, dev `:-1` ; `pricing.ts` (`RADAR_OPEN`), `header-shortcuts.ts`, `radar-availability` ; captures relues : `landing-radar-coupe-tarifs-320` (aucune ligne Radar dans l'offre Pro ni le comparatif), `landing-radar-coupe-faq-1440` (aucune question radar), `radar-coupe-navigation-390` (aucun raccourci ni onglet Radar) |
+
+## Tableau point par point (v1.1, tour 4)
+
+| # | Point | Statut | Preuve |
+|---|---|---|---|
+| 2.1 | `nx run-many -t lint typecheck test build` | OK | run push 46263992366 sur `cc157b2` : « Successfully ran targets lint, typecheck, test, build for 52 projects » ; infra vert (SC2155 corrigé `cc157b2`) |
+| 2.2 | e2e API, web, banc, responsive, axe | OK | run 46259397120 sur `a3ee4d6` (6 jobs verts) ; commits ultérieurs : docs et `infra/ci/*.sh` seulement ; run PR 46263996336 sur `cc157b2` : banc vert, autres jobs encore en cours au moment de la relecture |
+| 2.3 | Lighthouse mobile ≥ 95 | OK | run 46260441060 sur `a3ee4d6` : `/analyse` 100, `/analyse/<BONK>` 99, `/t/<BONK>` 100, `/radar` 99, landing `/`, `/tarifs`, `/guides/rug-pull-solana` 100 ; A11y/BP/SEO 100 |
+| 2.4 | Images Docker | OK | run 46262811876 sur `0e91176` |
+| 3 | Captures | OK | 240 captures `docs/screenshots/v1.1`, variantes radar coupé/ouvert aux 5 largeurs (accueil carte Pro, tarifs, FAQ, CGU, CGU offres, navigation) ; aucune anomalie sur celles relues ; une seule action jaune par écran ; mention légale présente |
+| 4 | Charte | OK | `git diff 6cf0bd4..dev -- apps libs` (hors PNG) : aucun `#hex`, `rgba(` ni `NNpx` ajouté |
+| 5.1 | Dernier audit soldé | OK | audit 12 (M1-M3 corrigés `d8248a2`, `c7c32e2`) ; audit 13 (mineur 1 `62a3dce`, mineur 2 vérifié) ; `62a3dce` et `cc157b2` relus ligne à ligne par le relecteur : sans régression |
+| 5.2 | Secrets | **KO** | `git log -p origin/main..dev` + motifs Stripe, Resend, Telegram, AWS, Google, GitHub, PEM : 0 ; seul `.env.example` suivi ; **mais gitleaks rouge sur la PR (correction 1)** |
+| 6 bis | Juridique | OK | aucune signature ni achat ; radar non vendu tant qu'il est coupé ; mention légale partout |
+| 7 | Nx / CI | **KO** | frontières et alias inchangés et verts ; CI de la PR #6 rouge (correction 1) |
+| 8 | Docs | **KO** | `RADAR.md` §2, `BOT.md` §8, `DEPLOY.md` A17, `ENV.md`, `OPS-LOG.md` à jour ; `PROGRESS.md` « À brancher » périmé (correction 2) |
+
+---
+
 
 ## Décisions du 2026-11-29 (relecteur)
 
