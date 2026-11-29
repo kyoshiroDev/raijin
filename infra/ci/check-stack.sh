@@ -50,11 +50,12 @@ common=('strict-transport-security: max-age=63072000; includeSubDomains; preload
   'x-frame-options: DENY' '!^server:')
 
 echo "== Landing"
+# Encodage selon le Traefik : v2.11 → zstd (gzhttp de klauspost, zstd par défaut), v3.6 → gzip ; br admis pour v3.
 check raijinshield.com / 200 "${common[@]}" \
   "content-security-policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self';" \
   "form-action 'self' https://app.raijinshield.com" 'referrer-policy: strict-origin-when-cross-origin' \
   'permissions-policy: camera=\(\)' 'cross-origin-opener-policy: same-origin' 'cache-control: public, max-age=0' \
-  'content-encoding: gzip'
+  'content-encoding: (gzip|br|zstd)'
 check raijinshield.com /tarifs 200 'content-type: text/html'
 check raijinshield.com '/tarifs.html?utm_source=ci' 301 'location: /tarifs\?utm_source=ci'
 check raijinshield.com /tarifs/ 301 'location: /tarifs$'
