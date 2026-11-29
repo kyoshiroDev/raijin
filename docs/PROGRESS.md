@@ -7,6 +7,7 @@
   2. Copie le token **dans ton `.env.prod` uniquement** (`TELEGRAM_BOT_TOKEN`) ; refais la même chose pour un 2e bot de dev (ex. `RaijinShieldDevBot`) dans `.env.dev`.
   3. BotFather → `/setuserpic` → envoie `libs/brand/icons/mark-512.png`.
   4. Dis « bot créé » : je génère les autres secrets du bot et je branche le bouton de la landing.
+- **VPS installé (2026-11-29)** : `vps-install.sh --check` → 75 éléments en place, 0 reste (deploy-dev/deploy-prod, scripts figés identiques, secrets générés sur le VPS, Traefik `websecure`/`letsencrypt` sur `mtc_network` (option B, Traefik non modifié), AllowUsers dans `sshd_config.d/10-allowusers.conf`, `git ls-remote` OK) ; secrets et variable GitHub `DEPLOY_SSH_KEY_DEV`, `DEPOT_SSH_KEY_PROD`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`, deploy key en lecture seule, workflows en lecture seule. Reste : `DEPLOY_DEV_AUTO=1` (accord de l'utilisateur), puis fusion PR #6 et réinstallation des scripts depuis main (C8).
 - ~~Docker local bloqué~~ : réglé (2026-11-28, Docker Desktop redémarré).
 - ~~Clés Helius~~ : `HELIUS_API_KEY` et `BENCH_HELIUS_API_KEY` copiées dans `.env` par l'utilisateur (2026-11-26), cochées dans SECRETS-CHECKLIST.md.
 - Comptes existants (réponse du 2026-11-21) : **Helius uniquement**. Les autres services restent en simulation locale (Mailpit, BillingProvider simulé, Google désactivé).
