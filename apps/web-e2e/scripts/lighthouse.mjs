@@ -225,6 +225,8 @@ if (PAGES.some((page) => page.site === 'app')) {
       CORS_ORIGINS: `${new URL(BASE).origin},http://localhost:${new URL(BASE).port || '80'}`,
       WEB_INDEX_HTML_PATH: 'dist/apps/web/browser/index.html',
       RATE_LIMIT_PER_MINUTE: '10000',
+      // /radar mesuré radar ouvert (décision D3 : seule la valeur `1` l'ouvre), comme la landing de mesure.
+      RADAR_ENABLED: '1',
       ...(apiUrl.port ? { API_PORT: apiUrl.port } : {}),
     },
     // Une API de développement sur ce port ne sert pas les fixtures : la mesure serait faussée.

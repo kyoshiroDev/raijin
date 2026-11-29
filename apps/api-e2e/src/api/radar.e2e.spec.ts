@@ -182,7 +182,7 @@ describe('Radar (e2e)', () => {
     expect(access.headers['cache-control']).toBe('no-store');
     expect(radarAccessResponseSchema.safeParse(access.data).success).toBe(true);
     expect(access.data).toMatchObject({ enabled: true, allowed: false });
-    expect(Object.keys(access.data).sort()).toEqual(['allowed', 'refreshMinutes', 'windowHours']);
+    expect(Object.keys(access.data).sort()).toEqual(['allowed', 'enabled', 'refreshMinutes', 'windowHours']);
 
     const list = await anonymous.get('/radar');
     expect(list.status).toBe(401);
@@ -197,7 +197,7 @@ describe('Radar (e2e)', () => {
     const { client } = await verifiedUser(`radar-${plan}`, plan);
     const access = await client.get('/radar/access');
     expect(access.status).toBe(200);
-    expect(access.data).toMatchObject({ allowed: false });
+    expect(access.data).toMatchObject({ enabled: true, allowed: false });
     for (const path of ['/radar', '/radar?limit=50', '/radar?verdict=danger']) {
       const res = await client.get(path);
       expect(res.status).toBe(403);
@@ -218,7 +218,7 @@ describe('Radar (e2e)', () => {
     expect((await client.post('/auth/login', { email, password: PASSWORD })).status).toBe(200);
     const access = await client.get('/radar/access');
     expect(access.status).toBe(200);
-    expect(access.data).toMatchObject({ allowed: false });
+    expect(access.data).toMatchObject({ enabled: true, allowed: false });
     const res = await client.get('/radar');
     expect(res.status).toBe(403);
     expect(res.data).toMatchObject({ code: 'RADAR_PLAN_REQUIRED' });
@@ -232,7 +232,7 @@ describe('Radar (e2e)', () => {
     const { client } = await verifiedUser(`radar-${plan}`, plan);
     const access = await client.get('/radar/access');
     expect(access.status).toBe(200);
-    expect(access.data).toMatchObject({ allowed: true });
+    expect(access.data).toMatchObject({ enabled: true, allowed: true });
 
     const first = await client.get<RadarListResponse>('/radar');
     expect(first.status).toBe(200);

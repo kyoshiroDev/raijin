@@ -25,6 +25,9 @@ export const E2E_API_ENV: Readonly<Record<string, string>> = {
   BULLMQ_PREFIX: 'raijin-e2e',
   ALERT_COOLDOWN_MINUTES: '0',
   ANALYTICS_PROVIDER: 'fake',
+  // Radar ouvert explicitement (décision D3 : seule la valeur `1` l'ouvre ; sans valeur, coupé en test et en
+  // production). Le cas coupé est couvert par une seconde instance `RADAR_ENABLED=0` (radar-disabled.e2e.spec.ts).
+  RADAR_ENABLED: '1',
 };
 
 const READY = 'API Raijin';

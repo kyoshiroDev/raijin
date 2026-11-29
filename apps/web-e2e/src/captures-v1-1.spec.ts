@@ -3,7 +3,7 @@ import { expect as baseExpect, test, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { adminScreenReady } from './support/admin-pages';
 import { loginVerifiedAdmin } from './support/admin';
-import { LANDING_BOT_ORIGIN, LANDING_ORIGIN, interceptGoogle, presetConsent } from './support/landing';
+import { LANDING_BOT_ORIGIN, LANDING_ORIGIN, LANDING_RADAR_ORIGIN, interceptGoogle, presetConsent } from './support/landing';
 import { MIN_TARGET, VIEWPORTS, findSmallTargets, horizontalOverflow } from './support/pages';
 import { useFreshIp } from './support/analysis';
 
@@ -13,7 +13,10 @@ import { useFreshIp } from './support/analysis';
  * - carte « Bot Telegram » de l'écran admin Produit (`telegram-card.ts`), écran entier et carte seule, chiffres
  *   simulés (`GET /api/v1/admin/telegram` intercepté, réponse conforme à `adminTelegramStatsSchema`) ;
  * - section `/faq#telegram` de la landing, sans bot (build de test habituel : « bientôt disponible ») et avec bot
- *   (build `TELEGRAM_BOT_USERNAME=RaijinShieldBot`, port 4331), et bloc Telegram de l'accueil (seulement avec bot).
+ *   (build `TELEGRAM_BOT_USERNAME=RaijinShieldBot`, port 4331), et bloc Telegram de l'accueil (seulement avec bot) ;
+ * - radar coupé / ouvert (décision D3) : `/tarifs` (pleine page), carte Pro de l'accueil, `/faq` (pleine page) et
+ *   offres des `/cgu`, sur la landing de test habituelle (radar coupé, `RADAR_ENABLED=0`) et sur celle construite avec
+ *   `RADAR_ENABLED=1` (port 4333). Captures `landing-radar-<coupe|ouvert>-<page>-<largeur>.png`.
  * Chaque capture vérifie aussi l'absence de scroll horizontal et les cibles ≥ 44 px.
  */
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -162,5 +165,85 @@ test.describe('landing : bot Telegram', () => {
       });
       expect(png.byteLength).toBeGreaterThan(1000);
     });
+  }
+});
+
+/** Landing radar coupé (build de test habituel) et radar ouvert (build `RADAR_ENABLED=1`), décision D3. */
+const RADAR_VARIANTS = [
+  { name: 'coupe', origin: LANDING_ORIGIN, open: false },
+  { name: 'ouvert', origin: LANDING_RADAR_ORIGIN, open: true },
+] as const;
+/** Ligne du radar dans les offres (`RADAR_PRO_LINE`, apps/landing/src/lib/pricing.ts) et dans le tableau de /tarifs. */
+const RADAR_PRO_LINE = 'Radar des nouveaux tokens (informatif)';
+const RADAR_ROW = 'Radar des nouveaux tokens';
+const RADAR_FAQ = 'main details[data-faq-id="radar"]';
+
+/** Contrôles communs à chaque capture : présence du radar selon la variante, aucun scroll horizontal, cibles ≥ 44 px. */
+async function expectRadarPresence(page: Page, open: boolean, label: string): Promise<void> {
+  const mentions = await page.locator('main').evaluate((main) => /radar/i.test((main as HTMLElement).innerText));
+  expect(mentions, `${label} : mention du radar`).toBe(open);
+  expect(await horizontalOverflow(page), `${label} : scroll horizontal`).toBeLessThanOrEqual(0);
+  expect(await findSmallTargets(page, MIN_TARGET), `${label} : cibles trop petites`).toEqual([]);
+}
+
+test.describe('landing : radar coupé / ouvert', () => {
+  for (const variant of RADAR_VARIANTS) {
+    for (const width of WIDTHS) {
+      test(`capture landing-radar-${variant.name}-tarifs ${width}px`, async ({ page }) => {
+        await page.setViewportSize(viewportOf(width));
+        await openLanding(page, `${variant.origin}/tarifs`, 'Tarifs');
+        await expect(page.locator('main [data-pricing] article').nth(1).getByText(RADAR_PRO_LINE, { exact: true })).toHaveCount(variant.open ? 1 : 0);
+        await expect(page.locator('main section[aria-labelledby="comparatif-title"] dt').getByText(RADAR_ROW, { exact: true })).toHaveCount(variant.open ? 1 : 0);
+        await expect(page.locator(RADAR_FAQ)).toHaveCount(variant.open ? 1 : 0);
+        await expectRadarPresence(page, variant.open, `/tarifs ${variant.name}`);
+        const png = await page.screenshot({ path: join(OUT, `landing-radar-${variant.name}-tarifs-${width}.png`), fullPage: true, animations: 'disabled' });
+        expect(png.byteLength).toBeGreaterThan(1000);
+      });
+
+      test(`capture landing-radar-${variant.name}-accueil-carte-pro ${width}px`, async ({ page }) => {
+        await page.setViewportSize(viewportOf(width));
+        await openLanding(page, `${variant.origin}/`, 'Vérifie avant de signer.');
+        const card = page.locator('main [data-pricing] article').nth(1);
+        await expect(card.getByRole('heading', { name: 'Pro', exact: true })).toBeVisible();
+        await expect(card.getByText(RADAR_PRO_LINE, { exact: true })).toHaveCount(variant.open ? 1 : 0);
+        await card.scrollIntoViewIfNeeded();
+        await expectRadarPresence(page, variant.open, `accueil ${variant.name}`);
+        const png = await card.screenshot({
+          path: join(OUT, `landing-radar-${variant.name}-accueil-carte-pro-${width}.png`),
+          animations: 'disabled',
+          style: HIDE_LANDING_HEADER,
+        });
+        expect(png.byteLength).toBeGreaterThan(1000);
+      });
+
+      test(`capture landing-radar-${variant.name}-faq ${width}px`, async ({ page }) => {
+        await page.setViewportSize(viewportOf(width));
+        await openLanding(page, `${variant.origin}/faq`, 'Questions fréquentes');
+        await expect(page.locator(RADAR_FAQ)).toHaveCount(variant.open ? 1 : 0);
+        const faqLd = await page.locator('script[type="application/ld+json"]').allTextContents();
+        expect(/radar/i.test(faqLd.join('')), 'JSON-LD FAQPage : mention du radar').toBe(variant.open);
+        await expectRadarPresence(page, variant.open, `/faq ${variant.name}`);
+        const png = await page.screenshot({ path: join(OUT, `landing-radar-${variant.name}-faq-${width}.png`), fullPage: true, animations: 'disabled' });
+        expect(png.byteLength).toBeGreaterThan(1000);
+      });
+
+      test(`capture landing-radar-${variant.name}-cgu ${width}px`, async ({ page }) => {
+        await page.setViewportSize(viewportOf(width));
+        await openLanding(page, `${variant.origin}/cgu`, "Conditions générales d'utilisation et de vente");
+        const offers = page.locator('main ul', { has: page.locator('li > strong', { hasText: /^Pro$/ }) }).first();
+        await expect(offers).toBeVisible();
+        await expect(offers).toContainText(variant.open ? RADAR_PRO_LINE.toLowerCase() : 'scan de wallet');
+        if (!variant.open) await expect(offers).not.toContainText(/radar/i);
+        await offers.scrollIntoViewIfNeeded();
+        await expectRadarPresence(page, variant.open, `/cgu ${variant.name}`);
+        await page.screenshot({ path: join(OUT, `landing-radar-${variant.name}-cgu-${width}.png`), animations: 'disabled' });
+        const png = await offers.screenshot({
+          path: join(OUT, `landing-radar-${variant.name}-cgu-offres-${width}.png`),
+          animations: 'disabled',
+          style: HIDE_LANDING_HEADER,
+        });
+        expect(png.byteLength).toBeGreaterThan(1000);
+      });
+    }
   }
 });

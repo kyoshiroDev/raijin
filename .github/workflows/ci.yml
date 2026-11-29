@@ -225,6 +225,13 @@ jobs:
       E2E_MAX_FAILURES: '15'
       # Nom de blob propre au lot : les blobs des 5 lots sont fusionnés sans collision par e2e-rapport.
       PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.id }}.zip
+      # Radar (décision D3) : seule la valeur 1 l'ouvre ; sans valeur, l'API est coupée en test et en production.
+      # Les API d'api-e2e et de web-e2e tournent radar ouvert (radar.e2e.spec.ts, radar.flow.spec.ts : valeur aussi
+      # fixée dans api-server.ts et playwright.config.mts). Le cas coupé reste testé : seconde API RADAR_ENABLED=0
+      # (radar-disabled.e2e.spec.ts), app face à une API coupée (radar-disabled.flow.spec.ts, 5 largeurs), landings de
+      # test construites avec RADAR_ENABLED=0 explicite (playwright.config.mts) et landing:test (dist.spec.ts) du job
+      # principal sur un build sans la variable. Le job images vérifie la pile de production coupée (check-stack.sh).
+      RADAR_ENABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -537,6 +544,9 @@ jobs:
       # Entrée du lancement manuel (vide sur PR) passée par variable, jamais interpolée dans un script.
       LH_RUNS: ${{ inputs.runs || '3' }}
       LH_PHASE: phase-7
+      # /radar mesuré radar ouvert (décision D3 : seule la valeur 1 l'ouvre) : API de mesure et build-landing-lighthouse
+      # (valeur aussi fixée dans lighthouse.mjs et apps/web-e2e/project.json).
+      RADAR_ENABLED: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

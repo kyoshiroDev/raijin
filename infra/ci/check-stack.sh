@@ -87,6 +87,14 @@ if grep -q '"database":"up"' "$tmp/body"; then ok "base joignable depuis l'API";
 check api.raijinshield.com /api/v1/health 200 'x-robots-tag: noindex, nofollow' '!^x-powered-by:'
 check app.raijinshield.com /t/DezXAZ8z7PnrnLZxU5PfJLQ1uXWuqxbUzvsCiAq4Sg8D 200 'content-type: text/html' \
   "content-security-policy: default-src 'self'; script-src 'self'" 'cross-origin-opener-policy: same-origin'
+# Radar (décision D3, docs/RADAR.md §2) : RADAR_ENABLED absent de infra/.env → coupé en production, pour l'API
+# (404 RADAR_DISABLED avant toute session, `enabled: false`) comme pour la landing construite par l'image (aucune mention).
+check app.raijinshield.com /api/v1/radar 404
+if grep -q '"code":"RADAR_DISABLED"' "$tmp/body"; then ok "radar coupé : GET radar → RADAR_DISABLED"; else ko "radar : RADAR_DISABLED attendu ($(head -c 200 "$tmp/body"))"; fi
+check app.raijinshield.com /api/v1/radar/access 200
+if grep -q '"enabled":false' "$tmp/body" && grep -q '"allowed":false' "$tmp/body"; then ok "radar coupé : radar/access enabled false"; else ko "radar/access : enabled false attendu ($(head -c 200 "$tmp/body"))"; fi
+check raijinshield.com /tarifs 200
+if grep -qi 'radar' "$tmp/body"; then ko "landing /tarifs : le radar est mentionné alors qu'il est coupé"; else ok "landing /tarifs sans radar"; fi
 # Routes de service du bot (/api/v1/internal/*) : jamais servies par Traefik, sur les deux noms, quelles que soient la
 # casse et la méthode, jeton de service compris (routeur de refus → 404 d'une route inexistante de l'API).
 for host in api.raijinshield.com app.raijinshield.com; do

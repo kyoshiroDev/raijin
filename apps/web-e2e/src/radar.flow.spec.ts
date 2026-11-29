@@ -97,7 +97,7 @@ test.describe('accroche Pro (aucune donnée)', () => {
     await expectTeaserWithoutData(page, 'free', listRequests);
     await expect(teaser(page, 'free').getByRole('link', { name: 'Voir l’offre Pro' })).toHaveAttribute('href', '/abonnement');
 
-    expect(await api(context.request, 'GET', '/radar/access')).toMatchObject({ status: 200, body: { allowed: false } });
+    expect(await api(context.request, 'GET', '/radar/access')).toMatchObject({ status: 200, body: { enabled: true, allowed: false } });
     const res = await api(context.request, 'GET', '/radar');
     expect(res.status).toBe(403);
     expect(res.body['code']).toBe('RADAR_PLAN_REQUIRED');
