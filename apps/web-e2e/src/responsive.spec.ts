@@ -124,6 +124,8 @@ test('sidebar repliable à 72 px et dépliée à 240 px', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openPage(page, '/analyse');
   const aside = shellSidebar(page);
+  // Entrée « Radar » affichée après `GET radar/access` (`RadarAvailability`) : attendue pour être contrôlée aussi.
+  await expect(aside.locator('nav a[href="/radar"]')).toBeVisible();
   await expect.poll(async () => (await aside.boundingBox())?.width).toBe(240);
   await page.getByRole('button', { name: 'Replier le menu' }).click();
   await expect.poll(async () => (await aside.boundingBox())?.width).toBe(72);

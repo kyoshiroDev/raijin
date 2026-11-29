@@ -248,13 +248,24 @@ test('préférences essai Pro (build de production, service worker) : bouton pus
     const push = page.getByRole('switch', { name: 'Notifications push' });
     await expect(push).toBeEnabled();
     await expect(push).toHaveAttribute('aria-checked', 'true');
-    // Le service worker Angular s'enregistre après stabilisation (registerWhenStable:30000).
-    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length)), { timeout: 45_000 }).toBeGreaterThan(0);
+    // Le service worker Angular s'enregistre après stabilisation (registerWhenStable:30000). Un enregistrement existe
+    // dès `register()`, pendant l'installation (préchargement des ressources) : SwPush n'a de `PushManager` qu'une fois
+    // la page contrôlée par un worker activé. Attendre l'état `activated`, puis le contrôleur de la page rechargée.
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker.getRegistration().then((reg) => reg?.active?.state ?? null)), { timeout: 45_000 })
+      .toBe('activated');
     await page.reload();
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state ?? null), { timeout: 15_000 }).toBe('activated');
     const enable = page.getByRole('button', { name: 'Activer sur cet appareil' });
-    await expect(enable).toBeVisible();
+    await expect(enable).toBeEnabled();
+    // Réponse de l'API attendue explicitement : statut et corps affichés si l'abonnement est refusé.
+    const subscribed = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/push/subscriptions', {
+      timeout: 30_000,
+    });
     await enable.click();
-    await expect(page.getByText('Activées sur cet appareil', { exact: true })).toBeVisible({ timeout: 30_000 });
+    const response = await subscribed;
+    expect(response.status(), `POST push/subscriptions : ${await response.text()}`).toBe(201);
+    await expect(page.getByText('Activées sur cet appareil', { exact: true })).toBeVisible();
     await expect(page.getByText('1 appareil reçoit tes notifications.')).toBeVisible();
     const settings = await api(proApi, 'GET', '/notifications/settings');
     expect(settings.body['pushDevices']).toBe(1);

@@ -136,6 +136,9 @@ for (const viewport of [
     await openPage(page, '/cette-page-n-existe-pas');
     // Sous 1024 px, les raccourcis du header sont chargés en différé (`@defer (on idle)`) : attendus avant le 1er Tab.
     await expect(page.locator('rj-app-shell rj-header-shortcuts a')).toHaveCount(viewport.shortcuts);
+    // Entrée « Radar » masquée par défaut, affichée après la réponse `enabled: true` de `GET radar/access`
+    // (`RadarAvailability`, lue après le premier rendu de la route) : attendue avant le 1er Tab à toutes les largeurs.
+    await expect(page.locator('rj-app-shell a[href="/radar"]').filter({ visible: true })).toHaveCount(1);
     const seen: string[] = [];
     for (let i = 0; i < viewport.expected.length; i++) {
       await page.keyboard.press('Tab');
