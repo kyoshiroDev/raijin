@@ -7,6 +7,11 @@ export interface JsonRequest {
   readonly url: string;
   readonly method?: 'GET' | 'POST';
   readonly body?: unknown;
+  /**
+   * En-têtes supplémentaires (ex. `X-API-KEY` RugCheck). Peuvent contenir un secret : jamais
+   * journalisés ni renvoyés ; `redirect: 'error'` empêche tout envoi vers un autre hôte.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
   readonly timeoutMs: number;
   readonly maxBytes: number;
   /** Échéance globale de la collecte (annule l'appel). */
@@ -73,10 +78,11 @@ export async function requestJson(fetchFn: FetchLike, request: JsonRequest): Pro
     try {
       response = await fetchFn(request.url, {
         method: request.method ?? 'GET',
-        headers:
-          request.body === undefined
-            ? { accept: 'application/json' }
-            : { accept: 'application/json', 'content-type': 'application/json' },
+        headers: {
+          ...request.headers,
+          accept: 'application/json',
+          ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
         body: request.body === undefined ? undefined : JSON.stringify(request.body),
         redirect: 'error',
         signal: controller.signal,

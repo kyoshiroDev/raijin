@@ -39,6 +39,11 @@ export interface SolanaDataOptions {
   readonly config?: SolanaDataConfigInput;
   /** Clé Helius, ou `null` : RPC public à 1 req/s et contrôles Helius « indisponible ». */
   readonly heliusApiKey?: string | null;
+  /**
+   * Clé API RugCheck (FluxRPC), ou `null` : API publique sans clé. Envoyée uniquement dans l'en-tête
+   * `X-API-KEY` vers l'hôte de `rugcheckBaseUrl`, jamais dans l'URL ni les journaux. Sert au radar et à l'analyse.
+   */
+  readonly rugcheckApiKey?: string | null;
   readonly fetch?: FetchLike;
   readonly cache?: CacheStore;
   readonly creditBudget?: CreditBudget;
@@ -143,9 +148,10 @@ export class SolanaDataService {
       maxBytes: config.maxResponseBytes,
       logger,
     });
-    const rest = (source: UpstreamId, baseUrl: string): RestTransport => ({
+    const rest = (source: UpstreamId, baseUrl: string, authHeaders?: () => Readonly<Record<string, string>>): RestTransport => ({
       source,
       baseUrl,
+      ...(authHeaders ? { authHeaders } : {}),
       gate: gate(source),
       fetch: fetchFn,
       timeoutMs: config.limits[source].timeoutMs,
@@ -165,7 +171,11 @@ export class SolanaDataService {
     // Même file `helius_rpc` que les autres appels RPC (débit partagé), crédits sur la voie `wallet`.
     this.history = new HeliusHistoryClient(this.heliusKey === null ? null : rpcTransport('helius_rpc', heliusUrl), budget, 'wallet');
 
-    const rugcheck = new RugCheckClient(rest('rugcheck', config.rugcheckBaseUrl));
+    // Clé RugCheck capturée dans une fermeture (hors des propriétés sérialisables du service).
+    const rugcheckKey = options.rugcheckApiKey ?? null;
+    const rugcheck = new RugCheckClient(
+      rest('rugcheck', config.rugcheckBaseUrl, rugcheckKey === null ? undefined : () => ({ 'X-API-KEY': rugcheckKey })),
+    );
     const rugcheckGate = gate('rugcheck');
     this.radar = new RadarFactsCollector({
       dexscreener: this.dexscreener,

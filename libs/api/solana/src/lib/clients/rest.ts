@@ -11,6 +11,24 @@ export interface RestTransport {
   readonly timeoutMs: number;
   readonly maxBytes: number;
   readonly logger: SolanaLogger;
+  /**
+   * En-têtes d'authentification de la source (ex. `X-API-KEY` RugCheck), envoyés **seulement** si
+   * l'URL appelée a le même hôte que `baseUrl`. Secret : jamais journalisé, jamais dans l'URL ; fourni
+   * par une fonction pour rester hors de toute sérialisation (`JSON.stringify`, `inspect`) du transport.
+   */
+  readonly authHeaders?: () => Readonly<Record<string, string>>;
+}
+
+/** En-têtes de la source, limités à l'hôte de `baseUrl` (défense en profondeur, en plus de `redirect: 'error'`). */
+export function headersFor(transport: RestTransport, url: string): Readonly<Record<string, string>> | undefined {
+  if (!transport.authHeaders) return undefined;
+  try {
+    const target = new URL(url);
+    const base = new URL(transport.baseUrl);
+    return target.protocol === 'https:' && target.host === base.host ? transport.authHeaders() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Segment de chemin : seule donnée variable insérée dans l'URL (mint base58 déjà validé). */
@@ -36,9 +54,11 @@ export function getJson<T = JsonResponse>(
     const startedAt = Date.now();
     let status: number | string = 'error';
     try {
+      const url = `${transport.baseUrl}${path}`;
       const response = await requestJson(transport.fetch, {
         source: transport.source,
-        url: `${transport.baseUrl}${path}`,
+        url,
+        headers: headersFor(transport, url),
         timeoutMs: transport.timeoutMs,
         maxBytes,
         signal,

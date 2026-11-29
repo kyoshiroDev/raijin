@@ -23,6 +23,7 @@ export const SECTIONS = [
   { id: 'base', title: 'Base, Redis et adresses' },
   { id: 'secu', title: 'Sécurité (secrets générés)' },
   { id: 'helius', title: 'Helius (données Solana)' },
+  { id: 'rugcheck', title: 'RugCheck (clé FluxRPC, facultative)' },
   { id: 'google', title: 'Google (GA4, Search Console)' },
   { id: 'stripe', title: 'Stripe (paiement)' },
   { id: 'mail', title: 'E-mails' },
@@ -51,6 +52,7 @@ const SRV = [D, P];
 
 const HELIUS_KEYS = 'https://dashboard.helius.dev/api-keys';
 const HELIUS_CREDITS = 'https://www.helius.dev/docs/billing/credits';
+const FLUXRPC_RUGCHECK = 'https://fluxrpc.com → section RugCheck → créer une clé (doc : https://fluxrpc.com/docs/rugcheck)';
 const STRIPE_KEYS = 'https://dashboard.stripe.com/test/apikeys';
 const STRIPE_PRODUCTS = 'https://dashboard.stripe.com/test/products';
 const B48 = 'openssl rand -base64 48';
@@ -108,6 +110,9 @@ export const VARIABLES = [
   { name: 'HELIUS_DAILY_CREDIT_BUDGET', section: 'helius', desc: "Crédits Helius par jour pour l'API (bas en dev)", advanced: true, envs: [L], vps: ['api'], link: HELIUS_CREDITS, def: '22000', rec: { dev: '5000' } },
   { name: 'WATCH_DAILY_CREDIT_BUDGET', section: 'helius', desc: 'Part des crédits Helius réservée aux suivis', advanced: true, envs: [L], vps: ['api'], link: HELIUS_CREDITS, def: '12000', rec: { dev: '2000' } },
   { name: 'WALLET_DAILY_CREDIT_BUDGET', section: 'helius', desc: 'Part des crédits Helius réservée aux scans de wallet', advanced: true, envs: [L], vps: ['api'], link: HELIUS_CREDITS, def: '3000', rec: { dev: '1000' } },
+
+  // ---------------------------------------------------------------- 3 bis. RugCheck
+  { name: 'RUGCHECK_API_KEY', section: 'rugcheck', desc: 'Clé API RugCheck FluxRPC (en-tête X-API-KEY ; vide = API publique sans clé)', secret: true, envs: ALL, vps: ['api'], link: FLUXRPC_RUGCHECK, share: SRV },
 
   // ---------------------------------------------------------------- 4. Google
   { name: 'GA4_MEASUREMENT_ID', section: 'google', desc: 'ID de flux GA4 « G-… » (landing ; vide = ni GA4 ni bannière)', envs: [L, P], vps: ['compose'], link: 'https://analytics.google.com/ → Administration → Flux de données', share: [P] },

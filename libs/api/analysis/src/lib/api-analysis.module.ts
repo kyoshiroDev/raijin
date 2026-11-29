@@ -103,7 +103,7 @@ export function solanaDataOptions(
   scenarios: FixtureScenarios | null = null,
   heliusOverride: string | null = null,
 ): SolanaDataOptions {
-  const { config: solanaConfig, heliusApiKey } = loadSolanaDataConfig(process.env);
+  const { config: solanaConfig, heliusApiKey, rugcheckApiKey } = loadSolanaDataConfig(process.env);
   const logger = new NestSolanaLogger();
   if (config.analysis.fixtures && !config.isProduction) {
     // Rejeu appelé uniquement dans ce mode (import statique imposé par les frontières Nx : une lib ne
@@ -121,6 +121,7 @@ export function solanaDataOptions(
   return {
     config: solanaConfig,
     heliusApiKey,
+    rugcheckApiKey,
     cache: new SolanaCacheStore(store),
     creditBudget,
     ...(redis ? { usageStore: new RedisUsageCounterStore(redis) } : {}),

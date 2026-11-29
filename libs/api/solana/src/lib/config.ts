@@ -173,6 +173,7 @@ const rateSchema = z.coerce.number().positive().max(1_000);
 
 const envSchema = z.object({
   HELIUS_API_KEY: z.string().optional(),
+  RUGCHECK_API_KEY: z.string().optional(),
   SOLANA_RPC_URL: baseUrlSchema.optional(),
   HELIUS_RPC_URL: baseUrlSchema.optional(),
   DEXSCREENER_API_URL: baseUrlSchema.optional(),
@@ -200,10 +201,23 @@ export function normaliseHeliusApiKey(raw: string | undefined | null): string | 
   return /^[A-Za-z0-9-]{16,128}$/.test(value) ? value : null;
 }
 
+/**
+ * Clé API RugCheck (FluxRPC, en-tête `X-API-KEY`) exploitable : vide ou valeur factice = absente
+ * (API publique sans clé). Forme attendue : 16 à 256 caractères parmi lettres, chiffres, `-`, `_`, `.`
+ * (refus des espaces et caractères de contrôle, qui casseraient l'en-tête HTTP).
+ */
+export function normaliseRugCheckApiKey(raw: string | undefined | null): string | null {
+  const value = (raw ?? '').trim();
+  if (value === '' || /factice|changeme|example|placeholder/i.test(value)) return null;
+  return /^[A-Za-z0-9._-]{16,256}$/.test(value) ? value : null;
+}
+
 export interface LoadedSolanaDataConfig {
   readonly config: SolanaDataConfig;
   /** Clé Helius (jamais journalisée) ou `null` : RPC public 1 req/s, contrôles Helius « indisponible ». */
   readonly heliusApiKey: string | null;
+  /** Clé RugCheck (en-tête `X-API-KEY`, jamais journalisée) ou `null` : API publique sans clé. */
+  readonly rugcheckApiKey: string | null;
 }
 
 /** Variables vides traitées comme absentes. */
@@ -251,5 +265,9 @@ export function loadSolanaDataConfig(env: Readonly<Record<string, string | undef
       solana_rpc: { ratePerSecond: e.SOLANA_RPC_RPS ?? base.limits.solana_rpc.ratePerSecond },
     },
   });
-  return { config, heliusApiKey: normaliseHeliusApiKey(e.HELIUS_API_KEY) };
+  return {
+    config,
+    heliusApiKey: normaliseHeliusApiKey(e.HELIUS_API_KEY),
+    rugcheckApiKey: normaliseRugCheckApiKey(e.RUGCHECK_API_KEY),
+  };
 }

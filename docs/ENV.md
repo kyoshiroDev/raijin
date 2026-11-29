@@ -139,6 +139,12 @@ GECKOTERMINAL_API_URL=https://api.geckoterminal.com/api/v2
 JUPITER_API_URL=https://lite-api.jup.ag/swap/v1
 #   RugCheck (rapport public sans clé) — https://api.rugcheck.xyz/swagger/index.html
 RUGCHECK_API_URL=https://api.rugcheck.xyz/v1
+# RugCheck — clé API FACULTATIVE fournie par FluxRPC : https://fluxrpc.com → section RugCheck → créer une clé
+#   (doc : https://fluxrpc.com/docs/rugcheck ; formule gratuite avec clé : 3 req/s, rapports en cache).
+#   Vide = API publique sans clé (comportement par défaut). Copiée par toi, jamais affichée ni journalisée :
+#   envoyée seulement dans l'en-tête X-API-KEY vers l'hôte de RUGCHECK_API_URL, jamais dans l'URL. Sert à
+#   l'analyse à la demande et au radar. 16 à 256 caractères (lettres, chiffres, « - », « _ », « . »), sinon ignorée.
+RUGCHECK_API_KEY=
 # Helius — URL de base RPC/DAS (la clé est ajoutée par le code, jamais ici)
 HELIUS_RPC_URL=https://mainnet.helius-rpc.com
 
