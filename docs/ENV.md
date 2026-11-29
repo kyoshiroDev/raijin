@@ -351,8 +351,13 @@ WALLET_REUSE_ANALYSIS_MAX_AGE_S=3600
 #   /token-profiles et /community-takeovers) et RugCheck (https://api.rugcheck.xyz/swagger/index.html).
 #   Jamais Helius ni le RPC public. Toutes les variables sont facultatives : vide = valeur par défaut.
 # ---------------------------------------------------------------------
-# Raijin — coupe-circuit manuel : 0 = jobs radar non planifiés et sans effet, écran en « pause » (vide = 1, 0 en test)
-RADAR_ENABLED=
+# Raijin — drapeau unique du radar (décision D3, docs/DEPLOY.md A17) : seule la valeur 1 l'ouvre. Variable publique
+#   (pas un secret). Sur le serveur : se règle dans infra/.env (/srv/raijin/<env>/env/.env), PAS dans .env.api (une
+#   valeur de .env.api est ignorée) ; la même valeur est imposée à raijin-api et passée au build de la landing.
+#   Défaut si absente : 0 en production, 1 sur le dev. Coupé : jobs radar arrêtés, GET radar → 404 RADAR_DISABLED,
+#   radar absent de l'app et de la landing. Activation en production par toi seulement (A17 : accord ou CGU
+#   RugCheck consignés dans docs/OPS-LOG.md, plus la variable GitHub RAIJIN_RADAR_ENABLED=1 pour la landing).
+RADAR_ENABLED=1
 # Raijin — période du job radar-discover (s, 60 à 3600) : 2 appels DexScreener par passe
 RADAR_DISCOVER_SECONDS=120
 # Raijin — période du job radar-check (s, 30 à 3600)

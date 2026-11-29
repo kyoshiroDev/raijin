@@ -144,7 +144,7 @@ export const VARIABLES = [
   { name: 'REDIS_BOT_PASSWORD', section: 'bot', desc: 'Mot de passe Redis du bot sur le serveur (vide = bot non démarré)', secret: true, envs: SRV, vps: ['compose'], link: HEX },
 
   // ---------------------------------------------------------------- 8. Radar
-  { name: 'RADAR_ENABLED', section: 'radar', desc: 'Coupe-circuit du radar : 0 = en pause (vide = actif)', envs: ALL, vps: ['api'] },
+  { name: 'RADAR_ENABLED', section: 'radar', desc: "Radar (décision D3) : seule la valeur 1 l'ouvre ; même valeur pour l'API et le build de la landing ; serveur : infra/.env (pas .env.api), défaut 0 en prod, 1 en dev ; activation par toi", envs: ALL, vps: ['compose'], link: 'docs/DEPLOY.md A17', rec: { local: '1', dev: '1', prod: '0' } },
 
   // ---------------------------------------------------------------- 9. Sentry
   { name: 'SENTRY_DSN_API', section: 'sentry', desc: "DSN Sentry de l'API (vide = désactivé)", envs: ALL, vps: ['api'], link: 'https://sentry.io/settings/projects/ → Client Keys', share: SRV },
