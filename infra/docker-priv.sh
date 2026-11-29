@@ -133,7 +133,7 @@ case "$cmd" in
       [[ "$d" == "$current" || "$d" == "$R" ]] && continue
       old_sha="$(basename "$d")"; old_sha="${old_sha%%-*}"
       if [[ "$old_sha" =~ ^[0-9a-f]{40}$ && "$current" != *"/$old_sha-"* && "$arg" != "$old_sha-"* ]]; then
-        for img in api web landing migrate bench-api bench-web bench-migrate; do
+        for img in api web landing migrate bench-api bench-web bench-migrate bot; do
           docker image rm "$name/$img:$old_sha" >/dev/null 2>&1 || true
         done
       fi

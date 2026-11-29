@@ -11,7 +11,12 @@
       "inputs": [
         "production",
         "^production",
-        "{workspaceRoot}/libs/brand/**/*"
+        "{workspaceRoot}/libs/brand/**/*",
+        { "env": "RADAR_ENABLED" },
+        { "env": "APP_URL" },
+        { "env": "GA4_MEASUREMENT_ID" },
+        { "env": "GOOGLE_SITE_VERIFICATION" },
+        { "env": "TELEGRAM_BOT_USERNAME" }
       ],
       "outputs": ["{workspaceRoot}/dist/apps/landing"],
       "options": {
@@ -52,7 +57,16 @@
         "command": "vitest run"
       },
       "dependsOn": ["build"],
-      "inputs": ["default", "^production", "{workspaceRoot}/libs/brand/**/*"]
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/libs/brand/**/*",
+        { "env": "RADAR_ENABLED" },
+        { "env": "APP_URL" },
+        { "env": "GA4_MEASUREMENT_ID" },
+        { "env": "GOOGLE_SITE_VERIFICATION" },
+        { "env": "TELEGRAM_BOT_USERNAME" }
+      ]
     }
   }
 }

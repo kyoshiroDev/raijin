@@ -183,7 +183,7 @@ annulation des exécutions obsolètes. E2E Playwright et Lighthouse uniquement s
 (Lighthouse aussi en lancement manuel), artefacts de captures envoyés seulement en cas d'échec.
 
 - **Job `e2e`** (PR vers `main` uniquement, après le job principal) : conteneurs de service
-  Postgres 17 (`postgres:17.12-alpine`), Redis (`redis:8.10.3-alpine`) et Mailpit
+  Postgres 17 (`postgres:17.12-alpine`), Redis (`redis:8.12.0-alpine`) et Mailpit
   (`axllent/mailpit:v1.34.0`), épinglés par tag précis **et** digest, avec healthchecks, sur les
   mêmes ports hôte que `docker-compose.dev.yml` (5433, 6380, 1026, 8026) : la configuration de
   développement de l'API et des suites s'applique sans adaptation. Variables non secrètes
@@ -957,6 +957,33 @@ celui des visiteurs).
   CSP ; axe sans violation sur la version statique ; captures 360 et 1440.
 - Lighthouse runner : `/t/<mint>` ≥ 95 sur 3 passages (TBT ≤ 100 ms attendu), `/analyse` et `/analyse/<mint>`
   sans recul.
+
+### 10.8 `/radar` (visiteur) : accroche sans Zod ni cascade (v1.1, 2026-11-27)
+Diagnostic : élément LCP = texte de la carte d'accroche, rendu après la cascade main → chunk de routes de la
+feature (122 o) → chunk de la page **plus le chunk des contrats (Zod, 158 kB brut)**, importé statiquement
+parce que l'écran lisait des constantes (`RADAR_DISCLAIMER`, libellés, `trialOfferText`, `toClientError`)
+dans des modules qui déclarent aussi des schémas ; puis `GET auth/session` → `GET radar/access` en série.
+Surtout, la coquille était peinte (FCP) avant l'écran : tout élément LCP peint après le FCP est simulé par
+Lantern derrière toutes les requêtes et tâches qui le précèdent (LCP 5,5–6 s simulé pour ~1,2 s observé, comme
+`/analyse`). Correctifs :
+1. Constantes d'affichage copiées dans `libs/web/feature-radar/src/lib/radar/labels.ts` (égalité vérifiée par
+   `labels.spec.ts`, comme `feature-analyse/analysis/labels.ts`) ; `RadarStore` charge `http/api-error` à la
+   première erreur seulement. Le chunk de `/radar` n'importe plus Zod (il n'arrive qu'avec `GET radar`, Pro).
+2. `GET radar/access` validé sans Zod (`radar-access-shape.ts`, équivalence avec `radarAccessResponseSchema`
+   vérifiée par le test, comme `quota-shape.ts`).
+3. `RadarStore.prefetchAccess()` : droits demandés dès la construction de la page, en parallèle de la session,
+   sans refresh (`SKIP_SESSION_REFRESH`). Réponse reprise si la session est vide (visiteur) ou si `allowed`
+   vaut `true` ; sinon (connecté et refusé, possible avec un access token expiré) ou en cas d'échec, droits
+   relus après la session comme avant. Coût : une requête de plus pour un compte Gratuit connecté.
+4. Page importée directement par les routes de la feature (plus de second `loadComponent`).
+5. Arrivée directe sur `/radar` : `public/analyse-prefetch.js` lance `GET auth/session` et `GET radar/access`
+   avec le HTML (`window.__rjStartup.kind = 'radar'`). `provideStartupPrefetch({ radar })` les reprend
+   (`AuthStore.adoptEarlySession` : seule une session **vide** est reprise, sinon `init(true)` par le client HTTP,
+   refresh compris ; droits via `adoptEarlyRadarAccess`, validés dans le chunk de l'écran), demande le chunk de la
+   feature, et le premier rendu attend le tout (1 s au plus, `EARLY_STARTUP_MAX_WAIT_MS`). Sur cette seule URL,
+   `withEnabledBlockingInitialNavigation()` (`apps/web/src/app/app.config.ts`) : coquille et accroche partent
+   dans la même image, droits appliqués de façon synchrone (`RadarStore.start`) : LCP = FCP.
+   Bundle initial : +~1 kB brut (+0,4 kB transférés), aucun nouveau chunk initial.
 
 ## 11. Suivis, alertes et push (phase 4)
 

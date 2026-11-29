@@ -8,6 +8,8 @@ import nx from '@nx/eslint-plugin';
  * - aucun projet Raijin → scope:bench (seul scope:bench peut dépendre de scope:bench)
  * - scope:server (libs/server/*, Node, sans métier) : utilisable par scope:api et scope:bench,
  *   ne dépend que de scope:shared (docs/ARCHITECTURE.md §17.1)
+ * - scope:bot (apps/bot, libs/bot/*) : ne dépend que de scope:bot et scope:shared ; il parle à l'API
+ *   uniquement par HTTP (routes internes, docs/BOT.md §3) ; aucun autre scope ne dépend de scope:bot
  */
 const depConstraints = [
   // --- Scopes ---
@@ -21,6 +23,8 @@ const depConstraints = [
   { sourceTag: 'scope:bench', onlyDependOnLibsWithTags: ['scope:bench', 'scope:server', 'scope:solana', 'scope:shared'] },
   // Briques serveur partagées par l'API Raijin et l'API du banc : jamais de scope:api ni de scope:bench.
   { sourceTag: 'scope:server', onlyDependOnLibsWithTags: ['scope:server', 'scope:shared'] },
+  // Bot Telegram : jamais de scope:api, scope:web, scope:solana, scope:server ni scope:bench (docs/BOT.md §3).
+  { sourceTag: 'scope:bot', onlyDependOnLibsWithTags: ['scope:bot', 'scope:shared'] },
   // --- Types ---
   {
     sourceTag: 'type:app',

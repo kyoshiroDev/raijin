@@ -5,6 +5,11 @@
     <p class="max-w-2xl text-body text-ink-muted">
       Tous les composants de base de Raijin dans tous leurs états. Tokens de la charte uniquement, mobile d’abord.
     </p>
+    <p class="flex flex-wrap items-center gap-x-4 text-body-sm text-ink-muted">
+      <span>Écrans complets :</span>
+      <a href="/_design/radar" class="inline-flex min-h-11 items-center gap-1 rounded-sm font-medium text-info underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">Radar (tous les états)</a>
+      <a href="/_design/admin" class="inline-flex min-h-11 items-center gap-1 rounded-sm font-medium text-info underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring">Composants admin</a>
+    </p>
   </header>
 
   <!-- Marque -->
@@ -276,12 +281,18 @@
   <section class="flex flex-col gap-4" aria-labelledby="ds-nav">
     <div class="flex flex-col gap-1">
       <h2 id="ds-nav" class="font-display text-h3 text-ink md:text-h2">Navigation</h2>
-      <p class="text-body-sm text-ink-muted">Barre d’onglets sous 1024 px, barre latérale de 240 px repliable à 72 px au-delà.</p>
+      <p class="text-body-sm text-ink-muted">Barre d’onglets sous 1024 px (entrées secondaires en raccourcis dans le header), barre latérale de 240 px repliable à 72 px au-delà.</p>
     </div>
     <div class="flex flex-col gap-3">
       <p class="text-label font-semibold uppercase tracking-wider text-ink-muted">Barre d’onglets</p>
       <div class="max-w-md">
         <rj-tab-bar [items]="navItems" mode="inline" label="Aperçu de la barre d’onglets" />
+      </div>
+    </div>
+    <div class="flex flex-col gap-3">
+      <p class="text-label font-semibold uppercase tracking-wider text-ink-muted">Raccourcis du header (sous 1024 px)</p>
+      <div class="flex h-14 max-w-md items-center justify-end gap-1 rounded-lg border border-line bg-base px-4">
+        <rj-header-shortcuts [items]="secondaryNav" label="Aperçu des raccourcis du header" />
       </div>
     </div>
     <div class="flex flex-col gap-3">

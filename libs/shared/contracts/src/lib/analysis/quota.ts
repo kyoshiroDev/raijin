@@ -6,8 +6,12 @@ export const QUOTA_KINDS = ['analysis', 'wallet_scan'] as const;
 export const quotaKindSchema = z.enum(QUOTA_KINDS);
 export type QuotaKind = z.infer<typeof quotaKindSchema>;
 
-/** Sujet du quota : visiteur anonyme (compté par `ipHash`) ou utilisateur connecté. */
-export const quotaSubjectSchema = z.enum(['anonymous', 'user']);
+/**
+ * Sujet du quota : visiteur anonyme (compté par `ipHash`), utilisateur connecté, ou utilisateur
+ * Telegram non lié (compté par `telegramUserId`, `BOT_UNLINKED_ANALYSES_PER_DAY`, docs/BOT.md §6 ;
+ * jamais renvoyé à l'app web).
+ */
+export const quotaSubjectSchema = z.enum(['anonymous', 'user', 'telegram']);
 export type QuotaSubject = z.infer<typeof quotaSubjectSchema>;
 
 /**

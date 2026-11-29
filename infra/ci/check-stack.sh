@@ -2,7 +2,9 @@
 # CI uniquement (job « images ») : contrôle la pile Raijin démarrée par infra/deploy.sh derrière un Traefik
 # factice (certificat par défaut, port 127.0.0.1:$TRAEFIK_CI_PORT) : healthchecks, routage (même origine /api et
 # /t, www → 301), règles nginx (.html → 301, cache, 405) et en-têtes de sécurité posés par les labels Traefik.
-# ACL Redis par application (M6) ; banc (profil « bench », s'il tourne) : double verrou, noindex, routage, SSE.
+# ACL Redis par application (M6) ; banc (profil « bench », s'il tourne) : double verrou, noindex, routage, SSE ;
+# bot Telegram (profil « bot », s'il tourne) : webhook seul routé (401 sans secret), routes internes jamais servies par
+# Traefik, API jointe par le réseau interne, ACL Redis raijin-bot.
 # Mots de passe lus dans l'environnement (exportés par infra/ci/fake-env.sh), jamais passés en argument.
 set -uo pipefail
 PORT="${TRAEFIK_CI_PORT:-8443}"
@@ -14,10 +16,14 @@ ko() { printf '::error::%s\n' "$*"; failures=$((failures + 1)); }
 
 # check <hôte> <chemin> <code attendu> [motif d'en-tête…]   (motif préfixé par « ! » : en-tête interdit)
 # CHECK_AUTH=1 : envoie l'identifiant basicAuth factice du banc (fichier de configuration curl, pas d'argument).
+# METHOD / HDR : méthode et en-tête de requête facultatifs (corps JSON vide « {} » si METHOD=POST).
 check() {
   local host="$1" path="$2" want="$3" code pattern auth=()
   shift 3
   [[ "${CHECK_AUTH:-0}" == 1 ]] && auth=(--config "$tmp/bench-auth")
+  [[ -n "${METHOD:-}" ]] && auth+=(-X "$METHOD")
+  [[ "${METHOD:-}" == POST ]] && auth+=(-H 'Content-Type: application/json' --data '{}')
+  [[ -n "${HDR:-}" ]] && auth+=(-H "$HDR")
   code="$(curl -sk --max-time 30 --resolve "$host:$PORT:127.0.0.1" --compressed "${auth[@]}" \
     -o "$tmp/body" -D "$tmp/headers" -w '%{http_code}' "https://$host:$PORT$path" || echo 000)"
   tr -d '\r' <"$tmp/headers" >"$tmp/h"
@@ -81,6 +87,23 @@ if grep -q '"database":"up"' "$tmp/body"; then ok "base joignable depuis l'API";
 check api.raijinshield.com /api/v1/health 200 'x-robots-tag: noindex, nofollow' '!^x-powered-by:'
 check app.raijinshield.com /t/DezXAZ8z7PnrnLZxU5PfJLQ1uXWuqxbUzvsCiAq4Sg8D 200 'content-type: text/html' \
   "content-security-policy: default-src 'self'; script-src 'self'" 'cross-origin-opener-policy: same-origin'
+# Radar (décision D3, docs/RADAR.md §2) : RADAR_ENABLED absent de infra/.env → coupé en production, pour l'API
+# (404 RADAR_DISABLED avant toute session, `enabled: false`) comme pour la landing construite par l'image (aucune mention).
+check app.raijinshield.com /api/v1/radar 404
+if grep -q '"code":"RADAR_DISABLED"' "$tmp/body"; then ok "radar coupé : GET radar → RADAR_DISABLED"; else ko "radar : RADAR_DISABLED attendu ($(head -c 200 "$tmp/body"))"; fi
+check app.raijinshield.com /api/v1/radar/access 200
+if grep -q '"enabled":false' "$tmp/body" && grep -q '"allowed":false' "$tmp/body"; then ok "radar coupé : radar/access enabled false"; else ko "radar/access : enabled false attendu ($(head -c 200 "$tmp/body"))"; fi
+check raijinshield.com /tarifs 200
+if grep -qi 'radar' "$tmp/body"; then ko "landing /tarifs : le radar est mentionné alors qu'il est coupé"; else ok "landing /tarifs sans radar"; fi
+# Routes de service du bot (/api/v1/internal/*) : jamais servies par Traefik, sur les deux noms, quelles que soient la
+# casse et la méthode, jeton de service compris (routeur de refus → 404 d'une route inexistante de l'API).
+for host in api.raijinshield.com app.raijinshield.com; do
+  check "$host" /api/v1/internal/bot/links 404
+  # Casse : Express route sans casse, le routeur de refus aussi (PathRegexp `(?i)^/api/v1/internal/`).
+  check "$host" /api/v1/INTERNAL/bot/links 404
+  check "$host" /API/V1/Internal/Bot/links 404
+  METHOD=POST HDR='Authorization: Bearer jeton-factice-ci-0123456789abcdef0123456789' check "$host" /api/v1/internal/bot/scans 404
+done
 
 echo "== Redis (ACL par application)"
 # rcli <utilisateur> <variable du mot de passe> <commande…> : le mot de passe passe par l'environnement de docker exec.
@@ -127,6 +150,24 @@ if [[ -n "${REDIS_BENCH_PASSWORD:-}" ]]; then
   expect "raijin-bench : FLUSHALL refusé" "$DENIED" rcli raijin-bench REDIS_BENCH_PASSWORD flushall
   rcli raijin-bench REDIS_BENCH_PASSWORD del raijin-bench:ci:acl raijin-bench:ci-queue:meta >/dev/null
 fi
+if [[ -n "${REDIS_BOT_PASSWORD:-}" ]]; then
+  expect "raijin-bot écrit raijin-bot:*" '^OK$' rcli raijin-bot REDIS_BOT_PASSWORD set raijin-bot:ci:acl bot EX 120
+  expect "raijin-bot ne lit pas raijin:*" 'NOPERM' rcli raijin-bot REDIS_BOT_PASSWORD get raijin:ci:acl
+  expect "raijin-bot n'écrit pas raijin:*" 'NOPERM' rcli raijin-bot REDIS_BOT_PASSWORD set raijin:ci:acl x
+  expect "raijin-bot ne lit pas raijin-bench:*" 'NOPERM' rcli raijin-bot REDIS_BOT_PASSWORD get raijin-bench:ci:acl
+  expect "raijin-bot : file BullMQ raijin-bot:<file> autorisée" '^[0-9]+$' rcli raijin-bot REDIS_BOT_PASSWORD hset raijin-bot:telegram-alerts:meta v 1
+  expect "raijin-bot : EVAL ne contourne pas l'ACL" "$DENIED" \
+    rcli raijin-bot REDIS_BOT_PASSWORD eval "return redis.call('get','raijin:ci:acl')" 0
+  set -f
+  for cmd in 'keys raijin:*' 'scan 0' 'flushall' 'config get dir'; do
+    # shellcheck disable=SC2086
+    expect "raijin-bot : ${cmd% *} refusé" "$DENIED" rcli raijin-bot REDIS_BOT_PASSWORD $cmd
+  done
+  set +f
+  expect "raijin-api ne lit pas raijin-bot:*" 'NOPERM' rcli raijin-api REDIS_PASSWORD get raijin-bot:ci:acl
+  expect "mot de passe de l'API refusé pour raijin-bot" 'WRONGPASS|denied' rcli raijin-bot REDIS_PASSWORD ping
+  rcli raijin-bot REDIS_BOT_PASSWORD del raijin-bot:ci:acl raijin-bot:telegram-alerts:meta >/dev/null
+fi
 rcli raijin-api REDIS_PASSWORD del raijin:ci:acl raijin:ci-queue:meta >/dev/null
 
 if docker inspect raijin-bench-api >/dev/null 2>&1; then
@@ -168,6 +209,40 @@ if docker inspect raijin-bench-api >/dev/null 2>&1; then
   url_user="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' raijin-bench-api \
     | sed -n 's|^BENCH_DATABASE_URL=postgresql://\([^:]*\):.*@raijin-postgres:5432/\([^?]*\).*|\1/\2|p')"
   if [[ "$url_user" == raijin_bench/raijin_bench ]]; then ok "banc : base raijin_bench, utilisateur raijin_bench"; else ko "banc : BENCH_DATABASE_URL inattendue ($url_user)"; fi
+fi
+
+if docker inspect raijin-bot >/dev/null 2>&1; then
+  echo "== Bot Telegram (profil bot, mode désactivé : aucun token en CI)"
+  state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}} restarts={{.RestartCount}}' raijin-bot 2>/dev/null || echo absent)"
+  if [[ "$state" == "running healthy restarts=0" ]]; then ok "raijin-bot $state"; else ko "raijin-bot : $state"; fi
+  user="$(docker inspect -f '{{.Config.User}} ro={{.HostConfig.ReadonlyRootfs}}' raijin-bot)"
+  [[ "$user" == "node ro=true" ]] && ok "raijin-bot : utilisateur node, système de fichiers en lecture seule" || ko "raijin-bot : $user"
+  nets="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' raijin-bot)"
+  [[ "$nets" == "raijin-internal traefik-ci " ]] && ok "raijin-bot : réseaux $nets" || ko "raijin-bot : réseaux inattendus ($nets)"
+  if docker exec raijin-bot node -e "fetch('http://127.0.0.1:3300/health').then(r=>r.json()).then(j=>process.exit(j.bot==='disabled'?0:1),()=>process.exit(1))"; then
+    ok "raijin-bot : /health local → bot désactivé (sans token)"
+  else
+    ko "raijin-bot : /health local inattendu"
+  fi
+  # Le bot joint l'API par le réseau INTERNE (jamais par Traefik).
+  if docker exec raijin-bot node -e "fetch('http://raijin-api:3000/api/v1/health',{signal:AbortSignal.timeout(5000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; then
+    ok "raijin-bot → http://raijin-api:3000 (réseau interne)"
+  else
+    ko "raijin-bot ne joint pas raijin-api par le réseau interne"
+  fi
+  bot_common=('strict-transport-security: max-age=63072000' 'x-content-type-options: nosniff' 'x-robots-tag: noindex, nofollow' '!^server:')
+  METHOD=POST check api.raijinshield.com /telegram/webhook 401 "${bot_common[@]}"
+  if grep -q '"code":"UNAUTHORIZED"' "$tmp/body"; then ok "webhook routé vers raijin-bot (401 du bot)"; else ko "webhook : réponse inattendue ($(head -c 120 "$tmp/body"))"; fi
+  METHOD=POST HDR='X-Telegram-Bot-Api-Secret-Token: faux-secret-ci' check api.raijinshield.com /telegram/webhook 401
+  check api.raijinshield.com /telegram/webhook 405
+  # Seul le chemin exact du webhook est routé vers le bot : /health et les autres chemins restent à l'API (404).
+  check api.raijinshield.com /health 404
+  if grep -q '"bot"' "$tmp/body"; then ko "/health du bot exposé par Traefik"; else ok "/health du bot non exposé"; fi
+  check api.raijinshield.com /telegram/webhook/x 404
+  # Sur le nom de l'app, le chemin n'atteint jamais le bot (front servi par nginx).
+  check app.raijinshield.com /telegram/webhook 200 'content-type: text/html'
+  # Aucun secret du bot dans ses journaux (ni token, ni mot de passe Redis).
+  if docker logs raijin-bot 2>&1 | grep -qF "${REDIS_BOT_PASSWORD:-jamais-vide}"; then ko "mot de passe Redis du bot dans ses journaux"; else ok "journaux du bot sans secret"; fi
 fi
 
 rm -r "$tmp"

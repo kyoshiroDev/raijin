@@ -3,7 +3,7 @@ import { LEGAL_NOTICE } from './layout';
 import { freePlanLines, GIFT_ENDED_SUBJECT, giftEndedTemplate, recapLines, TRIAL_MAIL_SUBJECTS, trialDay1Template, trialDayMinus2Template, trialEndedTemplate, type TrialMailRecap } from './trial-templates';
 
 const ctx = { logoUrl: 'https://app.raijinshield.com/icons/icon-192.png', appUrl: 'https://app.raijinshield.com', assetsBaseUrl: 'https://app.raijinshield.com/email' };
-const free: Entitlements = { analysesPerDay: 5, maxActiveWatches: 3, pushAlerts: false, walletScansPerDay: 0, alertHistoryDays: 30 };
+const free: Entitlements = { analysesPerDay: 5, maxActiveWatches: 3, pushAlerts: false, walletScansPerDay: 0, alertHistoryDays: 30, radar: false };
 const recap: TrialMailRecap = { analysesCount: 12, alertsCount: 1, dangerTokensCount: 2, walletScansCount: 0, activeWatches: 3, planLimitPausedWatches: 2 };
 const END = new Date('2026-11-30T08:00:00.000Z');
 

@@ -211,7 +211,8 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   `X-Forwarded-*` reçus de clients non approuvés (comportement par défaut) ; avec `EDGE_SHARED_SECRET`,
   `X-Forwarded-*` n'est pris en compte que si l'en-tête `X-Raijin-Edge` de Traefik est valide (§17).
 - **Tests** : `app-config.spec.ts` (TRUST_PROXY requis et borné, EDGE_SHARED_SECRET), `throttler.spec.ts`,
-  `setup-app.spec.ts` (403 sans en-tête ou avec un mauvais, 200 avec le bon, santé seule exemptée, `internal/bot` refusé,
+  `setup-app.spec.ts` (403 sans en-tête ou avec un mauvais, 200 avec le bon, santé et `internal/bot` seuls exemptés :
+  sans en-tête, `internal/bot` atteint le garde du bot qui exige son jeton, `internal/billing` et `internal/botx` → 403,
   `X-Forwarded-For` ignoré sans en-tête valide, contrôle désactivé sans variable).
 - **Risque résiduel** (`docs/DEPLOY.md` §464-467, M7 phase 8) : un conteneur du réseau Traefik partagé avec
   MyTradingCoach peut joindre l'API sans passer par Traefik et forger `X-Forwarded-For` (contournement des
@@ -337,9 +338,17 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
     GitHub), que Traefik pose dans l'en-tête `X-Raijin-Edge` ; dans `raijin-api`, premier middleware
     (`libs/api/core/src/lib/http/edge-guard.ts`, monté par `setupApp` avant les parseurs et le webhook Stripe) :
     sans en-tête valide (comparaison à temps constant des empreintes SHA-256), **403 `FORBIDDEN` neutre**, sauf
-    `/api/v1/health…` (healthchecks Docker et Traefik) ; l'exemption du préfixe `/api/v1/internal/bot/…` a été
-    retirée (audit 5 : aucune route bot sur cette branche, toute route future sous ce préfixe aurait été joignable sans
-    Traefik) et sera réintroduite avec la route du bot et son jeton de service ; sans en-tête valide, `X-Forwarded-*`, `X-Real-IP` et `Forwarded` sont supprimés, donc **`trust proxy` ne
+    `/api/v1/health…` (healthchecks Docker et Traefik) et **exactement** `/api/v1/internal/bot` et
+    `/api/v1/internal/bot/…` (jamais `/api/v1/internal/` en général : `internal/billing` reste à 403), appels du bot
+    Telegram sur le réseau interne Docker, sans Traefik. Exemption sûre (réintroduite avec la route du bot, B13, après
+    son retrait à l'audit 5) : chaque route de ce préfixe porte `BotServiceGuard` (`libs/api/bot`), qui exige
+    `Authorization: Bearer <BOT_SERVICE_TOKEN>` comparé à temps constant (404 si le jeton n'est pas configuré, 401 sans
+    jeton ou avec un faux, 429 après 20 échecs par minute et par IP, 403 si un en-tête de proxy est présent), et Traefik
+    ne sert jamais ces chemins (routeurs `internal-deny` à priorité 900, regex insensible à la casse
+    `(?i)^/api/v1/internal/`, réécriture vers une route inexistante → 404 ; contrôlé par `infra/ci/check-stack.sh`,
+    casse comprise). Un conteneur du dev (option B) qui appelle directement la prod sur ce préfixe n'a pas le jeton de
+    la prod (valeurs distinctes par environnement) : 401/404 (`infra/ci/check-stack-dev.sh`). Toute nouvelle route
+    sous ce préfixe doit porter ce garde ; sans en-tête valide, `X-Forwarded-*`, `X-Real-IP` et `Forwarded` sont supprimés, donc **`trust proxy` ne
     s'applique qu'aux requêtes venues de Traefik** (rate limiting, verrouillage, plafond de l'espace admin, empreinte
     anonyme, audit) ; l'en-tête est retiré de la requête (jamais journalisé ni renvoyé). Variable absente en
     production : démarrage autorisé avec avertissement (déploiement existant non cassé). Même règle pour
@@ -387,6 +396,33 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   mais, une fois `EDGE_SHARED_SECRET` posé, l'API et le banc lui répondent **403** (hors santé) et
   `X-Forwarded-For` n'y est plus forgeable ; sans la variable (avertissement au démarrage), ces contournements
   restent possibles, les contrôles propres de l'API et du banc (sessions, CSRF, rôles, quotas) s'appliquant toujours ; une faille de Docker ou du noyau permettrait de sortir du confinement.
+
+### 18. Bot Telegram (`apps/bot`, `libs/bot/*`, `libs/api/bot`)
+- **Menaces** : webhook forgé ; données de token hostiles (HTML, liens, emojis) ; liaison forcée (un attaquant fait
+  ouvrir à la victime son lien `start=link_<code>` : le Telegram de la victime serait lié au compte de l'attaquant, qui
+  verrait ses suivis) ; mises à jour rejouées ou renvoyées ; conservation sans fin des données Telegram.
+- **Parades** : secret de webhook comparé à temps constant ; routes internes derrière `BotServiceGuard` (jeton de
+  service, réseau interne, en-têtes de proxy refusés) ; échappement et troncature de toute donnée externe
+  (docs/BOT.md §10). **Liaison en deux temps** : `/start link_<code>` n'appelle que `POST links/preview` (code non
+  consommé) et affiche l'e-mail masqué du compte cible avec « Confirmer la liaison à g***@… » / « Annuler » ; le code
+  n'est consommé (`POST links`) qu'au clic sur « Confirmer », par le même utilisateur dans le même chat privé, une
+  seule fois, dans les 5 min (état Redis scellé AES-256-GCM, ni code ni jeton en clair). **Doublons** : `update_id`
+  réservé dans Redis (`raijin-bot:update:<id>`, `SET NX EX 3600`, conforme à l'ACL `~raijin-bot:*`), repli en mémoire
+  si Redis est indisponible. **Rétention** : `/unlink` (et la déliaison depuis l'app) supprime la ligne
+  `TelegramAccount` quand aucun choix de langue explicite ne reste ; `/forget` efface les données Telegram de
+  l'utilisateur (`DELETE internal/bot/accounts/:telegramUserId`) ; job `telegram-account-purge` : comptes non liés
+  inactifs depuis 90 jours ; suppression du compte Raijin : compte Telegram lié supprimé dans la même transaction.
+- **Tests** : `libs/api/bot/src/lib/api-bot.spec.ts` (aperçu sans consommation, `/forget` 401 sans jeton puis 204,
+  déliaison qui supprime la ligne, purge à 90 jours, `forgetRaijinUser`), `libs/bot/feature/src/lib/bot-private.spec.ts`
+  (confirmation, annulation, bouton rejoué, autre utilisateur ou autre chat, expiration, e-mail hostile, `/forget`,
+  `update_id` renvoyé), `libs/bot/data-access/src/lib/state/bot-state.spec.ts` (déduplication et repli, scellement).
+- **Risque résiduel** : la livraison des alertes Telegram est **« au moins une fois »** : une alerte envoyée dont le
+  résultat n'a pas pu être rendu à l'API (panne entre l'envoi et `alert-deliveries/:id/result`, perte de la marque
+  Redis `alert:sent:<id>`) peut être envoyée une seconde fois ; jamais zéro fois tant que le compte est lié et les
+  alertes actives. De même, le repli en mémoire de la déduplication ne couvre ni un redémarrage ni plusieurs
+  instances pendant une panne Redis (une commande peut alors être traitée deux fois : au pire une réponse en double
+  ou une analyse comptée deux fois dans le quota, sans effet destructeur). Une victime peut encore cliquer « Confirmer » malgré l'e-mail affiché ;
+  `/unlink` reste rappelé après la liaison. Après `/forget`, tout nouveau message recrée un compte Telegram minimal.
 
 ## Risques résiduels prioritaires (synthèse)
 

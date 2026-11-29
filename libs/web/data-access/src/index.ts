@@ -50,3 +50,11 @@ export * from './lib/admin/security/admin-security-fixtures';
 export * from './lib/admin/admin-api';
 export * from './lib/admin/admin-report';
 export * from './lib/admin/admin-fixtures';
+// --- Radar des nouveaux tokens (ui-mobile-first, v1.1 R5) ---
+export * from './lib/radar/radar-api';
+export * from './lib/radar/radar-availability';
+export * from './lib/radar/radar.store';
+export * from './lib/testing/radar-fixtures';
+// --- Bot Telegram : liaison depuis l'écran Compte (ui-mobile-first, B8) ---
+export * from './lib/telegram/telegram-link.service';
+export * from './lib/testing/telegram-fixtures';

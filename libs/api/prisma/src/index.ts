@@ -8,10 +8,11 @@ export type {
   JobRun,
   MintWatchState,
   PushSubscription,
+  RadarEntry,
   RefreshToken,
   Session,
   User,
   Watch,
   WatchEvent,
 } from './generated/prisma/client';
-export { AlertSeverity, AuthTokenType, JobRunStatus, Plan, Role, TrialStatus, WatchPauseReason, WatchStatus } from './generated/prisma/enums';
+export { AlertSeverity, AuthTokenType, JobRunStatus, Plan, RadarEntryStatus, Role, TrialStatus, WatchPauseReason, WatchStatus } from './generated/prisma/enums';

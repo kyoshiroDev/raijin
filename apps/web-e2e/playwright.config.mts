@@ -13,6 +13,21 @@ const PROD_ORIGIN = process.env['PROD_ORIGIN'] ?? 'http://127.0.0.1:4310';
  */
 const LANDING_ORIGIN = process.env['LANDING_ORIGIN'] ?? 'http://localhost:4330';
 const LANDING_GA4_ID = 'G-E2ETEST01';
+/**
+ * Seconde landing de test, construite avec `TELEGRAM_BOT_USERNAME` (bouton « Ouvrir le bot dans Telegram » et bloc
+ * d'accueil Telegram, v1.1) : captures-v1-1.spec.ts. Construite seulement pour les lots qui contiennent ce spec
+ * (`reste`, ou toute la suite sans `E2E_LOT`) ; support/landing.ts lit la même valeur.
+ */
+const LANDING_BOT_ORIGIN = process.env['LANDING_BOT_ORIGIN'] ?? 'http://localhost:4331';
+const WITH_LANDING_BOT = !process.env['E2E_LOT'] || process.env['E2E_LOT'] === 'reste';
+/**
+ * Radar (décision D3, docs/RADAR.md §2 : seule la valeur `1` l'ouvre). Les landings ci-dessus sont construites radar
+ * **coupé** (`RADAR_ENABLED=0` explicite, comme la prod par défaut, même si la CI exporte la variable) ; une troisième,
+ * construite avec `RADAR_ENABLED=1`, sert les captures « radar ouvert » de captures-v1-1.spec.ts (mêmes lots que la
+ * landing du bot). L'API de test tourne radar ouvert (`RADAR_ENABLED=1`) : radar.flow.spec.ts ; le cas coupé côté app
+ * simule la réponse d'une API coupée (radar-disabled.flow.spec.ts), côté serveur api-e2e lance une vraie API coupée.
+ */
+const LANDING_RADAR_ORIGIN = process.env['LANDING_RADAR_ORIGIN'] ?? 'http://localhost:4333';
 
 const preset = nxE2EPreset(import.meta.dirname, { testDir: './src' });
 
@@ -146,6 +161,12 @@ export default defineConfig({
         // Phase 6 bis (admin.flow.spec.ts, écrans admin des suites responsive et axe) : GA4 et Search Console
         // simulés (« Données simulées » ; refusé en production), comme api-e2e.
         ANALYTICS_PROVIDER: 'fake',
+        // Bot Telegram (telegram.flow.spec.ts) : jeton de service de test (valeur publique, banc local seulement, même
+        // valeur que E2E_BOT_SERVICE_TOKEN d'api-e2e) et identifiant du bot : carte Telegram du Compte disponible.
+        BOT_SERVICE_TOKEN: process.env['E2E_BOT_SERVICE_TOKEN'] ?? 'e2e-bot-service-token-banc-local-0123456789abcdef',
+        TELEGRAM_BOT_USERNAME: 'RaijinShieldBot',
+        // Radar ouvert, valeur explicite (décision D3 : sans valeur, coupé en test et en production).
+        RADAR_ENABLED: '1',
       },
     },
     {
@@ -176,8 +197,44 @@ export default defineConfig({
       env: {
         GA4_MEASUREMENT_ID: LANDING_GA4_ID,
         APP_URL: baseURL,
+        RADAR_ENABLED: '0',
       },
     },
+    ...(WITH_LANDING_BOT
+      ? [
+          {
+            // Même build que ci-dessus, avec l'identifiant public du bot : variantes « avec bot » de /faq#telegram et de
+            // l'accueil. Dossier à part (dist/apps/landing-e2e-bot), servi par le même script.
+            command: `../../node_modules/.bin/astro build --outDir ../../dist/apps/landing-e2e-bot && node ../web-e2e/scripts/serve-landing.mjs --port ${new URL(LANDING_BOT_ORIGIN).port}`,
+            timeout: 180_000,
+            url: `${LANDING_BOT_ORIGIN}/robots.txt`,
+            reuseExistingServer: true,
+            cwd: `${workspaceRoot}/apps/landing`,
+            env: {
+              GA4_MEASUREMENT_ID: LANDING_GA4_ID,
+              APP_URL: baseURL,
+              TELEGRAM_BOT_USERNAME: 'RaijinShieldBot',
+              RADAR_ENABLED: '0',
+              LANDING_DIST: `${workspaceRoot}/dist/apps/landing-e2e-bot`,
+            },
+          },
+          {
+            // Landing « radar ouvert » (RADAR_ENABLED=1) : captures de /tarifs, de la carte Pro de l'accueil, de /faq et
+            // de /cgu radar ouvert (captures-v1-1.spec.ts). Dossier à part (dist/apps/landing-e2e-radar).
+            command: `../../node_modules/.bin/astro build --outDir ../../dist/apps/landing-e2e-radar && node ../web-e2e/scripts/serve-landing.mjs --port ${new URL(LANDING_RADAR_ORIGIN).port}`,
+            timeout: 180_000,
+            url: `${LANDING_RADAR_ORIGIN}/robots.txt`,
+            reuseExistingServer: true,
+            cwd: `${workspaceRoot}/apps/landing`,
+            env: {
+              GA4_MEASUREMENT_ID: LANDING_GA4_ID,
+              APP_URL: baseURL,
+              RADAR_ENABLED: '1',
+              LANDING_DIST: `${workspaceRoot}/dist/apps/landing-e2e-radar`,
+            },
+          },
+        ]
+      : []),
   ],
   // Chromium uniquement (CI GitHub Free) ; les largeurs responsives sont ajoutées par test-e2e.
   projects: [

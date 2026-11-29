@@ -9,6 +9,8 @@
 #   infra/deploy.sh --rollback      revient aux images du déploiement précédent (sans build ni migration)
 #   infra/deploy.sh --bench         prod seulement : inclut le banc (profil « bench ») : images, migrations
 #                                   raijin_bench, démarrage (infra/.env.bench-api et REDIS_BENCH_PASSWORD requis, A14)
+#   infra/deploy.sh --bot           inclut le bot Telegram (profil « bot ») : image, démarrage de raijin-bot, contrôles
+#                                   (section « Bot Telegram » de infra/.env, REDIS_BOT_PASSWORD requis, A16) ; combinable
 #   Options : --yes (pas de question), --no-external-check (pas de contrôle HTTPS depuis l'extérieur)
 #   Déploiement continu : ce script n'y sert pas (infra/deploy-gate.sh et infra/release.sh, docs/DEPLOY.md partie C).
 #
@@ -22,18 +24,19 @@ RAIJIN_SCRIPT=deploy
 external=1
 # Tests (infra/ci/test-dev-env.sh) : pas de contrôle par le DNS public (le contrôle de routage local reste fait).
 [[ "${RAIJIN_NO_EXTERNAL_CHECK:-0}" == 1 ]] && external=0
-skip_build=0 rollback=0 bench=0 assume_yes=0 env=prod bad_arg=''
+skip_build=0 rollback=0 bench=0 bot=0 assume_yes=0 env=prod bad_arg=''
 while (( $# > 0 )); do
   case "$1" in
     --skip-build) skip_build=1 ;;
     --rollback) rollback=1 ;;
     --bench) bench=1 ;;
+    --bot) bot=1 ;;
     --yes) assume_yes=1 ;;
     --no-external-check) external=0 ;;
     --env)
       (( $# >= 2 )) || { echo "deploy.sh : --env attend une valeur." >&2; exit 1; }
       env="$2"; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) bad_arg="$1" ;;
   esac
   shift
@@ -148,6 +151,7 @@ if [[ "$env" == dev && "$traefik_expo" != 0 ]]; then
 fi
 unset traefik_expo
 
+active_profiles=()
 if [[ "$bench" == 1 ]]; then
   [[ -d apps/raijin-banc-de-test-api ]] || die "--bench : apps/raijin-banc-de-test-api introuvable dans ce dépôt."
   [[ -n "$(env_get "$RAIJIN_ENV_FILE" BENCH_BASIC_AUTH_USERS)" ]] || die "--bench : BENCH_BASIC_AUTH_USERS est vide (docs/DEPLOY.md A14)."
@@ -163,7 +167,43 @@ if [[ "$bench" == 1 ]]; then
   bench_mode="$(env_get "$RAIJIN_BENCH_API_ENV_FILE" BENCH_MODE)"
   [[ "$bench_mode" == shadow || "$bench_mode" == primary ]] || die "--bench : BENCH_MODE doit valoir shadow ou primary dans $RAIJIN_BENCH_API_ENV_FILE."
   log "banc : mode $bench_mode."
-  export COMPOSE_PROFILES=bench
+  active_profiles+=(bench)
+fi
+
+if [[ "$bot" == 1 ]]; then
+  [[ -d apps/bot ]] || die "--bot : apps/bot introuvable dans ce dépôt."
+  # Utilisateur Redis raijin-bot (ACL limitée à raijin-bot:*) : mot de passe propre, différent des deux autres.
+  bot_redis="$(env_get "$RAIJIN_ENV_FILE" REDIS_BOT_PASSWORD)"
+  [[ "$bot_redis" =~ ^[A-Za-z0-9_-]{24,}$ ]] \
+    || die "--bot : REDIS_BOT_PASSWORD doit faire au moins 24 caractères parmi A-Z a-z 0-9 _ - dans $RAIJIN_ENV_FILE (openssl rand -hex 32)."
+  [[ "$bot_redis" != "$(env_get "$RAIJIN_ENV_FILE" REDIS_PASSWORD)" && "$bot_redis" != "$(env_get "$RAIJIN_ENV_FILE" REDIS_BENCH_PASSWORD)" ]] \
+    || die "--bot : REDIS_BOT_PASSWORD doit être différent de REDIS_PASSWORD et de REDIS_BENCH_PASSWORD."
+  unset bot_redis
+  # Valeurs lues pour être COMPARÉES, jamais affichées.
+  if [[ -z "$(env_get "$RAIJIN_ENV_FILE" TELEGRAM_BOT_TOKEN)" ]]; then
+    warn "--bot : TELEGRAM_BOT_TOKEN vide dans $RAIJIN_ENV_FILE : raijin-bot démarre en mode DÉSACTIVÉ (santé seule, aucun appel à Telegram ; A16)."
+  else
+    [[ "$(env_get "$RAIJIN_ENV_FILE" TELEGRAM_WEBHOOK_SECRET)" =~ ^[A-Za-z0-9_-]{32,256}$ ]] \
+      || die "--bot : TELEGRAM_WEBHOOK_SECRET doit faire 32 à 256 caractères parmi A-Z a-z 0-9 _ - (openssl rand -hex 32)."
+    for key in BOT_SERVICE_TOKEN BOT_LOG_SALT; do
+      (( $(env_get "$RAIJIN_ENV_FILE" "$key" | wc -c) >= 32 )) || die "--bot : $key absent ou trop court dans $RAIJIN_ENV_FILE (openssl rand -hex 32)."
+    done
+    # Même jeton de service des deux côtés (bot → API, routes internes) : sinon chaque appel du bot serait refusé (401).
+    [[ "$(env_get "$RAIJIN_ENV_FILE" BOT_SERVICE_TOKEN)" == "$(env_get "$RAIJIN_API_ENV_FILE" BOT_SERVICE_TOKEN)" ]] \
+      || die "--bot : BOT_SERVICE_TOKEN diffère entre $RAIJIN_ENV_FILE et $RAIJIN_API_ENV_FILE (même valeur exigée)."
+    if [[ "$RAIJIN_ENV" == dev ]]; then
+      # Un token n'a qu'un webhook : le bot du dev doit être un AUTRE bot que celui de la production.
+      dev_bot="$(env_get "$RAIJIN_ENV_FILE" TELEGRAM_BOT_USERNAME)"
+      [[ -n "$dev_bot" && "$dev_bot" != RaijinShieldBot ]] \
+        || die "--bot : en dev, TELEGRAM_BOT_USERNAME doit désigner un bot distinct de celui de la production (ex. RaijinShieldDevBot, A16)."
+      unset dev_bot
+    fi
+  fi
+  active_profiles+=(bot)
+fi
+if (( ${#active_profiles[@]} > 0 )); then
+  COMPOSE_PROFILES="$(IFS=,; echo "${active_profiles[*]}")"
+  export COMPOSE_PROFILES
 fi
 
 avail_mb="$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)"
@@ -184,6 +224,15 @@ GA4_MEASUREMENT_ID="$(env_get "$RAIJIN_ENV_FILE" GA4_MEASUREMENT_ID)"
 GOOGLE_SITE_VERIFICATION="$(env_get "$RAIJIN_ENV_FILE" GOOGLE_SITE_VERIFICATION)"
 [[ "$RAIJIN_ENV" == dev ]] && GA4_MEASUREMENT_ID='' GOOGLE_SITE_VERIFICATION=''
 export APP_URL GA4_MEASUREMENT_ID GOOGLE_SITE_VERIFICATION
+# Radar (décision D3, docs/DEPLOY.md A17) : RADAR_ENABLED de infra/.env, la même valeur pour l'API et le build de la
+# landing (argument de build du même nom). Vide = coupé en prod, ouvert en dev (valeurs par défaut des fichiers Compose).
+RADAR_ENABLED="$(env_get "$RAIJIN_ENV_FILE" RADAR_ENABLED)"
+[[ -z "$RADAR_ENABLED" || "$RADAR_ENABLED" == 0 || "$RADAR_ENABLED" == 1 ]] \
+  || die "RADAR_ENABLED doit valoir 0 ou 1 dans $RAIJIN_ENV_FILE (1 seulement avec l'accord de RugCheck, docs/RADAR.md §2)."
+[[ -n "$RADAR_ENABLED" ]] || { [[ "$RAIJIN_ENV" == dev ]] && RADAR_ENABLED=1 || RADAR_ENABLED=0; }
+export RADAR_ENABLED
+[[ -z "$(env_get "$RAIJIN_API_ENV_FILE" RADAR_ENABLED)" ]] \
+  || warn "RADAR_ENABLED de $RAIJIN_API_ENV_FILE est ignoré : seule la valeur de $RAIJIN_ENV_FILE compte (API et landing)."
 [[ -z "$GA4_MEASUREMENT_ID" || "$GA4_MEASUREMENT_ID" =~ ^G-[A-Z0-9]{4,20}$ ]] || die "GA4_MEASUREMENT_ID invalide (attendu : G-XXXXXXXXXX)."
 
 compose config -q || die "fichiers Compose invalides avec ces variables."
@@ -191,8 +240,10 @@ compose config -q || die "fichiers Compose invalides avec ces variables."
 services=(raijin-api raijin-web raijin-landing)
 [[ "$RAIJIN_ENV" == dev ]] && services+=(raijin-mailpit)
 [[ "$bench" == 1 ]] && services+=(raijin-bench-api raijin-bench-web)
+[[ "$bot" == 1 ]] && services+=(raijin-bot)
 images=(api web landing migrate)
 [[ "$bench" == 1 ]] && images+=(bench-api bench-web bench-migrate)
+[[ "$bot" == 1 ]] && images+=(bot)
 
 # --- Retour arrière ---------------------------------------------------------------------------------
 # Étiquettes : « deployed » = dernier déploiement RÉUSSI, « previous » = celui d'avant. Elles ne bougent qu'après
@@ -223,6 +274,16 @@ branch="$(git rev-parse --abbrev-ref HEAD)"
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || warn "le dépôt a des modifications locales non commitées."
 log "déploiement de $branch @ $commit"
 log "landing : APP_URL=$APP_URL, GA4 $([[ -n "$GA4_MEASUREMENT_ID" ]] && echo activé || echo désactivé)."
+log "radar (API et landing) : $([[ "$RADAR_ENABLED" == 1 ]] && echo ouvert || echo coupé)."
+if [[ "$skip_build" == 1 ]]; then
+  # Image déjà construite : la landing garde la valeur de son build (label com.raijinshield.radar, docs/DEPLOY.md A17).
+  # Prod : refus si elle diffère de RADAR_ENABLED de infra/.env (rien n'est arrêté ni démarré) ; dev : avertissement.
+  radar_built="$(docker image inspect -f '{{index .Config.Labels "com.raijinshield.radar"}}' "$RAIJIN_NAME/landing:latest" 2>/dev/null || true)"
+  if ! radar_msg="$(radar_alignment "$radar_built" "$RADAR_ENABLED" "$RAIJIN_ENV" "$RAIJIN_ENV_FILE")"; then
+    [[ "$RAIJIN_ENV" == prod ]] && die "$radar_msg Avec deploy.sh, relancez sans --skip-build pour reconstruire la landing. Rien n'a été modifié."
+    warn "$radar_msg"
+  fi
+fi
 
 if [[ "$skip_build" == 0 ]]; then
   # Un build à la fois : la RAM du VPS est partagée avec les autres sites.
@@ -237,6 +298,7 @@ if [[ "$skip_build" == 0 ]]; then
     log "build de raijin-bench-migrate…"
     compose --profile tools build raijin-bench-migrate
   fi
+  if [[ "$bot" == 1 ]]; then log "build de raijin-bot…"; compose build raijin-bot; fi
   for img in "${images[@]}"; do
     docker image inspect "$RAIJIN_NAME/$img:latest" >/dev/null 2>&1 && docker image tag "$RAIJIN_NAME/$img:latest" "$RAIJIN_NAME/$img:$commit"
   done
@@ -297,6 +359,11 @@ expect_route() {
 }
 if [[ "$external" == 1 ]]; then
   expect_route "$API_DOMAIN" /api/v1/health 200
+  # Routes de service du bot : jamais servies par Traefik (routeur de refus → 404 de l'API), dev compris.
+  expect_route "$API_DOMAIN" /api/v1/internal/bot/links 404
+  expect_route "$APP_DOMAIN" /api/v1/internal/bot/links 404
+  # Webhook du bot : routé vers raijin-bot (GET → 405, seul POST est accepté, avec le secret de Telegram).
+  [[ "$bot" == 1 ]] && expect_route "$API_DOMAIN" /telegram/webhook 405
   if [[ "$RAIJIN_ENV" == dev ]]; then
     # Dev : tout est derrière la basicAuth (401 sans mot de passe), sauf robots.txt et la santé de l'API.
     expect_route "$APP_DOMAIN" / 401
@@ -341,6 +408,12 @@ if [[ "$external" == 1 ]]; then
       code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" 2>/dev/null || echo 000)"
       if [[ "$code" == 401 ]]; then log "OK   $url → 401 sans mot de passe"; else warn "$url répond $code (401 attendu sans basicAuth)"; failed=1; fi
     done
+  fi
+  if [[ "$bot" == 1 ]]; then
+    # Sans l'en-tête X-Telegram-Bot-Api-Secret-Token : 401 (rien n'est traité).
+    code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' --data '{}' \
+      "https://$API_DOMAIN/telegram/webhook" 2>/dev/null || echo 000)"
+    if [[ "$code" == 401 ]]; then log "OK   https://$API_DOMAIN/telegram/webhook → 401 sans secret"; else warn "https://$API_DOMAIN/telegram/webhook répond $code (401 attendu sans secret)"; failed=1; fi
   fi
   if [[ "$bench" == 1 ]]; then
     # Double verrou : sans basicAuth, Traefik doit répondre 401 partout (front, API, robots.txt).

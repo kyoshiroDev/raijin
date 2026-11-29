@@ -31,12 +31,19 @@ import { CounterUsageRecorder, MemoryUsageCounterStore, UsageRecordingCreditBudg
 import { CounterUpstreamUsageReader, type UpstreamUsageReader } from './usage-reader';
 import { isSolanaAddress } from '@raijin/shared-util';
 import { QUOTE_MINTS } from './known-accounts';
+import { RadarFactsCollector } from './radar/radar-collector';
+import { MemoryRadarRateLimiter, type RadarRateLimiter } from './radar/rate-limiter';
 
 export interface SolanaDataOptions {
   /** Configuration partielle (valeurs par défaut : `DEFAULT_SOLANA_DATA_CONFIG`). */
   readonly config?: SolanaDataConfigInput;
   /** Clé Helius, ou `null` : RPC public à 1 req/s et contrôles Helius « indisponible ». */
   readonly heliusApiKey?: string | null;
+  /**
+   * Clé API RugCheck (FluxRPC), ou `null` : API publique sans clé. Envoyée uniquement dans l'en-tête
+   * `X-API-KEY` vers l'hôte de `rugcheckBaseUrl`, jamais dans l'URL ni les journaux. Sert au radar et à l'analyse.
+   */
+  readonly rugcheckApiKey?: string | null;
   readonly fetch?: FetchLike;
   readonly cache?: CacheStore;
   readonly creditBudget?: CreditBudget;
@@ -49,6 +56,11 @@ export interface SolanaDataOptions {
    * (`HINCRBY` / `EXPIRE` / `HGETALL`) fourni par l'hôte ; défaut : mémoire du processus.
    */
   readonly usageStore?: UsageCounterStore;
+  /**
+   * Plafond dédié du radar par minute (API : `RedisRadarRateLimiter` avec `RADAR_RUGCHECK_PER_MIN`) ;
+   * défaut : mémoire, `DEFAULT_RADAR_RATE_LIMITS`.
+   */
+  readonly radarRateLimiter?: RadarRateLimiter;
 }
 
 export interface ResolvedToken {
@@ -72,6 +84,11 @@ export class SolanaDataService {
   private readonly history: HeliusHistoryClient;
   private readonly gates: ReadonlyMap<UpstreamId, UpstreamGate>;
   private readonly heliusKey: string | null;
+  /**
+   * Collecte du radar des nouveaux tokens (v1.1, docs/RADAR.md) : DexScreener + RugCheck **seulement**
+   * (mêmes files de débit que les analyses, plus le plafond dédié), aucun client Helius ni RPC.
+   */
+  readonly radar: RadarFactsCollector;
   /** Lecteur des compteurs d'appels (instantané d'un jour UTC, disjoncteurs, quotas du contrat santé). */
   readonly usage: UpstreamUsageReader;
 
@@ -131,9 +148,10 @@ export class SolanaDataService {
       maxBytes: config.maxResponseBytes,
       logger,
     });
-    const rest = (source: UpstreamId, baseUrl: string): RestTransport => ({
+    const rest = (source: UpstreamId, baseUrl: string, authHeaders?: () => Readonly<Record<string, string>>): RestTransport => ({
       source,
       baseUrl,
+      ...(authHeaders ? { authHeaders } : {}),
       gate: gate(source),
       fetch: fetchFn,
       timeoutMs: config.limits[source].timeoutMs,
@@ -153,6 +171,22 @@ export class SolanaDataService {
     // Même file `helius_rpc` que les autres appels RPC (débit partagé), crédits sur la voie `wallet`.
     this.history = new HeliusHistoryClient(this.heliusKey === null ? null : rpcTransport('helius_rpc', heliusUrl), budget, 'wallet');
 
+    // Clé RugCheck capturée dans une fermeture (hors des propriétés sérialisables du service).
+    const rugcheckKey = options.rugcheckApiKey ?? null;
+    const rugcheck = new RugCheckClient(
+      rest('rugcheck', config.rugcheckBaseUrl, rugcheckKey === null ? undefined : () => ({ 'X-API-KEY': rugcheckKey })),
+    );
+    const rugcheckGate = gate('rugcheck');
+    this.radar = new RadarFactsCollector({
+      dexscreener: this.dexscreener,
+      rugcheck,
+      limiter: options.radarRateLimiter ?? new MemoryRadarRateLimiter(undefined, clock),
+      config,
+      clock,
+      logger,
+      rugcheckBusy: () => rugcheckGate.queued > 0,
+    });
+
     const collectorDeps = {
       config,
       rpc,
@@ -160,7 +194,7 @@ export class SolanaDataService {
       dexscreener: this.dexscreener,
       geckoterminal: new GeckoTerminalClient(rest('geckoterminal', config.geckoterminalBaseUrl)),
       jupiter: new JupiterQuoteClient(rest('jupiter', config.jupiterBaseUrl), config.sellSlippageBps),
-      rugcheck: new RugCheckClient(rest('rugcheck', config.rugcheckBaseUrl)),
+      rugcheck,
       cache,
       clock,
       logger,

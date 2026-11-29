@@ -66,12 +66,17 @@ jobs:
       DEPLOY_USER: ${{ vars.DEPLOY_USER_DEV || 'deploy-dev' }}
       DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
           persist-credentials: false
 
       - name: Build des images et archive (raijin-dev/*)
+        env:
+          # Image du bot Telegram : « 1 » seulement après mise à jour des scripts figés du VPS (docs/DEPLOY.md A16, C8).
+          BOT_IMAGE: ${{ vars.RAIJIN_BOT_IMAGE }}
+          # Radar de la landing (décision D3, docs/DEPLOY.md A17) : absente = 1 sur le dev (défaut de build-bundle.sh).
+          RADAR_PUBLIC: ${{ vars.RAIJIN_RADAR_ENABLED_DEV }}
         run: infra/ci/build-bundle.sh dev
 
       - name: Clé SSH (dev)
@@ -120,7 +125,7 @@ jobs:
       DEPLOY_USER: ${{ vars.DEPLOY_USER_PROD || 'deploy-prod' }}
       DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
           persist-credentials: false
@@ -129,6 +134,9 @@ jobs:
         env:
           GA4_ID: ${{ vars.GA4_MEASUREMENT_ID }}
           SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BOT_IMAGE: ${{ vars.RAIJIN_BOT_IMAGE }}
+          # Radar de la landing (décision D3, docs/DEPLOY.md A17) : absente = 0, coupé en prod (défaut de build-bundle.sh).
+          RADAR_PUBLIC: ${{ vars.RAIJIN_RADAR_ENABLED }}
         run: infra/ci/build-bundle.sh prod
 
       - name: Clé SSH (dépôt prod, ne peut que déposer)

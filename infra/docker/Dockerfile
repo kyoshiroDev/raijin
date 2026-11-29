@@ -11,6 +11,7 @@
 #   bench-migrate idem pour la base du banc raijin_bench (libs/bench/prisma), lancée par deploy.sh --bench
 #   web, landing, bench-web   fichiers statiques servis par nginx:alpine, utilisateur « nginx » (101), port 8080
 #   bench-api     API du banc (apps/raijin-banc-de-test-api), même contrôle check-externals.cjs que l'API
+#   bot           bot Telegram (apps/bot), même procédé et même contrôle que l'API, port 3300, utilisateur « node »
 #
 # Build : uniquement par infra/deploy.sh sur le VPS (docker compose build). Mémoire : ~2 Go pendant le build
 # d'Angular ; les builds sont lancés un par un (docs/DEPLOY.md).
@@ -63,7 +64,10 @@ FROM source AS build-landing
 ARG APP_URL=https://app.raijinshield.com
 ARG GA4_MEASUREMENT_ID=
 ARG GOOGLE_SITE_VERIFICATION=
+# Radar (décision D3) : 1 = mentions publiques du radar, 0 = aucune (défaut). Même variable et même valeur que l'API.
+ARG RADAR_ENABLED=0
 RUN APP_URL="$APP_URL" GA4_MEASUREMENT_ID="$GA4_MEASUREMENT_ID" GOOGLE_SITE_VERIFICATION="$GOOGLE_SITE_VERIFICATION" \
+    RADAR_ENABLED="$RADAR_ENABLED" \
     pnpm nx run landing:build --parallel=1 --outputStyle=static
 
 FROM source AS build-bench-web
@@ -72,6 +76,11 @@ RUN pnpm nx run raijin-banc-de-test:build:production --parallel=1 --outputStyle=
 FROM source AS build-bench-api
 # Comme api : webpack + generatePackageJson (package.json et pnpm-lock.yaml élagués dans dist) ; pas de cible prune.
 RUN pnpm nx run raijin-banc-de-test-api:build --parallel=1 --outputStyle=static
+
+FROM source AS build-bot
+# Bot Telegram (docs/BOT.md §11) : comme api, webpack + generatePackageJson ; les cibles prune / prune-lockfile de
+# apps/bot ne sont jamais utilisées ici (même raison que pour l'API). Les libs @raijin/* sont bundlées par webpack.
+RUN pnpm nx run bot:build --parallel=1 --outputStyle=static
 
 # ---------------------------------------------------------------------------------------------------
 # Dépendances de production de l'API (package.json + pnpm-lock.yaml générés par api:build).
@@ -171,6 +180,10 @@ COPY infra/nginx/web.conf /etc/nginx/conf.d/raijin.conf
 COPY --from=build-web /app/dist/apps/web/browser /usr/share/nginx/html
 
 FROM nginx-base AS landing
+# Témoin du radar (décision D3, docs/DEPLOY.md A17) : valeur de RADAR_ENABLED au build, lue par deploy.sh --skip-build et
+# release.sh, qui refusent en production une landing dont le radar diffère de RADAR_ENABLED de l'API.
+ARG RADAR_ENABLED=0
+LABEL com.raijinshield.radar="$RADAR_ENABLED"
 COPY infra/nginx/landing.conf /etc/nginx/conf.d/raijin.conf
 COPY --from=build-landing /app/dist/apps/landing /usr/share/nginx/html
 
@@ -214,3 +227,38 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.API_PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 CMD ["node", "dist/apps/raijin-banc-de-test-api/main.js"]
+
+# ---------------------------------------------------------------------------------------------------
+# Bot Telegram (apps/bot, docs/BOT.md §11) : dépendances de production contrôlées comme celles de l'API (grammY,
+# Nest, BullMQ, ioredis, zod), aucune lib interne installée. Aucun VOLUME, aucun label, utilisateur « node ».
+FROM base AS bot-prod-deps
+COPY --from=build-bot /app/dist/apps/bot/package.json /app/dist/apps/bot/pnpm-lock.yaml /app/dist/apps/bot/pnpm-workspace.yaml /app/dist/apps/bot/
+COPY --from=build-bot /app/dist/apps/bot/main.js /app/dist/apps/bot/
+COPY package.json /tmp/root-package.json
+COPY infra/docker/check-externals.cjs /usr/local/bin/check-externals.cjs
+WORKDIR /app/dist/apps/bot
+RUN --mount=type=cache,id=raijin-pnpm-store,target=/pnpm/store \
+    pm="$(node -p "require('/tmp/root-package.json').packageManager")" \
+ && corepack prepare "$pm" --activate \
+ && node -e "const p=require('./package.json');p.packageManager=process.argv[1];require('fs').writeFileSync('package.json',JSON.stringify(p,null,2))" "$pm" \
+ && pnpm --version \
+ && pnpm install --prod --frozen-lockfile --store-dir /pnpm/store --config.node-linker=hoisted --config.enable-global-virtual-store=false \
+ && node /usr/local/bin/check-externals.cjs /app/dist/apps/bot main.js \
+ && rm -f main.js
+
+FROM node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8 AS bot
+ENV NODE_ENV=production \
+    BOT_PORT=3300
+WORKDIR /app
+COPY --from=bot-prod-deps --chown=root:root /app/dist/apps/bot/node_modules ./dist/apps/bot/node_modules
+COPY --from=build-bot --chown=root:root /app/dist/apps/bot ./dist/apps/bot
+# Contrôle final dans l'image telle qu'elle sera exécutée (bundle + node_modules réunis).
+COPY --from=bot-prod-deps /usr/local/bin/check-externals.cjs /tmp/check-externals.cjs
+RUN node /tmp/check-externals.cjs /app/dist/apps/bot main.js && rm /tmp/check-externals.cjs
+USER node
+EXPOSE 3300
+# Santé locale du conteneur (jamais routée par Traefik) : 200 tant que le bot démarre, tourne ou est désactivé (sans
+# TELEGRAM_BOT_TOKEN), 503 si le transport a échoué.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.BOT_PORT||3300)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+CMD ["node", "dist/apps/bot/main.js"]

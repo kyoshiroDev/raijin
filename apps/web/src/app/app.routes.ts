@@ -25,6 +25,18 @@ const devOnlyRoutes: Route[] =
         loadComponent: () =>
           Promise.all([import('@raijin/web-feature-admin'), loadFullStylesheet()]).then(([m]) => m.AdminDemoPage),
       },
+      {
+        // Écran radar dans tous ses états (`?etat=liste|chargement|vide|erreur|degrade|pause|visiteur…`), données fictives.
+        path: '_design/radar',
+        title: 'Design radar — Raijin',
+        loadComponent: () => import('@raijin/web-feature-radar').then((m) => m.loadRadarDemoPage()),
+      },
+      {
+        // Carte Telegram de l'écran Compte (`?etat=non-relie|lien|expire|relie|alertes-coupees|indisponible|chargement|erreur`), fausse API.
+        path: '_design/telegram',
+        title: 'Design Telegram — Raijin',
+        loadComponent: () => import('@raijin/web-feature-compte').then((m) => m.loadTelegramDemoPage()),
+      },
     ]
   : [];
 
@@ -57,6 +69,13 @@ export const appRoutes: Route[] = [
     title: 'Wallet — Raijin',
     loadChildren: () =>
       import('@raijin/web-feature-wallet').then((m) => m.webFeatureWalletRoutes),
+  },
+  {
+    // Radar des nouveaux tokens (v1.1, docs/RADAR.md) : liste Pro, accroche sans donnée pour le Gratuit et le visiteur.
+    path: 'radar',
+    title: 'Radar — Raijin',
+    loadChildren: () =>
+      import('@raijin/web-feature-radar').then((m) => m.webFeatureRadarRoutes),
   },
   {
     // Titres par écran dans la feature ; l'onglet Compte renvoie vers la connexion si besoin (authGuard).

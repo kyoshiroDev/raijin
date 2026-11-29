@@ -1,8 +1,8 @@
 import type { BillingAccount, BillingPlansResponse, Entitlements, Subscription, TrialDetails, TrialRecap } from '@raijin/shared-contracts';
 
 /** Données de test conformes aux contrats de l'abonnement et de l'essai (specs, captures). */
-export const FREE_ENTITLEMENTS: Entitlements = { analysesPerDay: 5, maxActiveWatches: 3, pushAlerts: false, walletScansPerDay: 0, alertHistoryDays: 30 };
-export const PRO_ENTITLEMENTS: Entitlements = { analysesPerDay: null, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 20, alertHistoryDays: 90 };
+export const FREE_ENTITLEMENTS: Entitlements = { analysesPerDay: 5, maxActiveWatches: 3, pushAlerts: false, walletScansPerDay: 0, alertHistoryDays: 30, radar: false };
+export const PRO_ENTITLEMENTS: Entitlements = { analysesPerDay: null, maxActiveWatches: 50, pushAlerts: true, walletScansPerDay: 20, alertHistoryDays: 90, radar: true };
 export const TRIAL_ENTITLEMENTS: Entitlements = { ...PRO_ENTITLEMENTS, analysesPerDay: 50, walletScansPerDay: 10 };
 
 export function fakeBillingPlans(overrides: Partial<BillingPlansResponse> = {}): BillingPlansResponse {
@@ -17,6 +17,19 @@ export function fakeBillingPlans(overrides: Partial<BillingPlansResponse> = {}):
     trial: { days: 7, entitlements: TRIAL_ENTITLEMENTS },
     mode: 'stripe',
     ...overrides,
+  };
+}
+
+/**
+ * Offres telles que les renvoie l'API quand le radar est coupé (décision D3) : droits effectifs du Pro et de l'essai
+ * sans le radar (`withRadarAvailability` côté API), prix inchangés.
+ */
+export function fakeBillingPlansWithoutRadar(overrides: Partial<BillingPlansResponse> = {}): BillingPlansResponse {
+  const plans = fakeBillingPlans(overrides);
+  return {
+    ...plans,
+    pro: { ...plans.pro, entitlements: { ...plans.pro.entitlements, radar: false } },
+    trial: { ...plans.trial, entitlements: { ...plans.trial.entitlements, radar: false } },
   };
 }
 

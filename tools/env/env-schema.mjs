@@ -23,6 +23,7 @@ export const SECTIONS = [
   { id: 'base', title: 'Base, Redis et adresses' },
   { id: 'secu', title: 'Sécurité (secrets générés)' },
   { id: 'helius', title: 'Helius (données Solana)' },
+  { id: 'rugcheck', title: 'RugCheck (clé FluxRPC, facultative)' },
   { id: 'google', title: 'Google (GA4, Search Console)' },
   { id: 'stripe', title: 'Stripe (paiement)' },
   { id: 'mail', title: 'E-mails' },
@@ -51,6 +52,7 @@ const SRV = [D, P];
 
 const HELIUS_KEYS = 'https://dashboard.helius.dev/api-keys';
 const HELIUS_CREDITS = 'https://www.helius.dev/docs/billing/credits';
+const FLUXRPC_RUGCHECK = 'https://fluxrpc.com → section RugCheck → créer une clé (doc : https://fluxrpc.com/docs/rugcheck)';
 const STRIPE_KEYS = 'https://dashboard.stripe.com/test/apikeys';
 const STRIPE_PRODUCTS = 'https://dashboard.stripe.com/test/products';
 const B48 = 'openssl rand -base64 48';
@@ -109,6 +111,9 @@ export const VARIABLES = [
   { name: 'WATCH_DAILY_CREDIT_BUDGET', section: 'helius', desc: 'Part des crédits Helius réservée aux suivis', advanced: true, envs: [L], vps: ['api'], link: HELIUS_CREDITS, def: '12000', rec: { dev: '2000' } },
   { name: 'WALLET_DAILY_CREDIT_BUDGET', section: 'helius', desc: 'Part des crédits Helius réservée aux scans de wallet', advanced: true, envs: [L], vps: ['api'], link: HELIUS_CREDITS, def: '3000', rec: { dev: '1000' } },
 
+  // ---------------------------------------------------------------- 3 bis. RugCheck
+  { name: 'RUGCHECK_API_KEY', section: 'rugcheck', desc: 'Clé API RugCheck FluxRPC (en-tête X-API-KEY ; vide = API publique sans clé)', secret: true, envs: ALL, vps: ['api'], link: FLUXRPC_RUGCHECK, share: SRV },
+
   // ---------------------------------------------------------------- 4. Google
   { name: 'GA4_MEASUREMENT_ID', section: 'google', desc: 'ID de flux GA4 « G-… » (landing ; vide = ni GA4 ni bannière)', envs: [L, P], vps: ['compose'], link: 'https://analytics.google.com/ → Administration → Flux de données', share: [P] },
   { name: 'GOOGLE_SITE_VERIFICATION', section: 'google', desc: 'Balise HTML Search Console (inutile si vérifié par DNS)', envs: [L, P], vps: ['compose'], link: 'https://search.google.com/search-console', share: [P] },
@@ -139,7 +144,7 @@ export const VARIABLES = [
   { name: 'REDIS_BOT_PASSWORD', section: 'bot', desc: 'Mot de passe Redis du bot sur le serveur (vide = bot non démarré)', secret: true, envs: SRV, vps: ['compose'], link: HEX },
 
   // ---------------------------------------------------------------- 8. Radar
-  { name: 'RADAR_ENABLED', section: 'radar', desc: 'Coupe-circuit du radar : 0 = en pause (vide = actif)', envs: ALL, vps: ['api'] },
+  { name: 'RADAR_ENABLED', section: 'radar', desc: "Radar (décision D3) : seule la valeur 1 l'ouvre ; même valeur pour l'API et le build de la landing ; serveur : infra/.env (pas .env.api), défaut 0 en prod, 1 en dev ; activation par toi", envs: ALL, vps: ['compose'], link: 'docs/DEPLOY.md A17', rec: { local: '1', dev: '1', prod: '0' } },
 
   // ---------------------------------------------------------------- 9. Sentry
   { name: 'SENTRY_DSN_API', section: 'sentry', desc: "DSN Sentry de l'API (vide = désactivé)", envs: ALL, vps: ['api'], link: 'https://sentry.io/settings/projects/ → Client Keys', share: SRV },
@@ -314,7 +319,7 @@ export const VARIABLES = [
   adv('BOT_ALERT_POLL_SECONDS', 'Bot : période de réclamation des alertes (s)', '10', { vps: ['compose'] }),
   adv('BOT_ALERT_WORKER', 'Bot : travailleur d’alertes (on ou off)', 'on', { vps: ['compose'] }),
   adv('BOT_UNLINKED_ANALYSES_PER_DAY', 'Bot : analyses par jour d’un compte non lié', '5'),
-  adv('BOT_FREE_ALERT_DELAY_SECONDS', 'Bot : retard des alertes du plan Gratuit (s)', '600'),
+  adv('BOT_FREE_ALERT_DELAY_SECONDS', 'Bot : retard des alertes du plan Gratuit (s, 0 à 3600)', '600'),
   adv('BOT_RATE_LIMIT_PER_SUBJECT_PER_MINUTE', 'Bot : requêtes internes par minute et par utilisateur'),
 ];
 

@@ -1,0 +1,43 @@
+{
+  "name": "bot-feature",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/bot/feature/src",
+  "projectType": "library",
+  "tags": [
+    "scope:bot",
+    "type:feature"
+  ],
+  "targets": {
+    "build": {
+      "executor": "@nx/js:tsc",
+      "outputs": [
+        "{options.outputPath}"
+      ],
+      "options": {
+        "outputPath": "dist/libs/bot/feature",
+        "tsConfig": "libs/bot/feature/tsconfig.lib.json",
+        "packageJson": "libs/bot/feature/package.json",
+        "main": "libs/bot/feature/src/index.ts",
+        "assets": [
+          "libs/bot/feature/*.md"
+        ]
+      }
+    },
+    "test": {
+      "options": {
+        "passWithNoTests": true
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "libs/bot/feature",
+        "commands": [
+          "tsc --noEmit -p tsconfig.lib.json",
+          "tsc --noEmit -p tsconfig.spec.json"
+        ],
+        "parallel": false
+      }
+    }
+  }
+}

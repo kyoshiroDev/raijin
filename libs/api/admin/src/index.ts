@@ -14,6 +14,8 @@ export * from './lib/metrics/metrics-reader';
 export * from './lib/reports/business-reports.service';
 export * from './lib/reports/google-reports.service';
 export * from './lib/reports/overview.service';
+export * from './lib/telegram/admin-telegram.service';
+export * from './lib/telegram/telegram-stats';
 // Utilisateurs et journal d'audit (nestjs-api).
 export * from './lib/users';
 export * from './lib/users';

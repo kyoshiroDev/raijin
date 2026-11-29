@@ -1,3 +1,4 @@
+export * from './lib/access/radar-access';
 export * from './lib/api-billing.module';
 export * from './lib/config/billing-config';
 export * from './lib/domain/billing-account-closer';

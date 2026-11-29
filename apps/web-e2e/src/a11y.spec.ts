@@ -30,12 +30,19 @@ function focusInfo(page: Page) {
   return page.evaluate(() => {
     const el = document.activeElement as HTMLElement | null;
     if (!el || el === document.body) return null;
+    const visibleText = (node: HTMLElement): string => {
+      const copy = node.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
+      return copy.textContent ?? '';
+    };
     const style = getComputedStyle(el);
     const rect = el.getBoundingClientRect();
     const outline = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
     const ring = style.boxShadow !== 'none';
     return {
-      label: (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+      // Texte lu par un lecteur d'écran : sans le contenu `aria-hidden` (ex. mention « Pro » visuelle de l'entrée Radar,
+      // doublée d'un texte `sr-only`).
+      label: (el.getAttribute('aria-label') || visibleText(el) || '').trim().replace(/\s+/g, ' ').slice(0, 40),
       tag: el.tagName.toLowerCase(),
       visible: rect.width > 1 && rect.height > 1,
       indicator: outline || ring,
@@ -98,12 +105,28 @@ for (const viewport of [
   {
     width: 390,
     height: 844,
-    expected: ['Aller au contenu', 'Raijin Shield, accueil', 'Notifications', 'Analyser un token', 'Mes suivis', 'Analyser', 'Suivis', 'Alertes', 'Compte'],
+    shortcuts: 2,
+    // v1.1 : raccourcis du header vers les entrées secondaires (Radar, Scan de wallet), avant les notifications.
+    expected: [
+      'Aller au contenu',
+      'Raijin Shield, accueil',
+      'Radar, Pro',
+      'Scan de wallet',
+      'Notifications',
+      'Analyser un token',
+      'Mes suivis',
+      'Analyser',
+      'Suivis',
+      'Alertes',
+      'Compte',
+    ],
   },
   {
     width: 1440,
     height: 900,
-    expected: ['Aller au contenu', 'Raijin Shield, accueil', 'Analyser', 'Suivis', 'Alertes', 'Compte', 'Scan de wallet', 'Replier le menu', 'Notifications'],
+    shortcuts: 0,
+    // v1.1 : entrée « Radar » (mention « Pro ») en tête des entrées secondaires de la barre latérale.
+    expected: ['Aller au contenu', 'Raijin Shield, accueil', 'Analyser', 'Suivis', 'Alertes', 'Compte', 'Radar, Pro', 'Scan de wallet', 'Replier le menu', 'Notifications'],
   },
 ]) {
   test(`clavier ${viewport.width}px : Tab parcourt la coquille avec un focus visible`, async ({ page }) => {
@@ -111,6 +134,11 @@ for (const viewport of [
     // Page 404 (publique, deux liens dans le contenu) : sous 1024 px la barre d'onglets suit <main> dans l'ordre
     // du DOM. Depuis la phase 4, /suivis exige une session (un visiteur est renvoyé vers la connexion).
     await openPage(page, '/cette-page-n-existe-pas');
+    // Sous 1024 px, les raccourcis du header sont chargés en différé (`@defer (on idle)`) : attendus avant le 1er Tab.
+    await expect(page.locator('rj-app-shell rj-header-shortcuts a')).toHaveCount(viewport.shortcuts);
+    // Entrée « Radar » masquée par défaut, affichée après la réponse `enabled: true` de `GET radar/access`
+    // (`RadarAvailability`, lue après le premier rendu de la route) : attendue avant le 1er Tab à toutes les largeurs.
+    await expect(page.locator('rj-app-shell a[href="/radar"]').filter({ visible: true })).toHaveCount(1);
     const seen: string[] = [];
     for (let i = 0; i < viewport.expected.length; i++) {
       await page.keyboard.press('Tab');

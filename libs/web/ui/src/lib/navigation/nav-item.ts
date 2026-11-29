@@ -9,6 +9,8 @@ export interface RjNavItem {
   readonly icon: RjIconName;
   /** Compteur affiché en pastille (ex. alertes non lues). */
   readonly badge?: number;
+  /** Mention courte à côté du libellé dans la barre latérale (ex. « Pro »), lue aussi par les lecteurs d'écran. */
+  readonly tag?: string;
 }
 
 /** Libellé accessible d'un compteur : « 3 nouvelles », plafonné visuellement à 9+. */

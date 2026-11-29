@@ -28,6 +28,7 @@ const FREE: Entitlements = {
   pushAlerts: false,
   walletScansPerDay: 0,
   alertHistoryDays: 30,
+  radar: false,
 };
 const PRO: Entitlements = {
   analysesPerDay: null,
@@ -35,6 +36,7 @@ const PRO: Entitlements = {
   pushAlerts: true,
   walletScansPerDay: 20,
   alertHistoryDays: 90,
+  radar: true,
 };
 
 describe('plans et prix', () => {

@@ -28,6 +28,13 @@ const LOCK_CODES: Readonly<Record<string, AdminLockReason>> = {
   ADMIN_SESSION_EXPIRED: 'expired',
 };
 
+/**
+ * Priorité des motifs quand plusieurs 403 arrivent avant la saisie du code (requêtes admin parallèles) :
+ * le serveur répond `ADMIN_SESSION_EXPIRED` à la première, remet la session à zéro, puis `ADMIN_2FA_REQUIRED`
+ * aux suivantes. Un motif plus faible ne remplace jamais un motif déjà posé : activation > expirée > code requis.
+ */
+const LOCK_PRIORITY: Readonly<Record<AdminLockReason, number>> = { required: 1, expired: 2, enrollment: 3 };
+
 /** Seuil sous lequel l'écran signale qu'il reste peu de codes de secours. */
 export const ADMIN_RECOVERY_CODES_LOW = 3;
 
@@ -55,6 +62,8 @@ export class AdminSessionStore {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pendingCodes: AdminRecoveryCodes | null = null;
   private userId: string | null = null;
+  /** Motif de la redirection vers l'écran de sécurité en cours (le temps que `router.url` change). */
+  private pendingNavigation: AdminLockReason | null = null;
 
   readonly state = this.currentState.asReadonly();
   readonly status = this.currentStatus.asReadonly();
@@ -141,8 +150,14 @@ export class AdminSessionStore {
     return true;
   }
 
-  /** Verrouille l'espace admin (403 serveur ou minuteur d'inactivité côté front). */
-  lock(reason: AdminLockReason): void {
+  /**
+   * Verrouille l'espace admin (403 serveur ou minuteur d'inactivité côté front). Tant que le code n'a pas été
+   * re-saisi, le motif ne peut que monter en priorité (`LOCK_PRIORITY`) : une réponse concurrente
+   * `ADMIN_2FA_REQUIRED` ne rétrograde pas « expirée » et ne relance pas de navigation sans `motif=expiree`.
+   */
+  lock(requested: AdminLockReason): void {
+    const previous = this.currentLock();
+    const reason = previous && LOCK_PRIORITY[previous] >= LOCK_PRIORITY[requested] ? previous : requested;
     const status = this.currentStatus();
     if (status) {
       this.currentStatus.set({
@@ -158,14 +173,34 @@ export class AdminSessionStore {
     this.disarm();
     this.resetData();
     const current = this.router.url;
-    if (isAdminSecurityPath(current)) return;
-    if (reason === 'enrollment') {
-      void this.router.navigateByUrl(ADMIN_PATHS.enrollment);
+    if (isAdminSecurityPath(current)) {
+      // Écran du code déjà affiché pour « code requis » et la session s'avère expirée : le motif rejoint l'URL.
+      const onVerify = (current.split(/[?#]/, 1)[0] ?? '') === ADMIN_PATHS.verify;
+      if (onVerify && reason === 'expired' && previous !== 'expired' && !this.pendingNavigation) {
+        void this.router.navigate([ADMIN_PATHS.verify], {
+          queryParams: { motif: ADMIN_EXPIRED_REASON },
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+        });
+      }
       return;
     }
-    void this.router.navigate([ADMIN_PATHS.verify], {
-      queryParams: { retour: safeAdminReturn(current), motif: reason === 'expired' ? ADMIN_EXPIRED_REASON : null },
-    });
+    // Redirection déjà en route pour ce motif (ou un plus fort) : une seule navigation.
+    if (this.pendingNavigation && LOCK_PRIORITY[this.pendingNavigation] >= LOCK_PRIORITY[reason]) return;
+    const upgrade = this.pendingNavigation !== null;
+    this.pendingNavigation = reason;
+    const navigation =
+      reason === 'enrollment'
+        ? this.router.navigateByUrl(ADMIN_PATHS.enrollment, { replaceUrl: upgrade })
+        : this.router.navigate([ADMIN_PATHS.verify], {
+            queryParams: { retour: safeAdminReturn(current), motif: reason === 'expired' ? ADMIN_EXPIRED_REASON : null },
+            replaceUrl: upgrade,
+          });
+    void navigation
+      .catch(() => false)
+      .finally(() => {
+        if (this.pendingNavigation === reason) this.pendingNavigation = null;
+      });
   }
 
   /** Affiche la page 404 standard sans changer l'URL (compte non admin ou rôle retiré). */
@@ -209,6 +244,7 @@ export class AdminSessionStore {
     this.pendingCodes = null;
     this.currentStatus.set(null);
     this.currentLock.set(null);
+    this.pendingNavigation = null;
     this.currentState.set('idle');
     this.resetData();
   }

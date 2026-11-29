@@ -42,3 +42,7 @@ b76ed83b5cbcf0f199de7f23ace202287e68355e:tools/env/env-tool.test.mjs:generic-api
 6644a0478a73cf5159522ae6892d39f2c7ba18b3:libs/api/solana/src/fixtures/dexscreener/radar-profiles.json:generic-api-key:185
 6644a0478a73cf5159522ae6892d39f2c7ba18b3:libs/api/solana/src/fixtures/dexscreener/radar-profiles.json:generic-api-key:191
 f688b2a205d0eef2553f9b5577853963a36773f3:libs/bench/engine/src/ported/http_client.spec.ts:generic-api-key:12
+# Relevés le 2026-11-29 (job CI « scan de secrets », PR #6), relus : clé RugCheck factice d'un test (« abcdef0123… »,
+# remplacée depuis par une valeur construite à l'exécution, 40e6cdd) et sa citation dans le rapport de relecture (reformulé).
+2108aadd0a9fa484650a3eeb7c638929ebb80208:libs/api/solana/src/lib/config.spec.ts:generic-api-key:73
+5b91304ee15c5bc340b76a048d5dfaec59c92975:docs/REVIEW.md:generic-api-key:9

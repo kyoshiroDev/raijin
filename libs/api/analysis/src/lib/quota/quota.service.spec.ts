@@ -119,6 +119,16 @@ describe('QuotaService : politique', () => {
     expect((await service.resolvePolicy({ kind: 'anonymous', ip: null })).limit).toBe(7);
   });
 
+  it('Telegram non lié : sujet telegram, BOT_UNLINKED_ANALYSES_PER_DAY (5 par défaut, configurable), sans lecture en base', async () => {
+    const { service, prisma } = setup();
+    const policy = await service.resolvePolicy({ kind: 'telegram', telegramUserId: '123456789' });
+    expect(policy).toMatchObject({ subject: 'telegram', userId: null, ipHash: null, telegramUserId: '123456789', plan: null, limit: 5 });
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    const custom = setup(new MemoryKeyValueStore(), { BOT_UNLINKED_ANALYSES_PER_DAY: '2' });
+    expect((await custom.service.resolvePolicy({ kind: 'telegram', telegramUserId: '42' })).limit).toBe(2);
+    await expect(service.resolvePolicy({ kind: 'telegram', telegramUserId: '0 OR 1=1' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
   it('compte supprimé entre-temps : session expirée', async () => {
     const { service, prisma } = setup();
     prisma.user.findUnique.mockResolvedValueOnce(null);
@@ -148,6 +158,24 @@ describe('QuotaService : réservation et remboursement', () => {
     const { text, values } = sqlOf(prisma.sql.mock.calls[0]);
     expect(text).toMatch(/ON CONFLICT \("userId", "kind", "day"\)/);
     expect(values).toEqual(expect.arrayContaining([USER_ID, 5]));
+  });
+
+  it('Telegram : conflit sur (telegramUserId, kind, day), identifiant en BigInt, marque par sujet t:, info sujet telegram', async () => {
+    const { service, prisma, store } = setup();
+    const telegram: QuotaPolicy = { kind: 'analysis', subject: 'telegram', userId: null, ipHash: null, telegramUserId: '987654321', plan: null, limit: 5 };
+    prisma.sql.mockResolvedValueOnce([{ count: 5 }]);
+    const reservation = await service.reserve(telegram, MINT);
+    const { text, values } = sqlOf(prisma.sql.mock.calls[0]);
+    expect(text).toMatch(/"telegramUserId"/);
+    expect(text).toMatch(/ON CONFLICT \("telegramUserId", "kind", "day"\)/);
+    expect(values).toEqual(expect.arrayContaining([BigInt(987654321), 'analysis', 5]));
+    await expect(store.get(`quota:seen:analysis:t:987654321:${MINT}`)).resolves.toBe('1');
+    const info = await service.info(telegram, reservation.used);
+    expect(quotaInfoSchema.parse(info)).toMatchObject({ subject: 'telegram', limit: 5, remaining: 0 });
+    prisma.sql.mockResolvedValueOnce([]);
+    await expect(service.reserve(telegram, 'So11111111111111111111111111111111111111112')).rejects.toMatchObject({ code: 'QUOTA_EXCEEDED' });
+    await service.refund(reservation);
+    expect(sqlOf(prisma.$executeRaw.mock.calls[0] as unknown[]).values).toEqual(expect.arrayContaining([BigInt(987654321)]));
   });
 
   it('limite atteinte : 429 QUOTA_EXCEEDED, marque anti-double-comptage retirée', async () => {

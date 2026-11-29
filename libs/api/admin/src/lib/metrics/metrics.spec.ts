@@ -1,9 +1,9 @@
 import { testConfig } from '@raijin/api-core';
 import type { Mailer } from '@raijin/api-notifications';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { MemoryAdminStore, cached } from '../common/admin-store';
 import { addDays, rangeDays, resolveRange } from '../common/range';
-import { countMailer, DailyCounters, RequestMetricsInterceptor, dailyCounterKey, isAnalysisRequest } from './daily-counters';
+import { countMailer, DailyCounters, RequestMetricsInterceptor, dailyCounterKey, isAnalysisRequest, isRadarAccessRequest } from './daily-counters';
 import { MetricsAggregateJob } from './metrics-aggregate.job';
 import { MetricsCalculator, mrrCents } from './metrics-calculator';
 import { MetricsReader } from './metrics-reader';
@@ -41,7 +41,9 @@ describe('Compteurs techniques journaliers', () => {
     response.statusCode = 503;
     listeners['finish']?.();
     await new Promise((resolve) => setImmediate(resolve));
-    expect(await counters.read('2026-11-22')).toEqual({ api_requests: 1, api_errors_5xx: 1, emails_sent: 0, emails_failed: 0, analyses_failed: 0 });
+    expect(await counters.read('2026-11-22')).toEqual({
+      api_requests: 1, api_errors_5xx: 1, emails_sent: 0, emails_failed: 0, analyses_failed: 0, radar_views: 0, radar_teaser_views: 0,
+    });
     expect(dailyCounterKey('2026-11-22')).toBe('admin:counters:2026-11-22');
   });
 
@@ -68,6 +70,34 @@ describe('Compteurs techniques journaliers', () => {
     expect(isAnalysisRequest({ method: 'POST', route: { path: '/api/v1/admin/analyses-x' } })).toBe(false);
     expect(isAnalysisRequest({ method: 'POST' })).toBe(false);
     expect(isAnalysisRequest(undefined)).toBe(false);
+  });
+
+  it('vues du radar : GET /radar/access réussi, accroche Pro comptée à part, rien d’autre', async () => {
+    const store = new MemoryAdminStore();
+    const counters = new DailyCounters(store);
+    counters.now = () => NOW;
+    const interceptor = new RequestMetricsInterceptor(counters);
+    const call = (method: string, path: string, body: unknown, fail = false) => {
+      const response = { statusCode: 200, once: () => undefined };
+      const context = { getType: () => 'http', switchToHttp: () => ({ getResponse: () => response, getRequest: () => ({ method, route: { path } }) }) };
+      const handle = () => (fail ? throwError(() => new Error('x')) : of(body));
+      return new Promise((resolve) => interceptor.intercept(context as never, { handle }).subscribe({ complete: () => resolve(null), error: () => resolve(null) }));
+    };
+    await call('GET', '/api/v1/radar/access', { allowed: true, windowHours: 24 });
+    await call('GET', '/api/v1/radar/access', { allowed: false, windowHours: 24 });
+    await call('GET', '/api/v1/radar/access', { allowed: false });
+    await call('GET', '/api/v1/radar/access', null, true);
+    await call('GET', '/api/v1/radar/access', 'inattendu');
+    await call('GET', '/api/v1/radar', { items: [] });
+    await call('POST', '/api/v1/radar/access', { allowed: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(await counters.read('2026-11-22')).toMatchObject({ api_requests: 7, radar_views: 3, radar_teaser_views: 2 });
+    // Le compteur ne garde que des nombres : ni utilisateur, ni mint, ni chemin.
+    const [hash] = await store.readHashes([dailyCounterKey('2026-11-22')]);
+    expect(Object.keys(hash ?? {}).sort()).toEqual(['api_requests', 'radar_teaser_views', 'radar_views']);
+    expect(isRadarAccessRequest({ method: 'GET', route: { path: '/radar/access' } })).toBe(true);
+    expect(isRadarAccessRequest({ method: 'GET', route: { path: '/radar/accessible' } })).toBe(false);
+    expect(isRadarAccessRequest(undefined)).toBe(false);
   });
 
   it('e-mails envoyés / en échec par décoration du Mailer (une seule fois), erreur relancée', async () => {
@@ -137,6 +167,14 @@ describe('MetricsCalculator : analyses partielles et échecs complets', () => {
     expect(metrics.get('mrr_cents')).toBe(2 * 990 + 825);
     expect(metrics.get('analysis_duration_avg_ms')).toBe(812);
     expect(metrics.get('checks_unavailable.helius')).toBe(2);
+  });
+
+  it('vues du radar reprises des compteurs du jour (absentes si les compteurs sont illisibles)', async () => {
+    const counters = { api_requests: 1, api_errors_5xx: 0, emails_sent: 0, emails_failed: 0, analyses_failed: 0, radar_views: 12, radar_teaser_views: 5 };
+    const metrics = await calculatorKit(DAY_ROW, counters).compute('2026-11-21', NOW);
+    expect(metrics.get('radar_views')).toBe(12);
+    expect(metrics.get('radar_teaser_views')).toBe(5);
+    expect((await calculatorKit(DAY_ROW, null).compute('2026-11-21', NOW)).has('radar_views')).toBe(false);
   });
 
   it('compteurs illisibles ou expirés (> 7 jours) : échecs complets non mesurés, partiels toujours calculés', async () => {

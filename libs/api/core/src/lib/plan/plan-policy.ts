@@ -1,4 +1,6 @@
 import {
+  BOT_FREE_ALERT_DELAY_SECONDS,
+  PUBLIC_PLAN_CATALOG,
   TRIAL_INELIGIBLE_NOTICE,
   trialDaysRemaining,
   type Entitlements,
@@ -6,6 +8,7 @@ import {
   type PlanSource,
   type TrialDetails,
   type TrialStatus,
+  withRadarAvailability,
 } from '@raijin/shared-contracts';
 import type { AppConfig } from '../config/app-config';
 
@@ -53,6 +56,11 @@ export interface PlanPolicyLimits {
   readonly subscription: Entitlements;
   /** Pro offert par un admin : mêmes droits que l'abonnement Pro. */
   readonly gift: Entitlements;
+  /**
+   * Retard des alertes Telegram par origine du plan, en secondes (docs/BOT.md §7, décision D4) : règle
+   * **serveur** seulement, volontairement absente de `entitlementsSchema` (aucun droit public ajouté).
+   */
+  readonly telegramAlertDelaySeconds: Readonly<Record<PlanSource, number>>;
 }
 
 export interface PlanPolicy {
@@ -64,35 +72,74 @@ export interface PlanPolicy {
   readonly trialActive: boolean;
   readonly emailVerified: boolean;
   readonly entitlements: Entitlements;
+  /** Retard des alertes Telegram (s) : Gratuit = `BOT_FREE_ALERT_DELAY_SECONDS` (configurable), sinon 0. */
+  readonly telegramAlertDelaySeconds: number;
 }
 
+/**
+ * Retard Gratuit des alertes Telegram, lu dans `config.bot.freeAlertDelaySeconds` (variable
+ * `BOT_FREE_ALERT_DELAY_SECONDS`, validée par la configuration du bot) ; absent ou invalide = valeur du contrat.
+ */
+function freeTelegramAlertDelaySeconds(config: AppConfig): number {
+  const bot = (config as AppConfig & { readonly bot?: { readonly freeAlertDelaySeconds?: number } }).bot;
+  const value = bot?.freeAlertDelaySeconds;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : BOT_FREE_ALERT_DELAY_SECONDS;
+}
+
+/**
+ * Droits par origine du plan. Le radar suit le catalogue ET le drapeau du serveur (`config.radar.enabled`, décision
+ * D3) via `withRadarAvailability`, seule règle de combinaison : `GET billing/plans`, la session et les gardes suivent.
+ */
 export function planPolicyLimits(config: AppConfig): PlanPolicyLimits {
-  const subscription: Entitlements = {
-    analysesPerDay: null,
-    maxActiveWatches: config.watch.proLimit,
-    pushAlerts: true,
-    walletScansPerDay: config.wallet.dailyLimitPro,
-    alertHistoryDays: config.watch.proAlertHistoryDays,
-  };
-  return {
-    anonAnalysesPerDay: config.analysis.anonDailyLimit,
-    free: {
-      analysesPerDay: config.analysis.freeDailyLimit,
-      maxActiveWatches: config.watch.freeLimit,
-      pushAlerts: false,
-      walletScansPerDay: 0,
-      alertHistoryDays: config.watch.freeAlertHistoryDays,
-    },
-    trial: {
-      analysesPerDay: config.analysis.trialDailyLimit,
+  const radarOpen = config.radar.enabled;
+  const subscription: Entitlements = withRadarAvailability(
+    {
+      analysesPerDay: null,
       maxActiveWatches: config.watch.proLimit,
       pushAlerts: true,
-      walletScansPerDay: config.wallet.dailyLimitTrial,
+      walletScansPerDay: config.wallet.dailyLimitPro,
       alertHistoryDays: config.watch.proAlertHistoryDays,
+      radar: PUBLIC_PLAN_CATALOG.pro.entitlements.radar,
     },
+    radarOpen,
+  );
+  return {
+    anonAnalysesPerDay: config.analysis.anonDailyLimit,
+    free: withRadarAvailability(
+      {
+        analysesPerDay: config.analysis.freeDailyLimit,
+        maxActiveWatches: config.watch.freeLimit,
+        pushAlerts: false,
+        walletScansPerDay: 0,
+        alertHistoryDays: config.watch.freeAlertHistoryDays,
+        radar: PUBLIC_PLAN_CATALOG.free.entitlements.radar,
+      },
+      radarOpen,
+    ),
+    trial: withRadarAvailability(
+      {
+        analysesPerDay: config.analysis.trialDailyLimit,
+        maxActiveWatches: config.watch.proLimit,
+        pushAlerts: true,
+        walletScansPerDay: config.wallet.dailyLimitTrial,
+        alertHistoryDays: config.watch.proAlertHistoryDays,
+        radar: PUBLIC_PLAN_CATALOG.trial.entitlements.radar,
+      },
+      radarOpen,
+    ),
     subscription,
+    // Pro offert : mêmes droits que l'abonnement (drapeau du radar déjà appliqué).
     gift: subscription,
+    telegramAlertDelaySeconds: { free: freeTelegramAlertDelaySeconds(config), trial: 0, subscription: 0, gift: 0 },
   };
+}
+
+/**
+ * Accès au radar (v1.1, docs/RADAR.md) : uniquement le droit `radar` de la politique (Pro, essai actif, Pro
+ * offert) ; visiteur anonyme (`null`) = non. Aucune autre règle ici : le plan reste décidé par `resolvePlanPolicy`.
+ */
+export function hasRadarAccess(policy: Pick<PlanPolicy, 'entitlements'> | null): boolean {
+  return policy?.entitlements.radar === true;
 }
 
 /** Essai actif ⇔ `ACTIVE` et échéance strictement future : les droits s'arrêtent à la seconde (le job peut être en retard). */
@@ -117,7 +164,23 @@ export function resolvePlanPolicy(row: PlanPolicyRow, limits: PlanPolicyLimits, 
     trialActive,
     emailVerified: row.emailVerifiedAt !== null && row.emailVerifiedAt !== undefined,
     entitlements: limits[source],
+    telegramAlertDelaySeconds: limits.telegramAlertDelaySeconds[source],
   };
+}
+
+/** Livraison Telegram d'une alerte : disponible à `createdAt + délai du plan` ; `delayed` = message « Pro plus tôt ». */
+export interface TelegramAlertSchedule {
+  readonly availableAt: Date;
+  readonly delayed: boolean;
+}
+
+/**
+ * Planification d'une `TelegramAlertDelivery` (docs/BOT.md §7) depuis la politique **relue au moment de la
+ * création de l'alerte** : Gratuit retardé, Pro / essai actif / Pro offert immédiats.
+ */
+export function telegramAlertSchedule(policy: Pick<PlanPolicy, 'telegramAlertDelaySeconds'>, alertCreatedAt: Date): TelegramAlertSchedule {
+  const delayMs = policy.telegramAlertDelaySeconds * 1_000;
+  return { availableAt: new Date(alertCreatedAt.getTime() + delayMs), delayed: delayMs > 0 };
 }
 
 const TRIAL_STATUS: Readonly<Record<TrialStatusRow, TrialStatus>> = {

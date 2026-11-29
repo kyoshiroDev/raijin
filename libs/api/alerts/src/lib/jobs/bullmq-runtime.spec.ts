@@ -57,13 +57,13 @@ function setup(env: Record<string, string> = {}) {
 }
 
 describe('BullJobQueue', () => {
-  it('5 files et workers (préfixe, concurrence), planifications persistantes', async () => {
+  it('6 files et workers (préfixe, concurrence), planifications persistantes', async () => {
     const { queue, moduleRef, start } = setup({ BULLMQ_PREFIX: 'raijin-test' });
     await start();
     expect(moduleRef.get).toHaveBeenCalledWith(JobHandlers, { strict: false });
     expect(moduleRef.get).toHaveBeenCalledWith(JobRegistry, { strict: false });
-    expect(queues.map((entry) => entry.name)).toEqual(['watch', 'watch-holders', 'watch-full', 'notify', 'maintenance']);
-    expect(workers.map((worker) => worker.options['concurrency'])).toEqual([1, 2, 1, 4, 1]);
+    expect(queues.map((entry) => entry.name)).toEqual(['watch', 'watch-holders', 'watch-full', 'notify', 'maintenance', 'radar']);
+    expect(workers.map((worker) => worker.options['concurrency'])).toEqual([1, 2, 1, 4, 1, 1]);
     expect(queues[0]?.options['prefix']).toBe('raijin-test');
     const watch = queues[0];
     const maintenance = queues[4];
@@ -73,6 +73,17 @@ describe('BullJobQueue', () => {
     expect(maintenance?.upsertJobScheduler).toHaveBeenCalledWith('trial-tick', { pattern: '5 * * * *', tz: 'UTC' }, { name: 'trial-tick', data: {} });
     await queue.onApplicationShutdown();
     expect(workers.every((worker) => worker.close.mock.calls.length === 1)).toBe(true);
+  });
+
+  it('job déclaré à période fixe (`everyMs`) ; job déclaré sans planification : planification persistante retirée', async () => {
+    const { start, registry } = setup();
+    registry.register({ name: 'radar-check', queue: 'radar', handler: async () => ({}), scheduler: { everyMs: 60_000 } });
+    registry.register({ name: 'radar-discover', queue: 'radar', handler: async () => ({}) });
+    await start();
+    const radar = queues[5];
+    expect(radar?.upsertJobScheduler).toHaveBeenCalledWith('radar-check', { every: 60_000 }, { name: 'radar-check', data: {} });
+    expect(radar?.removeJobScheduler).toHaveBeenCalledWith('radar-discover');
+    expect(radar?.upsertJobScheduler).not.toHaveBeenCalledWith('radar-discover', expect.anything(), expect.anything());
   });
 
   it('JOBS_TEST_TRIGGER=1 : planifications retirées', async () => {

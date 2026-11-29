@@ -94,7 +94,37 @@ sources (UTM, `rj_ref`, `rj_lp`) par l'écran Acquisition de l'admin. Dans GA4, 
 `cta_essai_clic` sont marqués comme événements clés. Le Measurement Protocol est écarté (il exigerait un secret et un
 identifiant GA transmis à l'app).
 
-## 6. Fichiers
+## 6. Bot Telegram (mesures internes, sans GA4)
+
+Le bot (`apps/bot`) n'envoie rien à Google : ses mesures sont des `ProductEvent` écrits par l'API, **sans identifiant
+Telegram** (ni utilisateur, ni chat) ni contenu de message. Schémas : `libs/shared/contracts/src/lib/bot/events.ts`.
+
+| Événement | Écrit par | Propriétés |
+|---|---|---|
+| `bot_start` | bot (`POST internal/bot/events`) | `payload` (`none`, `link`, `ref`, `other`), `lang` |
+| `bot_scan` | API (`POST internal/bot/scans`) | `chatKind` (`private`, `group`), `trigger`, `linked`, `verdict` (`null` = refusée), `outcome` |
+| `bot_group_added`, `bot_group_removed` | bot | aucune |
+| `bot_link` | API (liaison réussie) | aucune |
+| `bot_click_full_analysis` | API (`/t/<mint>` avec `utm_source=telegram&utm_medium=bot`) | `chatKind` |
+| `bot_pro_click` | API (`GET /api/v1/go/pro?c=`) | `chatKind` |
+
+Carte « Telegram » de l'écran **Produit** de l'admin : `GET /api/v1/admin/telegram?days=<7|30|90>` →
+`AdminTelegramStats` (`libs/shared/contracts/src/lib/bot/admin.ts`), garde admin + 2FA comme les autres routes, cache
+5 min, période suivant celle de l'écran (« Aujourd'hui » → 7 jours). Calcul : `libs/api/admin/src/lib/telegram/`
+(`computeTelegramStats`, fonction pure testée sur fixtures).
+
+- **Utilisateurs actifs** : `TelegramAccount.lastSeenAt` dans la période.
+- **Groupes où le bot est présent** : `TelegramChat` de type `group`/`supergroup` au statut `member` (instantané).
+  Les analyses ne portent pas l'identifiant du chat (`botScanRequestSchema` sans `chatId`) : « groupes ayant servi une
+  analyse sur la période » n'est **pas mesurable** en v1.1.
+- **Comptes liés** : `TelegramAccount.userId` non nul (instantané).
+- **Analyses par jour, privé / groupe, part privée** : `bot_scan` d'issue `ok` ou `degraded`, par jour UTC.
+- **Clics** : `bot_click_full_analysis`, `bot_pro_click` sur la période.
+- **Essais et Pro venus du bot** : essais commencés (`User.trialStartedAt`) et premiers abonnements (`Subscription`)
+  de la période pour lesquels `isBotAttributedConversion` (`@raijin/api-core`) est vrai : `utm_source=telegram` à la
+  première visite, ou compte Telegram lié avant la conversion.
+
+## 7. Fichiers
 
 - `apps/landing/src/lib/analytics/` : `constants.ts`, `cookies.ts`, `consent.ts`, `ga4.ts`, `track.ts`,
   `attribution.ts`, `banner.ts`, `boot.ts`, `index.ts` (API publique) ; tests `*.spec.ts` (jsdom).

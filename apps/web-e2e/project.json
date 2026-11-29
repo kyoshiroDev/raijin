@@ -80,7 +80,8 @@
           "TRUST_PROXY": "1",
           "CORS_ORIGINS": "http://127.0.0.1:4310,http://localhost:4310",
           "WEB_INDEX_HTML_PATH": "dist/apps/web/browser/index.html",
-          "RATE_LIMIT_PER_MINUTE": "10000"
+          "RATE_LIMIT_PER_MINUTE": "10000",
+          "RADAR_ENABLED": "1"
         }
       }
     },
@@ -92,7 +93,8 @@
         "command": "../../node_modules/.bin/astro build --outDir ../../dist/apps/landing-lighthouse",
         "env": {
           "GA4_MEASUREMENT_ID": "G-E2ETEST01",
-          "APP_URL": "http://127.0.0.1:4310"
+          "APP_URL": "http://127.0.0.1:4310",
+          "RADAR_ENABLED": "1"
         }
       }
     },
@@ -122,5 +124,6 @@
   },
   "// implicitDependencies": "landing : consentement, GA4 et attribution testés sur le build Astro servi par scripts/serve-landing.mjs (phase 6 bis) ; une modification de la landing rend web-e2e affecté.",
   "// e2e": "Le plugin @nx/playwright passe parallelism à false quand webServer est un tableau (API + web) ; or e2e dépend du serveur continu web:serve, ce que Nx refuse sans parallélisme. Valeur d'origine rétablie (les deux serveurs ont des ports fixes et reuseExistingServer). Entrées : celles inférées, plus E2E_LOT et E2E_SHARD (lot et part de la matrice CI, lus par playwright.config.mts) pour que le cache Nx ne rejoue jamais le résultat d'un autre lot.",
+  "// radar": "Décision D3 : seule RADAR_ENABLED=1 ouvre le radar. Lighthouse (API de mesure et build-landing-lighthouse) et serve-api-fixtures tournent radar ouvert (/radar mesuré avec son écran, /tarifs avec la ligne radar) ; la landing sans la variable est vérifiée par landing:test (dist.spec.ts) et par les builds de test de playwright.config.mts.",
   "// lighthouse": "Lighthouse mobile (phases 3 et 7) : dépend seulement des builds (web, api, build-landing-lighthouse : build statique dans dist/apps/landing-lighthouse avec un identifiant GA4 factice, bannière de consentement rendue). scripts/lighthouse.mjs démarre lui-même le build de production de l'app (serve-prod.mjs, port 4310), l'API en mode fixtures (dist/apps/api/main.js, port 3100, même environnement que serve-api-fixtures ; refus si une autre API écoute déjà sur ce port, sauf --reuse-api) et la landing (serve-landing.mjs, port 4332), puis les arrête à sa sortie : plus de tâches continues dont l'arrêt par Nx en fin de mesure était compté comme un échec (run 45649168634). Code de sortie = celui du script (0 si tout ≥ 95, 1 sinon ou erreur de mesure, 124 au délai global). Options : --args=\"--runs 3 --phase phase-7 --pages all|app|landing\". Résumé dans docs/lighthouse/<phase>/, rapports complets dans dist/lighthouse/."
 }

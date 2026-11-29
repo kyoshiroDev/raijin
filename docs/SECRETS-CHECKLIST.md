@@ -10,6 +10,7 @@ Les noms de variables suivent `docs/ENV.md`.
 |---|---|---|---|---|
 | `HELIUS_API_KEY` | Helius | https://dashboard.helius.dev → API Keys → ligne **« raijin-api »** → bouton copier de la colonne « API Key » | apps/api (serveur uniquement) | [x] |
 | `BENCH_HELIUS_API_KEY` (nom proposé, à ajouter à `docs/ENV.md`) | Helius | https://dashboard.helius.dev → API Keys → ligne **« raijin-banc-de-test »** → bouton copier de la colonne « API Key » | apps/raijin-banc-de-test-api (serveur uniquement) | [x] |
+| `RUGCHECK_API_KEY` (facultative) | RugCheck via FluxRPC | https://fluxrpc.com → section **RugCheck** → créer une clé (doc : https://fluxrpc.com/docs/rugcheck) → copier dans `.env` (local), `.env.dev` / `.env.prod` ; sur le VPS : `env/.env.api`. Vide = API publique sans clé | apps/api (serveur uniquement : analyse et radar) | [ ] |
 | `RESEND_API_KEY` | Resend | https://resend.com/api-keys — service pas encore créé | apps/api | [ ] |
 | `STRIPE_SECRET_KEY` | Stripe (test) | Compte « Raijin Shield » (`acct_1UgBFZ2YwXqnyasm`), mode test : **Développeurs → Clés API** (https://dashboard.stripe.com/test/apikeys) → « Clé secrète » `sk_test_…` → Révéler → copier. Même valeur pour `.env` local, `infra/.env.api` (prod en mode test) et `/srv/raijin/dev/env/.env.api` (dev). Avec `BILLING_PROVIDER=stripe`, `STRIPE_PRICE_PRO_MONTHLY=price_1UgBZn2YwXqnyasmXAyAAFMi`, `STRIPE_PRICE_PRO_YEARLY=price_1UgBZm2YwXqnyasm2VcbmJSo` (identifiants publics) | apps/api | [x] |
 | `STRIPE_WEBHOOK_SECRET` (prod, mode test) | Stripe (test) | https://dashboard.stripe.com/test/workbench/webhooks → destination **« raijin-prod »** (`we_1UgBqL2YwXqnyasmipMpIZPq`) → « Clé secrète de signature » `whsec_…` → icône œil (Révéler) → copier dans `infra/.env.api` | apps/api (prod) | [x] |
@@ -17,6 +18,7 @@ Les noms de variables suivent `docs/ENV.md`.
 | `STRIPE_SECRET_KEY` (prod, **mode réel**) | Stripe (live) | Compte « Raijin Shield » (`acct_1UgBFZ2YwXqnyasm`) **en mode réel** (pas d'« Environnement de test » dans le menu du compte) : **Développeurs → Clés API** (https://dashboard.stripe.com/apikeys) → « Clé secrète » `sk_live_…` → Révéler → copier dans **`.env.prod`** / `infra/.env.api` du VPS uniquement (jamais en local ni en dev). Avec `BILLING_PROVIDER=stripe`, `STRIPE_PRICE_PRO_MONTHLY=price_1UgWcs2YwXqnyasmSKwpoJjc`, `STRIPE_PRICE_PRO_YEARLY=price_1UgWcs2YwXqnyasmNuGGq49M` (identifiants publics, mode réel) | apps/api (prod) | [x] |
 | `STRIPE_WEBHOOK_SECRET` (prod, **mode réel**) | Stripe (live) | https://dashboard.stripe.com/workbench/webhooks (mode réel) → destination **« raijin-prod-live »** (`we_1UgWt72YwXqnyasmx8K9qxCQ`) → « Clé secrète de signature » `whsec_…` → icône œil (Révéler) → copier dans **`.env.prod`** / `infra/.env.api` (remplace le secret de « raijin-prod » test) | apps/api (prod) | [x] |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Google Cloud | https://console.cloud.google.com/iam-admin/serviceaccounts?authuser=4&project=raijin-admin → `raijin-admin-reader@raijin-admin.iam.gserviceaccount.com` → onglet Clés → Ajouter une clé → Créer une clé → JSON → Créer (clé créée et collée en base64 par l'utilisateur le 2026-11-26) | apps/api (admin-analytics) | [x] |
+| `TELEGRAM_BOT_TOKEN` | Telegram (@BotFather) | Dans Telegram : https://t.me/BotFather → `/newbot` (nom « Raijin Shield », identifiant `RaijinShieldBot`) → message de BotFather « Use this token to access the HTTP API » ; plus tard : `/mybots` → ton bot → **API Token**. Service pas encore créé (docs/BOT.md §12). VPS : section « Bot Telegram » de `infra/.env` (ou `/srv/raijin/<env>/env/.env`, docs/DEPLOY.md A16) ; **un bot distinct pour le dev** (ex. `RaijinShieldDevBot`), jamais le token de la prod | apps/bot uniquement | [ ] |
 | `SENTRY_DSN_API` / `SENTRY_DSN_WEB` | Sentry | https://sentry.io/settings/projects/ → projet → Client Keys (DSN) — service pas encore créé | apps/api / apps/web | [ ] |
 
 ## Secrets générés localement (aucun service)
@@ -27,6 +29,10 @@ Les noms de variables suivent `docs/ENV.md`.
 | `JWT_ACCESS_SECRET` | `openssl rand -base64 48` | apps/api | [ ] |
 | `COOKIE_SECRET` | `openssl rand -base64 32` | apps/api | [ ] |
 | `TOTP_ENCRYPTION_KEY` | `openssl rand -base64 32` | apps/api | [ ] |
+| `TELEGRAM_WEBHOOK_SECRET` | `openssl rand -hex 32` (caractères autorisés par Telegram : A-Z a-z 0-9 _ -) | apps/bot (envoyé à Telegram par `setWebhook` au démarrage du bot, vérifié à chaque webhook) ; VPS : `infra/.env` (section « Bot Telegram ») | [ ] |
+| `BOT_SERVICE_TOKEN` | `openssl rand -hex 32` — **même valeur** dans l'env de apps/api et de apps/bot | apps/api + apps/bot (routes internes) ; VPS : `infra/.env.api` **et** `infra/.env` (comparés par `deploy.sh --bot` et `release.sh`) | [ ] |
+| `BOT_LOG_SALT` | `openssl rand -hex 32` | apps/bot (hachage des chat id dans les journaux) ; VPS : `infra/.env` (section « Bot Telegram ») | [ ] |
+| `REDIS_BOT_PASSWORD` | `openssl rand -hex 32` (dans `infra/.env`, différent de `REDIS_PASSWORD` et de `REDIS_BENCH_PASSWORD` ; une valeur propre au dev) | raijin-redis (utilisateur ACL raijin-bot) + raijin-bot (URL imposée par le compose) | [ ] |
 | `VAPID_PRIVATE_KEY` (+ `VAPID_PUBLIC_KEY`) | `npx web-push generate-vapid-keys` | apps/api | [ ] |
 | `IP_HASH_SECRET` | `openssl rand -base64 48` | apps/api (empreintes d'IP HMAC) | [ ] |
 

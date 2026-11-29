@@ -3,16 +3,18 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "projectType": "application",
   "implicitDependencies": [
-    "api"
+    "api",
+    "bot"
   ],
   "targets": {
     "e2e": {
-      "command": "jest --passWithNoTests",
+      "command": "jest --passWithNoTests --runInBand",
       "outputs": [
         "{workspaceRoot}/coverage/{e2eProjectRoot}"
       ],
       "dependsOn": [
-        "api:build"
+        "api:build",
+        "bot:build"
       ],
       "options": {
         "cwd": "apps/api-e2e",

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpStatus, Module, Post, Req } from '@nestjs/common';
+import { Body, type CanActivate, Controller, type ExecutionContext, Get, HttpStatus, Injectable, Module, Post, Req, UseGuards } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
@@ -28,11 +28,46 @@ class FakeHealthController {
   }
 }
 
+/** Jeton de service factice du bot (le vrai `BotServiceGuard` vit dans libs/api/bot : même contrat, Bearer exigé). */
+const FAKE_BOT_TOKEN = 'jeton-de-service-factice';
+
+@Injectable()
+class FakeBotServiceGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest<Request>();
+    if (req.headers.authorization !== `Bearer ${FAKE_BOT_TOKEN}`) throw new ApiException('UNAUTHORIZED', HttpStatus.UNAUTHORIZED);
+    return true;
+  }
+}
+
 @Controller('internal/bot')
+@UseGuards(FakeBotServiceGuard)
 class FakeBotInternalController {
+  @Get()
+  root() {
+    return { ok: true };
+  }
+
   @Get('ping')
   ping(@Req() req: Request) {
     return { ip: req.ip ?? null };
+  }
+}
+
+/** Route interne hors bot : jamais exemptée de l'en-tête secret. */
+@Controller('internal/billing')
+class FakeBillingInternalController {
+  @Get('ping')
+  ping() {
+    return { ok: true };
+  }
+}
+
+@Controller('internal')
+class FakeInternalController {
+  @Get('botx')
+  botx() {
+    return { ok: true };
   }
 }
 
@@ -79,7 +114,7 @@ class DemoController {
 
 async function createApp(env: Record<string, string> = {}): Promise<NestExpressApplication> {
   const config = testConfig({ RATE_LIMIT_AUTH_PER_MINUTE: '2', ...env });
-  @Module({ imports: [ApiCoreModule.forRoot(config)], controllers: [DemoController, FakeHealthController, FakeBotInternalController] })
+  @Module({ imports: [ApiCoreModule.forRoot(config)], controllers: [DemoController, FakeHealthController, FakeBotInternalController, FakeBillingInternalController, FakeInternalController] })
   class DemoModule {}
   const app = await NestFactory.create<NestExpressApplication>(DemoModule, { bodyParser: false, logger: false });
   setupApp(app, config);
@@ -259,11 +294,32 @@ describe('setupApp : en-tête secret de Traefik (EDGE_SHARED_SECRET, X-Raijin-Ed
     await request(app.getHttpServer()).get('/api/v1/healthx').expect(403);
   });
 
-  it('aucune exemption /api/v1/internal/bot/ (audit 5) : 403 sans en-tête, 200 avec le bon', async () => {
-    await request(app.getHttpServer()).get('/api/v1/internal/bot/ping').expect(403);
-    await request(app.getHttpServer()).get('/API/V1/INTERNAL/BOT/ping').expect(403);
-    await request(app.getHttpServer()).get('/api/v1/internal/bot/ping').set('X-Raijin-Edge', 'faux').expect(403);
-    await request(app.getHttpServer()).get('/api/v1/internal/bot/ping').set('x-raijin-edge', secret).expect(200);
+  it('internal/bot exempté (exact et préfixe) : sans en-tête, la requête atteint le garde du bot, qui exige son jeton', async () => {
+    const server = app.getHttpServer();
+    // Sans X-Raijin-Edge : pas de 403 du garde edge, mais 401 du garde du bot sans Bearer.
+    await request(server).get('/api/v1/internal/bot/ping').expect(401);
+    await request(server).get('/api/v1/internal/bot').expect(401);
+    await request(server).get('/API/V1/INTERNAL/BOT/ping').expect(401);
+    await request(server).get('/api/v1/internal/bot/ping').set('X-Raijin-Edge', 'faux').expect(401);
+    await request(server).get('/api/v1/internal/bot/ping').set('Authorization', 'Bearer faux').expect(401);
+    await request(server).get('/api/v1/internal/bot/ping').set('Authorization', `Bearer ${FAKE_BOT_TOKEN}`).expect(200);
+    await request(server).get('/api/v1/internal/bot').set('Authorization', `Bearer ${FAKE_BOT_TOKEN}`).expect(200);
+    // Exempté sans en-tête valide : X-Forwarded-For ignoré (IP = socket).
+    const res = await request(server)
+      .get('/api/v1/internal/bot/ping')
+      .set('Authorization', `Bearer ${FAKE_BOT_TOKEN}`)
+      .set('X-Forwarded-For', forwarded)
+      .expect(200);
+    expect(res.body.ip).not.toBe(forwarded);
+  });
+
+  it('les autres routes internes ne sont jamais exemptées : internal/billing et chemins voisins → 403 sans en-tête', async () => {
+    const server = app.getHttpServer();
+    await request(server).get('/api/v1/internal/billing/ping').expect(403);
+    await request(server).get('/API/V1/INTERNAL/BILLING/ping').expect(403);
+    await request(server).get('/api/v1/internal/botx').expect(403);
+    await request(server).get('/api/v1/internal/billing/ping').set('Authorization', `Bearer ${FAKE_BOT_TOKEN}`).expect(403);
+    await request(server).get('/api/v1/internal/billing/ping').set('x-raijin-edge', secret).expect(200);
   });
 
   it('sous-chemin de santé exempté, mais X-Forwarded-For ignoré sans en-tête valide', async () => {

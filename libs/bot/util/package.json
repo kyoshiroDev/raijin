@@ -1,0 +1,13 @@
+{
+  "name": "@raijin/bot-util",
+  "version": "0.0.1",
+  "private": true,
+  "type": "commonjs",
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "dependencies": {
+    "@raijin/shared-contracts": "*",
+    "@raijin/shared-util": "*",
+    "tslib": "^2.3.0"
+  }
+}

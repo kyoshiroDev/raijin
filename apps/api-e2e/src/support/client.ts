@@ -10,6 +10,9 @@ export class ApiClient {
   /** En-têtes ajoutés à chaque requête (ex. X-Forwarded-For : IP simulée, l'API de test fait confiance à 1 proxy). */
   readonly headers: Record<string, string> = {};
 
+  /** `baseURL` : autre instance de l'API (ex. radar coupé) ; par défaut celle du banc (`axios.defaults.baseURL`). */
+  constructor(readonly baseURL?: string) {}
+
   private store(res: AxiosResponse): void {
     const header = res.headers['set-cookie'] ?? [];
     for (const raw of header) {
@@ -32,6 +35,7 @@ export class ApiClient {
   async raw(path: string): Promise<AxiosResponse<Buffer>> {
     return axios.get<Buffer>(`/api/v1${path}`, {
       responseType: 'arraybuffer',
+      ...(this.baseURL ? { baseURL: this.baseURL } : {}),
       validateStatus: () => true,
       headers: { ...this.headers, Origin: ORIGIN },
     });
@@ -45,6 +49,7 @@ export class ApiClient {
     const res = await axios.request<T>({
       method,
       url: `/api/v1${path}`,
+      ...(this.baseURL ? { baseURL: this.baseURL } : {}),
       data,
       validateStatus: () => true,
       headers: {
@@ -80,7 +85,7 @@ export class ApiClient {
   }
 
   clone(): ApiClient {
-    const copy = new ApiClient();
+    const copy = new ApiClient(this.baseURL);
     Object.assign(copy.headers, this.headers);
     this.cookies.forEach((value, name) => copy.cookies.set(name, value));
     copy.csrfToken = this.csrfToken;

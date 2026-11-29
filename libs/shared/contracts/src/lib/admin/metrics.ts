@@ -53,6 +53,10 @@ export const DAILY_METRICS = {
   analysis_duration_avg_ms: { unit: 'ms', aggregation: 'avg', weight: 'analyses_total' },
   analysis_duration_p95_ms: { unit: 'ms', aggregation: 'last' },
   wallet_scans: { unit: 'count', aggregation: 'sum' },
+  /** Ouvertures de l'écran radar (liste Pro ou accroche), compteur serveur sans utilisateur ni mint. */
+  radar_views: { unit: 'count', aggregation: 'sum' },
+  /** Dont ouvertures sur l'accroche Pro (Gratuit, visiteur, e-mail non vérifié, essai terminé). */
+  radar_teaser_views: { unit: 'count', aggregation: 'sum' },
   watches_active: { unit: 'count', aggregation: 'last' },
   alerts_sent: { unit: 'count', aggregation: 'sum' },
   push_sent: { unit: 'count', aggregation: 'sum' },

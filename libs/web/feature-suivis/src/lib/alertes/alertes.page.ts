@@ -7,6 +7,7 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
   input,
   signal,
   untracked,
@@ -148,14 +149,14 @@ const CLOCK_MS = 60_000;
                 <button type="button" rjButton="ghost" class="-my-2 -mr-4" (click)="resetFilters()">Réinitialiser</button>
               }
             </div>
-            <rj-alert-filters [filters]="store.filters()" [tokens]="tokens()" (filtersChange)="applyFilters($event)" />
+            <rj-alert-filters [filters]="requested()" [tokens]="tokens()" (filtersChange)="applyFilters($event)" />
           </aside>
         }
       </div>
     </div>
 
     <rj-bottom-sheet [(open)]="filtersOpen" title="Filtres" description="Les alertes s’affichent dès que tu changes un filtre.">
-      <rj-alert-filters class="pb-2" [filters]="store.filters()" [tokens]="tokens()" (filtersChange)="applyFilters($event)" />
+      <rj-alert-filters class="pb-2" [filters]="requested()" [tokens]="tokens()" (filtersChange)="applyFilters($event)" />
       <button rjSheetFooter type="button" rjButton="ghost" [disabled]="store.activeFilterCount() === 0" (click)="resetFilters()">Réinitialiser</button>
       <button rjSheetFooter type="button" rjButton="primary" (click)="filtersOpen.set(false)">{{ resultsLabel() }}</button>
     </rj-bottom-sheet>
@@ -175,6 +176,13 @@ export class AlertesPage {
   readonly type = input<string>();
   readonly mint = input<string>();
   readonly alerte = input<string>();
+
+  /**
+   * Filtres demandés : posés tout de suite par `applyFilters`, sans attendre la navigation (URL mise à jour en
+   * différé, puis effet et chargement). Un second changement fait entre-temps part donc des bons filtres.
+   * L'URL reste la source de vérité : tout changement de paramètres réaligne ce signal.
+   */
+  protected readonly requested = linkedSignal(() => filtersFromQuery(this.statut(), this.type(), this.mint()));
 
   protected readonly skeletonRows = [1, 2, 3, 4];
   protected readonly filtersOpen = signal(false);
@@ -206,7 +214,7 @@ export class AlertesPage {
   });
   protected readonly tokens = computed<TokenOption[]>(() => {
     const options = this.watches.items().map((watch) => ({ mint: watch.mint, label: tokenLabel(watch.token, watch.mint) }));
-    const current = this.store.filters().mint;
+    const current = this.requested().mint;
     if (current && !options.some((option) => option.mint === current)) options.push({ mint: current, label: tokenLabel(null, current) });
     return options;
   });
@@ -234,6 +242,7 @@ export class AlertesPage {
   }
 
   protected applyFilters(filters: AlertFilters): void {
+    this.requested.set(filters);
     void this.router.navigate([], { queryParams: queryFromFilters(filters), queryParamsHandling: 'merge', replaceUrl: true });
   }
 

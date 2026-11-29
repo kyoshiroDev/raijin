@@ -47,6 +47,16 @@ export default defineConfig({
     schema: {
       GA4_MEASUREMENT_ID: envField.string({ context: 'server', access: 'public', optional: true, max: 32 }),
       GOOGLE_SITE_VERIFICATION: envField.string({ context: 'server', access: 'public', optional: true, max: 128 }),
+      // Identifiant public du bot, sans @ (docs/BOT.md D2). Vide : section Telegram en « bientôt disponible ».
+      TELEGRAM_BOT_USERNAME: envField.string({ context: 'server', access: 'public', optional: true, max: 32 }),
+      // Radar des nouveaux tokens (décision D3, docs/RADAR.md §2) : seule la valeur `1` l'ouvre. Défaut : coupé.
+      RADAR_ENABLED: envField.enum({
+        context: 'server',
+        access: 'public',
+        values: ['0', '1'],
+        optional: true,
+        default: '0',
+      }),
       APP_URL: envField.string({
         context: 'server',
         access: 'public',

@@ -1,46 +1,47 @@
-# Raijin Shield v1.0
+# Raijin Shield v1.1 — radar des nouveaux tokens et bot Telegram
 
-Le bouclier anti-rug des memecoins Solana : on colle l'adresse d'un token, Raijin vérifie les signaux de rug (autorités, liquidité, concentration des détenteurs, taxes, revente…) et rend un verdict clair — **Sain / Prudence / Danger** — avant de signer. Lecture seule on-chain : aucune signature, aucun swap, aucune clé privée. **Pas un conseil en investissement.**
+Deux nouveautés au-dessus de la v1.0 déjà dans `main` : un **radar** purement informatif des tokens Solana récents (réservé au Pro et à l'essai, **coupé par défaut en production**) et un **bot Telegram** qui analyse un token directement dans Telegram. Lecture seule on-chain : aucune signature, aucun swap, aucune clé privée. **Pas un conseil en investissement.**
 
-Relecture finale indépendante : **VALIDÉE au tour 9** (`docs/REVIEW.md`, commit `82ff11c`).
+Relecture finale indépendante : **VALIDÉE au tour 6** (`docs/REVIEW.md`, commit `97d6038`), après application des décisions du relecteur du 2026-11-29 (Dependabot, anti-spam de la liaison, radar coupé en prod).
 
-## Ce que contient la v1
+## Ce que contient la v1.1
 
-- **App Angular** (mobile first 320 → 1440, PWA, zoneless) : analyse de token (9 contrôles sourcés, verdict déterministe), page de partage `/t/<mint>` avec verdict statique et images Open Graph, suivis et alertes (e-mail + push), scan de wallet en lecture seule, compte et 2FA admin.
-- **Plans** : Gratuit et **Pro à 14,90 € TTC/mois ou 149 € TTC/an**, essai Pro 7 jours sans carte (anti-abus), Stripe Checkout + Customer Portal, webhooks vérifiés et idempotents.
-- **API NestJS** (Prisma, Postgres 17, Redis/BullMQ) : auth par cookies `__Host-`, quotas, garde `X-Raijin-Edge` exigé en production, limites par IP et par compte.
-- **Espace admin** (2FA obligatoire) : vue d'ensemble, trafic, SEO, acquisition, revenus, essais, utilisateurs, produit, santé ; GA4 Data API et Search Console en lecture seule.
-- **Landing Astro** : SEO technique complet, guides, tarifs, pages légales (éditeur renseigné), GA4 avec Consent Mode v2.
-- **Raijin-banc-de-test** : mesure de la justesse des verdicts, porté de Supabase vers le VPS (mode ombre et bascule documentés).
-- **Infra** : Docker Compose derrière le Traefik existant du VPS, environnements **prod** et **dev** isolés, déploiement continu par GitHub Actions avec porte SSH à commande forcée, contrôle strict des images, retour arrière automatique ; la prod n'est activée que par l'utilisateur sur le VPS (aucune clé capable de déployer la prod dans GitHub). Installation guidée : `bash infra/vps-install.sh`.
-- **Outil de variables** : `bash tools/env/organiser-env.sh` (`.env`, `.env.dev`, `.env.prod` rangés, aucune valeur affichée).
+- **Radar** (`/radar`) : tokens récents triés par date uniquement, verdict Raijin et contrôles clés, filtre par verdict. Données DexScreener + RugCheck, **sans Helius**, cache mutualisé, plafonds. Mention « Données RugCheck et DexScreener » et lien « Voir sur RugCheck » sur chaque carte.
+  - **Drapeau unique `RADAR_ENABLED`** (seule la valeur `1` ouvre) : coupé, l'API répond 404 `RADAR_DISABLED`, les jobs ne collectent rien, l'app masque l'entrée et redirige `/radar` vers `/analyse`, la landing ne le mentionne nulle part (tarifs, FAQ, CGU) ; aucun prix ne change.
+  - Garde-fou de déploiement : la prod refuse de se déployer si la landing et l'API n'ont pas la même valeur.
+- **Bot Telegram** (grammY) : `/scan`, `/watch` · `/unwatch` · `/watchlist`, `/alerts`, `/lang`, `/forget`, mode groupe avec `/autoscan`, FR/EN, anti-spam.
+  - Liaison au compte depuis l'écran Compte avec **confirmation par bouton** (e-mail masqué `g•••@gmail.com`) ; jeton à usage unique, 5 min ; un clic valide ne compte pas dans l'anti-spam, les faux appuis sont plafonnés.
+  - Alertes Telegram : immédiates pour le Pro, 10 min plus tard pour le Gratuit ; bot bloqué → alertes coupées.
+  - Routes internes `/api/v1/internal/bot/*` protégées par jeton de service, jamais servies par Traefik.
+- **Clé API RugCheck facultative** `RUGCHECK_API_KEY` (FluxRPC) : envoyée seulement en en-tête `X-API-KEY`, en HTTPS, vers l'hôte RugCheck ; jamais dans les URL, journaux ou erreurs.
+- **Données personnelles** : export RGPD avec le compte Telegram, suppression avec le compte Raijin, purge des comptes non liés inactifs depuis 90 jours.
+- **Admin** : carte « Bot Telegram » dans l'écran Produit, compteurs du radar ; clics publics filtrés et dédoublonnés ; message « session expirée » fiable même avec des requêtes simultanées.
+- **Infra et dépendances** : service `raijin-bot` ; Postgres reste en 17.12 (la montée en 19 cassait la pile, annulée) ; Redis 8.12.0 (PR #3) et 7 actions GitHub à jour (PR #5, SHA vérifiés contre les tags officiels) ; Dependabot ne propose plus les majeures de Postgres et Node (PR #4 fermée).
 
-## Vérifications (sur `82ff11c`)
+## Vérifications (sur `97d6038`)
 
 | Contrôle | Résultat |
 |---|---|
-| lint · typecheck · test · build (44 projets) | ✅ CI run 46092471466 |
-| e2e (responsive 425+424, visuel 236, parcours 43, reste 83, API 72/72, banc 79) | ✅ run 46094650646 |
-| Lighthouse mobile (médiane de 3) | ✅ /analyse 99 · /analyse/&lt;mint&gt; 98 · /t 100 · landing 100 ×3 ; A11y/BP/SEO 100 |
-| Images Docker de production + déploiement dev derrière Traefik factice | ✅ run 46093876572 |
-| Secrets (gitleaks, historique complet) | ✅ aucune fuite |
-| Paiement Stripe de bout en bout (mode test, carte 4242) | ✅ `stripe-live-test.spec.ts` |
-| Audits de sécurité 1 à 7 | ✅ aucun critique ni important ouvert (`docs/PROGRESS.md`) |
+| lint · typecheck · test · build (52 projets) | ✅ run 46286431220 |
+| e2e (API 100, web, responsive, visuel, parcours, banc) | ✅ 3 runs consécutifs sans test instable : 46275074554, 46277019567, 46286431220 |
+| Lighthouse mobile (médiane de 3) | ✅ 97 à 100 (/radar 99) ; A11y/BP/SEO 100 |
+| Images Docker de production (radar coupé vérifié dans la pile) | ✅ |
+| Secrets (gitleaks, détections affichées masquées) | ✅ aucune fuite (2 faux positifs de test documentés) |
+| Audits de sécurité 8 à 13 | ✅ aucun critique ni important ; mineurs corrigés |
 
-## En attente (simulation testée, branchement documenté)
+## En attente (action de l'éditeur)
 
-- **Resend** (e-mails transactionnels) : compte à créer, `RESEND_API_KEY` / `BENCH_RESEND_API_KEY` ; Mailpit en dev.
-- **Backblaze B2** (sauvegardes), **UptimeRobot**, **Sentry**, profils sociaux : comptes à créer.
-- **Google** : vérification GA4 en temps réel, sitemap Search Console et événements clés après la mise en ligne de la landing.
-- **Secrets générés au déploiement** sur le VPS et secrets GitHub du déploiement continu (`docs/SECRETS-CHECKLIST.md`).
-- **Pages légales** : médiateur de la consommation et mention de TVA (décision de l'éditeur).
-- **Bot Telegram et radar des nouveaux tokens (v1.1)** : développés et testés sur une branche locale séparée, intégrés après cette PR.
+- **Bot réel** : créer les bots avec @BotFather (prod et dev), `TELEGRAM_BOT_TOKEN` dans `.env.prod` / `.env.dev`, `/setuserpic` (`libs/brand/icons/mark-512.png`), puis génération des autres secrets et `infra/deploy.sh --bot` (`docs/BOT.md` §12). Le mode simulé est testé.
+- **Bouton de la landing vers le bot** : apparaît dès que `TELEGRAM_BOT_USERNAME` est fourni au build.
+- **Radar** : coupé en production. Pour l'ouvrir : `RADAR_ENABLED=1` dans `infra/.env` du VPS **et** variable GitHub `RAIJIN_RADAR_ENABLED=1` (`docs/DEPLOY.md` A17). CGU lues le 2026-11-29 (`docs/OPS-LOG.md`) : aucune interdiction d'usage commercial ; une confirmation écrite de RugCheck reste recommandée avant de l'ouvrir aux payants.
+- **`RUGCHECK_API_KEY`** : facultative, dans `.env.prod` / `.env.dev` et `env/.env.api` du VPS.
+- **Après le déploiement de dev** : contrôler les ACL Redis 8.12 et les files BullMQ (alertes, radar, anti-spam du bot).
+- Points en attente de la v1.0 inchangés : Resend, B2, UptimeRobot, Sentry, Google après la mise en ligne, secrets du VPS, médiateur et TVA.
 
 ## Pour mettre en ligne (par l'éditeur)
 
 1. Fusionner cette PR dans `main` (Claude ne fusionne jamais).
-2. Préparer le VPS : `bash infra/vps-install.sh --check`, puis `bash infra/vps-install.sh` (`docs/DEPLOY.md`, partie C).
-3. Créer les secrets GitHub proposés par le script, puis activer le déploiement automatique du dev (`DEPLOY_DEV_AUTO=1`).
-4. Activer la prod sur le VPS avec la commande indiquée dans `docs/DEPLOY.md`.
+2. Installer le VPS si ce n'est pas fait (`bash infra/vps-install.sh --check`, puis sans `--check`), secrets GitHub et `DEPLOY_HOST`, puis activation de la prod (`docs/DEPLOY.md`).
+3. Créer les bots Telegram, puis `infra/deploy.sh --bot`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

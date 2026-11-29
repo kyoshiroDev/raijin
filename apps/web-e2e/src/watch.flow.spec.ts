@@ -248,13 +248,24 @@ test('préférences essai Pro (build de production, service worker) : bouton pus
     const push = page.getByRole('switch', { name: 'Notifications push' });
     await expect(push).toBeEnabled();
     await expect(push).toHaveAttribute('aria-checked', 'true');
-    // Le service worker Angular s'enregistre après stabilisation (registerWhenStable:30000).
-    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length)), { timeout: 45_000 }).toBeGreaterThan(0);
+    // Le service worker Angular s'enregistre après stabilisation (registerWhenStable:30000). Un enregistrement existe
+    // dès `register()`, pendant l'installation (préchargement des ressources) : SwPush n'a de `PushManager` qu'une fois
+    // la page contrôlée par un worker activé. Attendre l'état `activated`, puis le contrôleur de la page rechargée.
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker.getRegistration().then((reg) => reg?.active?.state ?? null)), { timeout: 45_000 })
+      .toBe('activated');
     await page.reload();
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state ?? null), { timeout: 15_000 }).toBe('activated');
     const enable = page.getByRole('button', { name: 'Activer sur cet appareil' });
-    await expect(enable).toBeVisible();
+    await expect(enable).toBeEnabled();
+    // Réponse de l'API attendue explicitement : statut et corps affichés si l'abonnement est refusé.
+    const subscribed = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/push/subscriptions', {
+      timeout: 30_000,
+    });
     await enable.click();
-    await expect(page.getByText('Activées sur cet appareil', { exact: true })).toBeVisible({ timeout: 30_000 });
+    const response = await subscribed;
+    expect(response.status(), `POST push/subscriptions : ${await response.text()}`).toBe(201);
+    await expect(page.getByText('Activées sur cet appareil', { exact: true })).toBeVisible();
     await expect(page.getByText('1 appareil reçoit tes notifications.')).toBeVisible();
     const settings = await api(proApi, 'GET', '/notifications/settings');
     expect(settings.body['pushDevices']).toBe(1);
@@ -393,11 +404,19 @@ test('Alertes : badge de non-lues, filtres en bottom sheet (type, état, token),
   sheet = await openDialogSettled(page);
   await sheet.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(page).not.toHaveURL(/type=|statut=/);
+  // L'URL change avant l'activation de la route (`urlUpdateStrategy: 'deferred'`) : les filtres affichés par la
+  // sheet (entrée `filters` de `rj-alert-filters`) restent ceux d'avant tant que l'écran n'a pas rechargé. Un choix
+  // de token fait dans cet intervalle les réappliquerait (`{ ...filters(), mint }`) : attendre que la sheet affiche
+  // les filtres réinitialisés et le résultat chargé sans filtre.
+  await expect(sheet.getByRole('checkbox', { name: 'Mint réactivé' })).not.toBeChecked();
+  await expect(sheet.getByRole('radio', { name: 'Toutes' })).toBeChecked();
+  const results = sheet.getByRole('button', { name: /^(Voir |Aucune alerte)/ });
+  await expect(results).toHaveText(new RegExp(`^Voir ${unread} alertes$`));
   await sheet.getByRole('combobox', { name: 'Token' }).selectOption(WATCH_MINTS.lp);
   await expect(page).toHaveURL(new RegExp(`mint=${WATCH_MINTS.lp}`));
+  await expect(page, 'le choix du token ne réapplique pas les filtres réinitialisés').not.toHaveURL(/type=|statut=/);
   // Bouton de résultats du bottom sheet (« Voir les alertes » pendant le chargement, « Aucune alerte », « Voir N
   // alerte(s) ») : son libellé réel est affiché en cas d'échec, au lieu d'un clic qui attend jusqu'au délai du test.
-  const results = sheet.getByRole('button', { name: /^(Voir |Aucune alerte)/ });
   await expect(results).toHaveText(/^Voir 1 alerte$/, { timeout: 15_000 });
   await results.click();
   await expect(alertItems(page)).toHaveCount(1);

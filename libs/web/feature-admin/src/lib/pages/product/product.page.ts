@@ -15,6 +15,7 @@ import {
   type RjChartDataset,
   type RjTableColumn,
 } from '../../ui';
+import { RjAdminTelegramCard } from './telegram-card';
 import { ADMIN_PAGE_PERIODS, RjAdminReportState, comparisonLabel, previousLabel, reloadOn } from '../shared/page-helpers';
 
 type TokenRow = AdminProduct['topTokens'][number];
@@ -27,11 +28,11 @@ type SourceRow = AdminProduct['unavailableBySource'][number];
 
 /**
  * Écran 8 — Produit : analyses par jour, répartition des verdicts (icône + mot), tokens les plus analysés (symboles
- * on-chain hostiles, affichés en texte), temps de réponse moyen et p95, contrôles « indisponibles » par source.
+ * on-chain hostiles, affichés en texte), temps de réponse moyen et p95, contrôles « indisponibles » par source ; carte « Telegram » (usage et conversions du bot, docs/BOT.md §9).
  */
 @Component({
   selector: 'rj-admin-product-page',
-  imports: [RjAdminPageHeader, RjPeriodSelect, RjRangeCaption, RjKpiGrid, RjKpiCard, RjAdminPanel, RjChart, RjDataTable, RjAdminReportState],
+  imports: [RjAdminPageHeader, RjPeriodSelect, RjRangeCaption, RjKpiGrid, RjKpiCard, RjAdminPanel, RjChart, RjDataTable, RjAdminReportState, RjAdminTelegramCard],
   template: `
     <div class="flex flex-col gap-4 md:gap-6">
       <rj-admin-page-header [title]="screen.title" [description]="screen.description">
@@ -43,13 +44,15 @@ type SourceRow = AdminProduct['unavailableBySource'][number];
         <rj-period-select [(period)]="period" [periods]="periods" />
       </rj-admin-page-header>
 
-      <rj-admin-report-state [report]="report" [kpis]="5" (retry)="reload()">
+      <rj-admin-report-state [report]="report" [kpis]="7" (retry)="reload()">
         @if (report.data(); as product) {
           <rj-kpi-grid>
             <rj-kpi-card label="Analyses" [value]="product.analysesTotal" />
             <rj-kpi-card label="Temps de réponse moyen" unit="ms" [value]="product.responseTimeMs.average" [status]="product.responseTimeMs.average === null ? 'unavailable' : 'ok'" />
             <rj-kpi-card label="Temps de réponse p95" unit="ms" [value]="product.responseTimeMs.p95" [status]="product.responseTimeMs.p95 === null ? 'unavailable' : 'ok'" />
             <rj-kpi-card label="Scans de wallet" [value]="product.walletScans" />
+            <rj-kpi-card label="Vues du radar" [value]="product.radarViews" />
+            <rj-kpi-card label="Radar : accroche Pro" [value]="product.radarTeaserViews" />
             <rj-kpi-card label="Suivis actifs" [value]="product.activeWatches" />
           </rj-kpi-grid>
 
@@ -78,6 +81,8 @@ type SourceRow = AdminProduct['unavailableBySource'][number];
           </div>
         }
       </rj-admin-report-state>
+
+      <rj-admin-telegram-card [period]="period()" />
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

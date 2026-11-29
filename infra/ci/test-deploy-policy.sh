@@ -5,7 +5,8 @@
 # autre projet, domaine d'un autre site, règle Traefik avec « || » ou casse modifiée, priority, options non listées,
 # tableau de bord Traefik, pull_policy, étiquette d'image, build, ressources ou journalisation manquantes,
 # extra_hosts / dns, env_file de la prod) ; archive avec lien, « .. », chemin absolu ou .env ; image avec label
-# traefik.*, VOLUME ou root ; jeton OIDC (signature, audience, branche, commit, expiration). Réseau d'entrée du dev
+# traefik.*, VOLUME ou root ; jeton OIDC (signature, audience, branche, commit, expiration) ; radar de la landing
+# et de l'API alignés (A17). Réseau d'entrée du dev
 # (RAIJIN_DEV_EDGE, docs/DEPLOY.md C2) : option B (traefik-shared, défaut : réseau du Traefik de la prod) et option A
 # (dedicated : raijin-dev-edge) acceptées ; réseaux raijin-… en option B, réseau de la prod en option A, Postgres ou
 # Redis sur le réseau d'entrée, valeur inconnue : refusés.
@@ -50,11 +51,11 @@ dev_hosts=landing-dev.raijinshield.com,dev.raijinshield.com,api-dev.raijinshield
 
 # render <env> [--no-interpolate] [fichier supplémentaire…] : comme deploy-gate.sh (env -i, liste blanche).
 render() {
-  local env="$1" extra_flag=() files=(-f "$infra/docker-compose.yml") name=raijin profiles=(--profile tools --profile bench)
+  local env="$1" extra_flag=() files=(-f "$infra/docker-compose.yml") name=raijin profiles=(--profile tools --profile bot --profile bench)
   shift
   [[ "${1:-}" == --no-interpolate ]] && { extra_flag=(--no-interpolate); shift; }
   local envfile="$env"
-  [[ "$env" == dev ]] && { files+=(-f "$infra/docker-compose.env-dev.yml"); name=raijin-dev; profiles=(--profile tools); envfile="${DEV_ENVFILE:-dev}"; }
+  [[ "$env" == dev ]] && { files+=(-f "$infra/docker-compose.env-dev.yml"); name=raijin-dev; profiles=(--profile tools --profile bot); envfile="${DEV_ENVFILE:-dev}"; }
   for extra in "$@"; do files+=(-f "$extra"); done
   env -i PATH="$CLEAN_PATH" HOME="$HOME" RAIJIN_NAME="$name" RAIJIN_TAG="$sha" \
     RAIJIN_API_ENV_FILE="$work/envdir/$env/.env.api" RAIJIN_BENCH_API_ENV_FILE="$work/envdir/$env/.env.bench-api" \
@@ -95,9 +96,47 @@ reject() {
 }
 overlay() { printf '%s\n' "$2" >"$work/$1.yml"; echo "$work/$1.yml"; }
 
+# Section « Bot Telegram » de infra/.env (sans token : mode désactivé, comme un premier déploiement).
+printf 'REDIS_BOT_PASSWORD=%s\nTELEGRAM_BOT_USERNAME=RaijinShieldBot\n' "$fill" >>"$work/prod.env"
+printf 'REDIS_BOT_PASSWORD=%s\nTELEGRAM_BOT_USERNAME=RaijinShieldDevBot\n' "$fill" >>"$work/dev.env"
+
 echo "== Configurations réelles"
 accept prod
+# Bot Telegram présent dans la configuration acceptée (image, réseaux, webhook seul routé, API interne).
+python3 - "$work/res.json" raijin api.raijinshield.com <<'PY2' && ok "prod : raijin-bot conforme (webhook seul, API interne, Redis raijin-bot)" || ko "prod : raijin-bot absent ou inattendu"
+import json, sys
+c, name, api = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
+b = c['services']['raijin-bot']
+lab = b['labels'] if isinstance(b['labels'], dict) else dict(x.split('=', 1) for x in b['labels'])
+rules = [v for k, v in lab.items() if k.endswith('.rule')]
+env = b['environment']
+assert b['image'].startswith(name + '/bot:'), b['image']
+assert rules == [f'Host(`{api}`) && Path(`/telegram/webhook`)'], rules
+assert set(b['networks']) == {'raijin-internal', 'traefik'}
+assert env['RAIJIN_API_INTERNAL_URL'] == 'http://raijin-api:3000/api/v1'
+assert env['BOT_REDIS_URL'].startswith('redis://raijin-bot:') and env['BOT_BULLMQ_PREFIX'] == 'raijin-bot'
+assert env['NODE_ENV'] == 'production' and env['BOT_TRANSPORT'] == 'webhook' and env['TELEGRAM_API_ROOT'] == ''
+assert env['TELEGRAM_BOT_TOKEN'] == '' and env['TELEGRAM_BOT_USERNAME'] == 'RaijinShieldBot'
+# Aucun autre secret de infra/.env transmis au bot (mots de passe Postgres, Redis de l'API).
+assert not any(k in env for k in ('POSTGRES_PASSWORD', 'RAIJIN_DB_PASSWORD', 'REDIS_PASSWORD', 'DATABASE_URL', 'REDIS_URL'))
+assert 'env_file' not in b
+assert 'ports' not in b and not b.get('volumes')
+api_lab = c['services']['raijin-api']['labels']
+api_lab = api_lab if isinstance(api_lab, dict) else dict(x.split('=', 1) for x in api_lab)
+deny = [v for k, v in api_lab.items() if k.endswith('-internal-deny.rule')]
+assert len(deny) == 2 and all(v.endswith('&& PathRegexp(`(?i)^/api/v1/internal/`)') for v in deny), deny
+PY2
 accept dev
+python3 - "$work/res.json" raijin-dev api-dev.raijinshield.com <<'PY2' && ok "dev : raijin-dev-bot conforme (192 Mo, webhook hors basicAuth)" || ko "dev : raijin-dev-bot absent ou inattendu"
+import json, sys
+c, name, api = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
+b = c['services']['raijin-bot']
+lab = b['labels'] if isinstance(b['labels'], dict) else dict(x.split('=', 1) for x in b['labels'])
+assert b['container_name'] == name + '-bot' and b['image'].startswith(name + '/bot:')
+assert lab[f'traefik.http.routers.{name}-bot-webhook.rule'] == f'Host(`{api}`) && Path(`/telegram/webhook`)'
+assert 'auth' not in lab[f'traefik.http.routers.{name}-bot-webhook.middlewares']
+assert int(b['mem_limit']) <= 192 * 1024 ** 2
+PY2
 echo "== Réseau d'entrée du dev (RAIJIN_DEV_EDGE, docs/DEPLOY.md C2)"
 if judge dev; then ok "accepté : option B (traefik-shared, réseau du Traefik de la prod, Traefik non modifié)"; else ko "option B refusée à tort : $(head -c 400 "$work/out")"; fi
 if DEV_ENVFILE=deva DEV_NET=raijin-dev-edge DEV_EDGE_MODE=dedicated judge dev; then ok "accepté : option A (dedicated, raijin-dev-edge)"
@@ -166,6 +205,11 @@ reject "priority 99999" dev "$(overlay prio 'services: {raijin-web: {labels: ["t
 reject "option de routeur non listée" dev "$(overlay ropt 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.observability.accesslogs=false"]}}')"
 reject "domaine d'un autre site" dev "$(overlay mtc 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-x.rule=Host(`mytradingcoach.example`)"]}}')"
 reject "HostRegexp" dev "$(overlay regexp 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-x.rule=HostRegexp(`.+`)"]}}')"
+reject "PathRegexp quelconque" dev "$(overlay pre1 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`.*`)"]}}')"
+reject "PathRegexp (?i) avec métacaractère" dev "$(overlay pre2 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`(?i)^/.*`)"]}}')"
+reject "PathRegexp sans (?i)^" dev "$(overlay pre3 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`^/api/`)"]}}')"
+reject "PathRegexp (?i) avec majuscules" dev "$(overlay pre4 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`(?i)^/API/`)"]}}')"
+reject "PathRegexp (?i) avec alternative" dev "$(overlay pre5 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`(?i)^/a|/b`)"]}}')"
 reject "tableau de bord Traefik (api@internal)" dev "$(overlay dash 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.service=api@internal"]}}')"
 reject "routeur au nom de la prod" dev "$(overlay prodname 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-web.rule=Host(`dev.raijinshield.com`)"]}}')"
 reject "middleware forwardAuth" dev "$(overlay fwd 'services: {raijin-web: {labels: ["traefik.http.middlewares.raijin-dev-fa.forwardauth.address=http://x"]}}')"
@@ -203,6 +247,13 @@ reject "sans cpus" dev "$(overlay cpus 'services: {raijin-web: {cpus: !reset nul
 reject "cpus 4" dev "$(overlay cpus4 'services: {raijin-web: {cpus: 4}}')"
 reject "shm_size 2 Go" dev "$(overlay shm 'services: {raijin-postgres: {shm_size: 2g}}')"
 reject "regex de redirection modifiée" dev "$(overlay rx 'services: {raijin-landing: {labels: ["traefik.http.middlewares.raijin-dev-www-redirect.redirectregex.regex=^https?://(.*)$"]}}')"
+reject "bot : port publié" dev "$(overlay botport 'services: {raijin-bot: {ports: ["3300:3300"]}}')"
+reject "bot : montage de l'hôte" dev "$(overlay botbind 'services: {raijin-bot: {volumes: ["/srv/raijin/prod/env:/env:ro"]}}')"
+reject "bot : image latest" dev "$(overlay botimg 'services: {raijin-bot: {image: "raijin-dev/bot:latest"}}')"
+reject "bot : réseau de la prod" dev "$(overlay botnet 'services: {raijin-bot: {networks: [p]}}
+networks: {p: {external: true, name: raijin-internal}}')"
+reject "bot : env_file (fichier de la prod)" dev "$(overlay botenv "services: {raijin-bot: {env_file: [\"$work/envdir/prod/.env.api\"]}}")"
+reject "bot : routeur sur tout l'hôte de l'API" dev "$(overlay botrule 'services: {raijin-bot: {labels: ["traefik.http.routers.raijin-dev-bot-webhook.rule=Host(`api-dev.raijinshield.com`) || Path(`/`)"]}}')"
 reject "secret lu sur le VPS" dev "$(overlay sec "services: {raijin-web: {secrets: [s]}}
 secrets: {s: {file: /etc/hostname}}")"
 
@@ -249,6 +300,7 @@ make('dotdot.tar', [f('infra/../../evil'), f('images.tar.gz')])
 make('abs.tar', [f('/tmp/evil'), f('images.tar.gz')])
 make('extra.tar', [f('infra/docker-compose.yml'), f('images.tar.gz'), f('autre/fichier')])
 make('hardlink.tar', [f('infra/docker-compose.yml'), f('images.tar.gz'), link('infra/x', 'infra/docker-compose.yml', tarfile.LNKTYPE)])
+make('temoin.tar', [f('infra/docker-compose.yml', b'services: {}\n'), f('infra/BUILD_INFO', b'ENV=prod\nRADAR_ENABLED=0\n'), f('images.tar.gz')])
 make('dotenv.tar', [f('infra/docker-compose.yml'), f('infra/.env', b'COMPOSE_PROFILES=bench\n'), f('images.tar.gz')])
 PY
 bundle_case() {
@@ -264,13 +316,14 @@ bundle_case refus abs.tar "avec chemin absolu"
 bundle_case refus extra.tar "avec fichier hors infra/"
 bundle_case refus hardlink.tar "avec lien physique"
 bundle_case refus dotenv.tar "avec fichier .env"
+bundle_case ok temoin.tar "avec témoin du build (infra/BUILD_INFO, A17)"
 
 echo "== Images (docker save : étiquettes, structure, configuration)"
 python3 - "$work/b" "$sha" <<'PY'
 import gzip, hashlib, io, json, os, sys, tarfile
 d, sha = sys.argv[1], sys.argv[2]
 def save(name, tags, labels=None, volumes=None, user='node', extra=None, oci=None, cfg_size=None, manifest_size=None, skip_cfg=False,
-         oci_type='application/vnd.oci.image.config.v1+json', attestation=False):
+         oci_type='application/vnd.oci.image.config.v1+json', attestation=False, annotation=None):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w') as t:
         def add(n, obj=None, raw=None):
@@ -304,7 +357,7 @@ def save(name, tags, labels=None, volumes=None, user='node', extra=None, oci=Non
             sub = json.dumps({'schemaVersion': 2, 'manifests': descs}).encode()
             sdig = hashlib.sha256(sub).hexdigest()
             add(f'blobs/sha256/{sdig}', raw=sub)
-            add('index.json', {'schemaVersion': 2, 'manifests': [{'digest': f'sha256:{sdig}', 'annotations': {'io.containerd.image.name': f'docker.io/{tags[0]}'}}]})
+            add('index.json', {'schemaVersion': 2, 'manifests': [{'digest': f'sha256:{sdig}', 'annotations': {'io.containerd.image.name': annotation or f'docker.io/{tags[0]}'}}]})
         for e in (extra or []):
             e(t, add)
         m = [{'Config': f'blobs/sha256/{cdig}', 'RepoTags': tags, 'Layers': []}]
@@ -314,11 +367,14 @@ def save(name, tags, labels=None, volumes=None, user='node', extra=None, oci=Non
             add('manifest.json', m)
     with gzip.open(os.path.join(d, name), 'wb') as g:
         g.write(buf.getvalue())
-ok = [f'raijin-dev/api:{sha}', f'raijin-dev/web:{sha}']
+ok = [f'raijin-dev/api:{sha}', f'raijin-dev/web:{sha}', f'raijin-dev/bot:{sha}']
 save('img-ok.tar.gz', ok, labels={'org.opencontainers.image.title': 'x', 'com.docker.compose.project': 'raijin-dev'}, oci={})
 save('img-traefik.tar.gz', [f'raijin-dev/api:{sha}', 'traefik:v3.6'])
 save('img-prod.tar.gz', [f'raijin/api:{sha}'])
 save('img-latest.tar.gz', ['raijin-dev/api:latest'])
+save('img-bot-root.tar.gz', [f'raijin-dev/bot:{sha}'], user='root')
+save('img-bot-other.tar.gz', [f'raijin-dev/bots:{sha}'])
+save('img-annot.tar.gz', [f'raijin-dev/api:{sha}'], oci={}, annotation='docker.io/library/postgres:17')
 save('img-label.tar.gz', ok, labels={'traefik.http.routers.raijin-dev-x.rule': 'Host(`app.raijinshield.com`)'})
 save('img-label-case.tar.gz', ok, labels={'Traefik.Enable': 'true'})
 save('img-volume.tar.gz', ok, volumes={'/data': {}})
@@ -349,10 +405,13 @@ image_case() {
   if python3 "$policy" images "$work/b/$file" raijin-dev "$sha" "$work/expected" >"$work/out" 2>&1; then got=ok; else got=refus; fi
   if [[ "$got" == "$want" ]]; then ok "images $label : $got"; else ko "images $label : $got au lieu de $want ($(head -n 1 "$work/out"))"; fi
 }
-image_case ok img-ok.tar.gz "raijin-dev/*:<commit> (index OCI suivi)"
+image_case ok img-ok.tar.gz "raijin-dev/{api,web,bot}:<commit> (index OCI suivi)"
 image_case refus img-traefik.tar.gz "avec traefik:v3.6"
 image_case refus img-prod.tar.gz "de la prod (raijin/*)"
 image_case refus img-latest.tar.gz "« latest » au lieu du commit"
+image_case refus img-bot-root.tar.gz "bot en root"
+image_case refus img-bot-other.tar.gz "image hors liste (raijin-dev/bots)"
+image_case refus img-annot.tar.gz "annotation containerd étrangère"
 image_case refus img-label.tar.gz "avec LABEL traefik.* (routeur caché dans l'image)"
 image_case refus img-label-case.tar.gz "avec LABEL Traefik.* (casse)"
 image_case refus img-volume.tar.gz "avec VOLUME"
@@ -370,7 +429,7 @@ image_case refus img-dup-manifest.tar.gz "2e manifest.json après 80 Mio de remp
 image_case refus img-hardlink.tar.gz "lien physique dans l'archive"
 image_case refus img-symlink.tar.gz "lien symbolique dans l'archive"
 python3 "$policy" images "$work/b/img-ok.tar.gz" raijin-dev "$sha" "$work/expected" >/dev/null
-printf 'Loaded image: raijin-dev/api:%s\nLoaded image: raijin-dev/web:%s\n' "$sha" "$sha" | python3 "$policy" loaded "$work/expected" >/dev/null \
+printf 'Loaded image: raijin-dev/api:%s\nLoaded image: raijin-dev/web:%s\nLoaded image: raijin-dev/bot:%s\n' "$sha" "$sha" "$sha" | python3 "$policy" loaded "$work/expected" >/dev/null \
   && ok "docker load : sortie conforme acceptée" || ko "docker load : sortie conforme refusée"
 printf 'Loaded image: raijin-dev/api:%s\nLoaded image: traefik:v3.6\n' "$sha" | python3 "$policy" loaded "$work/expected" >/dev/null 2>&1 \
   && ko "docker load : étiquette en trop acceptée" || ok "docker load : étiquette en trop refusée"
@@ -432,6 +491,97 @@ expo_case refus "$(tx '["--accesslog.fields.headers.names.X-Raijin-Edge=keep"]')
 expo_case refus "$(tx '["--api=true"]' '[]' '[{"traefik.http.routers.d.service":"api@internal"}]')" "routeur api@internal sans middleware"
 expo_case ok "$(tx '["--api=true","--log.level=INFO"]' '[]' '[{"traefik.http.routers.d.service":"api@internal","traefik.http.routers.d.middlewares":"auth"}]')" "routeur api@internal protégé"
 expo_case ok "$(tx '["--api.insecure=false","--log.level=WARN","--entrypoints.web.forwardedheaders.insecure=true","--accesslog.fields.headers.defaultmode=drop"]' "[\"OVH_APPLICATION_SECRET=$hidden\"]")" "Traefik propre"
+
+echo "== Configuration du bot lue par release.sh (bot_config_ok, sans Docker)"
+# Fonction réelle extraite de release.sh (et env_get de common.sh), évaluée sur des fichiers factices : un bot mal
+# configuré est laissé de côté (retour 1) et aucune valeur n'apparaît dans les messages.
+bot_fn="$work/bot_config_ok.sh"
+{ awk '/^env_get\(\) \{/,/^\}/' "$infra/lib/common.sh"; awk '/^bot_config_ok\(\) \{/,/^\}/' "$infra/release.sh"; } >"$bot_fn"
+grep -q '^bot_config_ok()' "$bot_fn" || ko "bot_config_ok introuvable dans release.sh"
+rb="$(openssl rand -hex 32)" rp="$(openssl rand -hex 32)" rn="$(openssl rand -hex 32)" st="$(openssl rand -hex 32)"
+wh="$(openssl rand -hex 32)"
+bot_case() {  # bot_case <0|1> <libellé> <lignes de infra/.env…>
+  local want="$1" label="$2" got=0
+  shift 2
+  printf '%s\n' "REDIS_PASSWORD=$rp" "$@" >"$work/bot.env"
+  printf 'BOT_SERVICE_TOKEN=%s\n' "$st" >"$work/bot.env.api"
+  ( log() { printf '%s\n' "$*"; }; warn() { log "$@" >&2; }
+    export RAIJIN_ENV_FILE="$work/bot.env" RAIJIN_API_ENV_FILE="$work/bot.env.api"
+    # shellcheck source=/dev/null
+    source "$bot_fn"; bot_config_ok ) >"$work/out" 2>&1 || got=$?
+  if grep -qF -e "$rb" -e "$rp" -e "$rn" -e "$st" -e "$wh" "$work/out"; then ko "bot_config_ok $label : valeur affichée"; fi
+  if [[ "$got" == "$want" ]]; then ok "bot_config_ok $label : $got"; else ko "bot_config_ok $label : $got au lieu de $want ($(head -c 200 "$work/out"))"; fi
+}
+bot_case 0 "mode désactivé (sans token)" "REDIS_BOT_PASSWORD=$rb" "REDIS_BENCH_PASSWORD=$rn"
+bot_case 1 "REDIS_BOT_PASSWORD absent" "REDIS_BENCH_PASSWORD=$rn"
+bot_case 1 "REDIS_BOT_PASSWORD trop court" "REDIS_BOT_PASSWORD=court"
+bot_case 1 "REDIS_BOT_PASSWORD égal à REDIS_PASSWORD" "REDIS_BOT_PASSWORD=$rp"
+bot_case 1 "REDIS_BOT_PASSWORD égal à REDIS_BENCH_PASSWORD" "REDIS_BOT_PASSWORD=$rn" "REDIS_BENCH_PASSWORD=$rn"
+bot_case 0 "token, secret de webhook et jeton de service conformes" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
+  "TELEGRAM_WEBHOOK_SECRET=$wh" "BOT_SERVICE_TOKEN=$st"
+bot_case 1 "token sans TELEGRAM_WEBHOOK_SECRET" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" "BOT_SERVICE_TOKEN=$st"
+bot_case 1 "TELEGRAM_WEBHOOK_SECRET trop court" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
+  "TELEGRAM_WEBHOOK_SECRET=abc" "BOT_SERVICE_TOKEN=$st"
+bot_case 1 "TELEGRAM_WEBHOOK_SECRET avec caractère interdit" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
+  "TELEGRAM_WEBHOOK_SECRET=${wh}!" "BOT_SERVICE_TOKEN=$st"
+bot_case 1 "BOT_SERVICE_TOKEN différent de .env.api" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
+  "TELEGRAM_WEBHOOK_SECRET=$wh" "BOT_SERVICE_TOKEN=$rn"
+
+echo "== Radar : landing et API alignées (radar_alignment de common.sh, docs/DEPLOY.md A17, sans Docker)"
+# Fonctions réelles de common.sh (porte, release.sh, deploy.sh --skip-build) : en prod, tout écart est un refus.
+radar_fn="$work/radar.sh"
+awk '/^env_get\(\) \{/,/^\}/; /^radar_api_value\(\) \{/,/^\}/; /^radar_alignment\(\) \{/,/^\}/' "$infra/lib/common.sh" >"$radar_fn"
+grep -q '^radar_alignment()' "$radar_fn" || ko "radar_alignment introuvable dans common.sh"
+radar_case() {  # radar_case <0|1> <libellé> <env> <valeur du build> [ligne de infra/.env]
+  local want="$1" label="$2" env="$3" built="$4" got=0
+  printf '%s\n' "TRAEFIK_NETWORK=traefik-ci" "${5:-}" >"$work/radar.env"
+  ( # shellcheck source=/dev/null
+    source "$radar_fn"; radar_alignment "$built" "$(radar_api_value "$work/radar.env" "$env")" "$env" "$work/radar.env" ) >"$work/out" 2>&1 || got=$?
+  if [[ "$got" == "$want" ]]; then ok "radar $label : $got"; else ko "radar $label : $got au lieu de $want ($(head -c 200 "$work/out"))"; fi
+}
+radar_case 0 "prod, landing 0, API vide (0)" prod 0
+radar_case 0 "prod, landing 1, API 1" prod 1 RADAR_ENABLED=1
+radar_case 1 "prod, landing 1, API vide (0) : refus" prod 1
+grep -qF "la landing a été construite avec le radar 1 mais l'API est réglée sur 0 : alignez la variable GitHub RAIJIN_RADAR_ENABLED" "$work/out" \
+  && ok "radar : message clair (variable GitHub et infra/.env)" || ko "radar : message inattendu ($(head -c 200 "$work/out"))"
+radar_case 1 "prod, landing 0, API 1 : refus" prod 0 RADAR_ENABLED=1
+radar_case 1 "prod, témoin absent : refus" prod '' RADAR_ENABLED=0
+radar_case 1 "prod, RADAR_ENABLED invalide" prod 0 RADAR_ENABLED=oui
+radar_case 0 "dev, landing 1, API vide (1)" dev 1
+radar_case 1 "dev, landing 0, API vide (1) : écart signalé" dev 0
+grep -qF "RAIJIN_RADAR_ENABLED_DEV" "$work/out" && ok "radar dev : variable GitHub du dev citée" || ko "radar dev : message inattendu"
+for f in deploy-gate.sh release.sh deploy.sh; do
+  grep -q 'radar_alignment' "$infra/$f" && ok "$f compare le radar de la landing à l'API" || ko "$f ne contrôle pas le radar (A17)"
+done
+
+echo "== Radar figé au build de la livraison (infra/ci/build-bundle.sh, docker factice)"
+# RADAR_ENABLED=1 exporté par un job et RADAR_PUBLIC=0 : l'argument de build vu par Compose (environnement, sinon
+# --env-file) et le témoin infra/BUILD_INFO doivent tous deux valoir 0.
+fake="$work/fakebin"
+mkdir -p "$fake"
+cat >"$fake/docker" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *" build "*)
+    envfile=''; prev=''
+    for a in "$@"; do [[ "$prev" == --env-file ]] && envfile="$a"; prev="$a"; done
+    v="${RADAR_ENABLED-}"
+    [[ -n "${RADAR_ENABLED+x}" ]] || v="$(sed -n 's/^RADAR_ENABLED=//p' "$envfile")"
+    printf '%s\n' "$v" >"$RUNNER_TEMP/radar-build-arg" ;;
+  save*) printf 'images' ;;
+esac
+exit 0
+SH
+chmod +x "$fake/docker"
+bb="$work/bb"
+mkdir -p "$bb"
+bb_sha="$(git rev-parse HEAD)"
+( export PATH="$fake:$PATH" GITHUB_ACTIONS=true RUNNER_TEMP="$bb" SHA="$bb_sha" RADAR_ENABLED=1 RADAR_PUBLIC=0
+  "$infra/ci/build-bundle.sh" prod ) >"$work/out" 2>&1 || ko "build-bundle.sh (docker factice) en échec : $(tail -n 3 "$work/out" | tr '\n' ' ')"
+[[ "$(cat "$bb/radar-build-arg" 2>/dev/null)" == 0 ]] && ok "build-bundle : argument de build RADAR_ENABLED=0 malgré l'environnement à 1" \
+  || ko "build-bundle : argument de build « $(cat "$bb/radar-build-arg" 2>/dev/null) » au lieu de 0"
+[[ "$(tar -xOf "$bb/livraison/bundle.tar" infra/BUILD_INFO 2>/dev/null | sed -n 's/^RADAR_ENABLED=//p')" == 0 ]] \
+  && ok "build-bundle : témoin infra/BUILD_INFO à 0" || ko "build-bundle : témoin infra/BUILD_INFO absent ou différent de 0"
 
 if (( failures > 0 )); then echo "$failures contrôle(s) en échec."; exit 1; fi
 echo "Politique de déploiement : tous les contrôles sont verts."

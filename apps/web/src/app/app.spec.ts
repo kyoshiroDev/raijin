@@ -2,8 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { AuthStore, TRIAL_BANNER_STORAGE_KEY, UnreadAlerts, fakeSession } from '@raijin/web-data-access';
-import { App, NAV_ITEMS, navItemsWithUnread } from './app';
+import { AuthStore, RadarAvailability, TRIAL_BANNER_STORAGE_KEY, UnreadAlerts, fakeSession } from '@raijin/web-data-access';
+import { App, NAV_ITEMS, SECONDARY_NAV_ITEMS, navItemsWithUnread, secondaryNavItems } from './app';
 import { appRoutes } from './app.routes';
 
 describe('App', () => {
@@ -34,7 +34,7 @@ describe('App', () => {
   it('déclare les routes des features et /_design en dev', () => {
     const paths = appRoutes.map((route) => route.path);
     expect(paths).toEqual(
-      expect.arrayContaining(['analyse', 't', 'suivis', 'alertes', 'wallet', 'compte', 'abonnement', 'maintenance', '_design', '**']),
+      expect.arrayContaining(['analyse', 't', 'suivis', 'alertes', 'wallet', 'radar', 'compte', 'abonnement', 'maintenance', '_design', '**']),
     );
   });
 
@@ -64,7 +64,7 @@ describe('App', () => {
       expect(route?.children?.length).toBeGreaterThan(0);
       expect(route?.loadChildren).toBeUndefined();
     }
-    for (const path of ['suivis', 'alertes', 'wallet', 'compte', 'abonnement']) {
+    for (const path of ['suivis', 'alertes', 'wallet', 'radar', 'compte', 'abonnement']) {
       expect(appRoutes.find((r) => r.path === path)?.loadChildren).toBeDefined();
     }
   });
@@ -93,5 +93,22 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     expect((fixture.nativeElement as HTMLElement).querySelector('rj-trial-banner-host')).toBeNull();
+  });
+
+  it('radar coupé ou pas encore lu : aucune entrée « Radar » (barre latérale et raccourcis du header)', async () => {
+    expect(secondaryNavItems(true)).toBe(SECONDARY_NAV_ITEMS);
+    expect(secondaryNavItems(false).map((item) => item.path)).toEqual(['/wallet']);
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const host = fixture.nativeElement as HTMLElement;
+    // Masqué par défaut : l'API n'a pas encore répondu.
+    expect(host.querySelector('a[href="/radar"]')).toBeNull();
+    expect(host.querySelector('a[href="/wallet"]')).not.toBeNull();
+    TestBed.inject(RadarAvailability).report({ enabled: true });
+    await fixture.whenStable();
+    expect(host.querySelector('a[href="/radar"]')).not.toBeNull();
+    TestBed.inject(RadarAvailability).report({ enabled: false });
+    await fixture.whenStable();
+    expect(host.querySelector('a[href="/radar"]')).toBeNull();
   });
 });

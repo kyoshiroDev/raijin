@@ -4,7 +4,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { BILLING_ERROR_MESSAGES, type PublicUser } from '@raijin/shared-contracts';
+import { BILLING_ERROR_MESSAGES, findForbiddenRadarWords, type PublicUser } from '@raijin/shared-contracts';
 import {
   AUTH_INTERCEPTORS,
   AuthStore,
@@ -14,6 +14,7 @@ import {
   FIXTURE_MINTS,
   fakeBillingAccount,
   fakeBillingPlans,
+  fakeBillingPlansWithoutRadar,
   fakeProAccount,
   fakeSession,
   fakeTrialAccount,
@@ -26,7 +27,7 @@ import {
 import { RjToastService } from '@raijin/web-ui';
 import { DISCLAIMER } from '../shared/links';
 import { webFeatureAbonnementRoutes } from './abonnement.routes';
-import { entitlementLines, formatPrice, planStatus } from './billing-texts';
+import { RADAR_PRO_LINE, entitlementLines, formatPrice, planStatus } from './billing-texts';
 import { SUCCESS_POLL_MAX_MS } from './checkout-success.page';
 import { REDIRECT_REFUSED_MESSAGE } from './subscription.page';
 
@@ -119,6 +120,24 @@ describe('textes de l’abonnement', () => {
     expect(entitlementLines(fakeBillingPlans().pro.entitlements)[0]?.text).toBe('Analyses illimitées');
   });
 
+  it('radar des nouveaux tokens : Pro et essai d’après entitlements.radar, absent du Gratuit', () => {
+    const { free, pro } = fakeBillingPlans();
+    expect(RADAR_PRO_LINE).toBe('Radar des nouveaux tokens (informatif)');
+    expect(entitlementLines(pro.entitlements).find((line) => line.text === RADAR_PRO_LINE)?.included).toBe(true);
+    expect(entitlementLines(free.entitlements).some((line) => line.text === RADAR_PRO_LINE)).toBe(false);
+    const all = [...entitlementLines(pro.entitlements), ...entitlementLines(free.entitlements)].map((line) => line.text).join(' ');
+    expect(findForbiddenRadarWords(all)).toEqual([]);
+  });
+
+  it('radar coupé (décision D3) : aucune ligne radar, droits de l’API seuls', () => {
+    const { free, pro, trial } = fakeBillingPlansWithoutRadar();
+    for (const entitlements of [free.entitlements, pro.entitlements, trial.entitlements]) {
+      expect(entitlementLines(entitlements).some((line) => /radar/i.test(line.text))).toBe(false);
+    }
+    // Le reste des droits du Pro est inchangé.
+    expect(entitlementLines(pro.entitlements)).toEqual(entitlementLines(fakeBillingPlans().pro.entitlements).filter((line) => line.text !== RADAR_PRO_LINE));
+  });
+
   it('statut : actif, retard de paiement, résiliation en fin de période', () => {
     expect(planStatus(fakeProAccount()).tone).toBe('safe');
     expect(planStatus(fakeProAccount({ status: 'past_due' }, { paymentIssue: true })).detail).toContain('Pro reste actif');
@@ -139,6 +158,8 @@ describe('Page Abonnement', () => {
     const env = await setup('anonymous');
     await openSubscription(env, '/abonnement', null);
     expect(env.q('[data-price]')?.textContent).toContain('14,90');
+    expect(env.q('[data-plan="PRO"]')?.textContent).toContain(RADAR_PRO_LINE);
+    expect(env.q('[data-plan="FREE"]')?.textContent).not.toContain('Radar');
     expect(env.q('[data-trial-offer]')?.textContent).toBe('Essaie Pro gratuitement pendant 7 jours. Sans carte bancaire.');
     const year = env.root().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1] as HTMLInputElement;
     year.click();
@@ -172,6 +193,16 @@ describe('Page Abonnement', () => {
     await waitFor(() => env.show.mock.calls.length > 0);
     expect(env.show).toHaveBeenCalledWith(REDIRECT_REFUSED_MESSAGE, { tone: 'error' });
     expect(env.location.assign).not.toHaveBeenCalled();
+  });
+
+  it('Pro sans radar (radar coupé) : page Abonnement sans aucune mention du radar', async () => {
+    const env = await setup('authenticated', { plan: 'PRO' });
+    const plans = fakeBillingPlansWithoutRadar();
+    await openSubscription(env, '/abonnement', fakeProAccount({}, { entitlements: plans.pro.entitlements }), plans);
+    expect(env.q('[data-plan="PRO"]')?.textContent).toContain('Analyses illimitées');
+    expect(env.root().textContent).not.toMatch(/radar/i);
+    const labels = Array.from(env.root().querySelectorAll('[aria-label],[title]')).map((el) => `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('title') ?? ''}`);
+    expect(labels.join(' ')).not.toMatch(/radar/i);
   });
 
   it('Pro en retard de paiement : explication neutre et portail', async () => {

@@ -60,6 +60,8 @@ const ALL_PAGES = [
   { site: 'app', name: 'analyse', path: '/analyse' },
   { site: 'app', name: 'analyse-bonk', path: `/analyse/${BONK}` },
   { site: 'app', name: 't-bonk', path: `/t/${BONK}` },
+  // v1.1 : radar des nouveaux tokens, vu par un visiteur (accroche Pro, aucune donnée de token, docs/RADAR.md §9).
+  { site: 'app', name: 'radar', path: '/radar' },
   { site: 'landing', name: 'landing-accueil', path: '/' },
   { site: 'landing', name: 'landing-tarifs', path: '/tarifs' },
   { site: 'landing', name: 'landing-guide-rug-pull', path: '/guides/rug-pull-solana' },
@@ -223,6 +225,8 @@ if (PAGES.some((page) => page.site === 'app')) {
       CORS_ORIGINS: `${new URL(BASE).origin},http://localhost:${new URL(BASE).port || '80'}`,
       WEB_INDEX_HTML_PATH: 'dist/apps/web/browser/index.html',
       RATE_LIMIT_PER_MINUTE: '10000',
+      // /radar mesuré radar ouvert (décision D3 : seule la valeur `1` l'ouvre), comme la landing de mesure.
+      RADAR_ENABLED: '1',
       ...(apiUrl.port ? { API_PORT: apiUrl.port } : {}),
     },
     // Une API de développement sur ce port ne sert pas les fixtures : la mesure serait faussée.

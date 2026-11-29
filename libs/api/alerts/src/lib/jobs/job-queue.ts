@@ -16,7 +16,8 @@ export type JobName = z.infer<typeof jobNameSchema>;
 
 /**
  * Files : planificateur et passe rapide en concurrence 1 (`watch`), holders en concurrence 2,
- * passes complètes en concurrence 1, envois (`notify`), maintenance (purges, résumé hebdomadaire).
+ * passes complètes en concurrence 1, envois (`notify`), maintenance (purges, résumé hebdomadaire),
+ * radar des nouveaux tokens (`radar`, concurrence 1, jobs déclarés par `api-radar`).
  */
 export const QUEUE_OF: Readonly<Record<JobName, QueueName>> = {
   'watch-planner': 'watch',
@@ -28,7 +29,7 @@ export const QUEUE_OF: Readonly<Record<JobName, QueueName>> = {
   'weekly-digest': 'maintenance',
   purge: 'maintenance',
 };
-export const QUEUE_NAMES = ['watch', 'watch-holders', 'watch-full', 'notify', 'maintenance'] as const;
+export const QUEUE_NAMES = ['watch', 'watch-holders', 'watch-full', 'notify', 'maintenance', 'radar'] as const;
 export type QueueName = (typeof QUEUE_NAMES)[number];
 export const QUEUE_CONCURRENCY: Readonly<Record<QueueName, number>> = {
   watch: 1,
@@ -36,6 +37,7 @@ export const QUEUE_CONCURRENCY: Readonly<Record<QueueName, number>> = {
   'watch-full': 1,
   notify: 4,
   maintenance: 1,
+  radar: 1,
 };
 
 export interface EnqueueOptions {

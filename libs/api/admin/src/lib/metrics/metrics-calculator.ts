@@ -50,6 +50,7 @@ export const COUNTER_HISTORY_DAYS = 7;
  *   indisponible) ;
  * - `analyses_failed` : échecs complets (`POST /analyses` en 5xx, aucun résultat rendu ni enregistré), compteur Redis
  *   `analyses_failed` : mesuré seulement pour les jours encore couverts par les compteurs (8 jours) ;
+ * - `radar_views`, `radar_teaser_views` : ouvertures de l'écran radar (compteurs Redis, mêmes 8 jours) ;
  * - `trials_converted`, `trials_expired`, `trials_refused`, `subscriptions_canceled`, `payments_failed`,
  *   `wallet_scans` : événements produit du jour (`ProductEvent`, conservés malgré la suppression du compte).
  */
@@ -174,6 +175,8 @@ export class MetricsCalculator {
         set('emails_sent', counters.emails_sent);
         set('emails_failed', counters.emails_failed);
         set('analyses_failed', counters.analyses_failed);
+        set('radar_views', counters.radar_views);
+        set('radar_teaser_views', counters.radar_teaser_views);
       }
       try {
         const snapshot = await this.usage.snapshot(day);

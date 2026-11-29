@@ -211,6 +211,8 @@ export const ADMIN_PRODUCT_FIXTURE: AdminProduct = {
     { source: 'solana_rpc', checks: 0, unavailable: 0, rate: null },
   ],
   walletScans: 96,
+  radarViews: 214,
+  radarTeaserViews: 88,
   activeWatches: 410,
 };
 

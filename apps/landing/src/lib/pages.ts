@@ -1,3 +1,5 @@
+import { RADAR_OPEN } from './radar-flag';
+
 /**
  * Pages statiques de la landing : chemin, title, description et image OG. Source unique pour les pages, le sitemap,
  * les images Open Graph et les tests (unicité, longueurs). Les guides viennent de la collection `guides`.
@@ -14,6 +16,17 @@ export interface StaticPage {
   readonly indexable: boolean;
 }
 
+/**
+ * Description de `/tarifs` : le radar n'y figure que s'il est ouvert au build (`RADAR_ENABLED=1`, décision D3).
+ * Le reste de la phrase ne change pas.
+ */
+export function tarifsDescription(radarOpen: boolean): string {
+  const pro = radarOpen
+    ? 'analyses illimitées, alertes push, scan de wallet et radar des nouveaux tokens'
+    : 'analyses illimitées, alertes push et scan de wallet';
+  return `Gratuit pour quelques tokens par jour. Pro : ${pro}. Essai de 7 jours sans carte.`;
+}
+
 export const STATIC_PAGES = {
   home: {
     path: '/',
@@ -27,8 +40,7 @@ export const STATIC_PAGES = {
   tarifs: {
     path: '/tarifs',
     title: 'Tarifs Gratuit et Pro — Raijin Shield',
-    description:
-      "Gratuit pour vérifier quelques tokens par jour, Pro pour l'analyse illimitée, les alertes push et le scan de wallet. Essai Pro de 7 jours sans carte.",
+    description: tarifsDescription(RADAR_OPEN),
     heading: 'Tarifs',
     og: 'tarifs',
     indexable: true,
@@ -46,7 +58,7 @@ export const STATIC_PAGES = {
     path: '/faq',
     title: 'Questions fréquentes — Raijin Shield',
     description:
-      "Analyse sans compte, sources des données, lecture seule, essai Pro, résiliation : les réponses aux questions qu'on pose le plus souvent sur Raijin Shield.",
+      "Analyse sans compte, données, lecture seule, essai Pro, bot Telegram, résiliation : les réponses aux questions qu'on pose le plus souvent sur Raijin Shield.",
     heading: 'Questions fréquentes',
     og: 'faq',
     indexable: true,

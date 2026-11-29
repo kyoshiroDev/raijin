@@ -11,3 +11,4 @@ export * from './lib/reports/report-source';
 export * from './lib/reports/sources';
 export { fakeSeo, fakeTraffic } from './testing/fixtures/fake-reports';
 export * from './lib/cache/redis-usage-counter-store';
+export * from './lib/events/click-dedup';

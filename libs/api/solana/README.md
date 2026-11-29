@@ -120,7 +120,7 @@ RugCheck, DexScreener, GeckoTerminal sans plafond journalier, `limit: null`) et 
 | DexScreener | `token-pairs/v1/solana/{mint}`, `latest/dex/pairs/solana/{pairs}`, `tokens/v1/solana/{mints}` (≤ 30, une paire principale par token, réserves `liquidity.base/quote`) | 4 req/s (doc : 300/min) | https://docs.dexscreener.com/api/reference |
 | GeckoTerminal | `networks/solana/tokens/{mint}/pools` | 10/min | https://www.geckoterminal.com/dex-api |
 | Jupiter | `lite-api.jup.ag/swap/v1/quote` | 0,5 req/s (sans clé : 30/min) | https://developers.jup.ag/docs/api-rate-limit |
-| RugCheck | `tokens/{mint}/report` (repli `report/summary` au-delà de 2 Mo) | 1 req/s (non documentée) | https://api.rugcheck.xyz/swagger/index.html |
+| RugCheck | `tokens/{mint}/report` (repli `report/summary` au-delà de 2 Mo) ; clé FluxRPC facultative `RUGCHECK_API_KEY` en en-tête `X-API-KEY` (hôte de `RUGCHECK_API_URL` seulement, jamais dans l'URL) | 1 req/s (sans clé : non documentée ; avec clé gratuite : 3 req/s) | https://api.rugcheck.xyz/swagger/index.html, https://fluxrpc.com/docs/rugcheck |
 
 Chaque source passe par une `UpstreamGate` (seau à jetons, file FIFO bornée, 2 tentatives avec backoff + gigue,
 `Retry-After` ≤ 2 s, disjoncteur 5 échecs → 30 s), un délai par appel (3 s, Jupiter 4 s), `redirect: 'error'`, 2 Mo

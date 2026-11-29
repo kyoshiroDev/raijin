@@ -88,6 +88,42 @@ enum BillingInterval {
   YEAR
 }
 
+/// Cycle d'une entrée du radar (docs/RADAR.md §5) : découverte, contrôlée (verdict), en attente (pas de verdict :
+/// source indisponible ou autorités inconnues), sortie de la fenêtre affichée.
+enum RadarEntryStatus {
+  NEW
+  CHECKED
+  PENDING
+  EXPIRED
+}
+
+/// Langue du bot Telegram (contrat `botLangSchema`).
+enum TelegramLang {
+  en
+  fr
+}
+
+/// Type de chat Telegram pris en charge (contrat `botChatTypeSchema`, les canaux sont ignorés).
+enum TelegramChatType {
+  private
+  group
+  supergroup
+}
+
+/// Présence du bot dans un chat (contrat `botChatStatusSchema`).
+enum TelegramChatStatus {
+  member
+  left
+}
+
+/// Livraison d'une alerte dans Telegram (boîte d'envoi, docs/BOT.md §7).
+enum TelegramDeliveryStatus {
+  pending
+  sent
+  blocked
+  failed
+}
+
 // ---------------------------------------------------------------------------
 // Utilisateurs et authentification
 // ---------------------------------------------------------------------------
@@ -152,6 +188,8 @@ model User {
   trialFingerprints TrialFingerprint[]
   trialClaims       TrialClaim[]
   tokenAnalyses     TokenAnalysis[]
+  telegramAccount   TelegramAccount?
+  telegramLinkCode  TelegramLinkCode?
 
   @@index([createdAt])
   @@index([plan])
@@ -425,6 +463,8 @@ model Alert {
   emailSkipped Boolean     @default(false)
   createdAt  DateTime      @default(now())
 
+  telegramDeliveries TelegramAlertDelivery[]
+
   @@unique([userId, eventId])
   @@index([userId, createdAt])
   @@index([userId, readAt])
@@ -448,12 +488,14 @@ model PushSubscription {
   @@index([userId, createdAt])
 }
 
-/// Compteur de quotas journaliers : par utilisateur (connecté) ou par IP hachée (anonyme).
+/// Compteur de quotas journaliers : par utilisateur (connecté), par IP hachée (anonyme) ou par utilisateur Telegram
+/// non lié (sujet `telegram`, docs/BOT.md §6). Un seul des trois sujets est renseigné.
 model UsageCounter {
   id     String   @id @default(uuid(7)) @db.Uuid
   userId String?  @db.Uuid
   user   User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   ipHash String?
+  telegramUserId BigInt?
   /// Type de quota (ex. analysis, wallet_scan).
   kind   String
   day    DateTime @db.Date
@@ -461,6 +503,7 @@ model UsageCounter {
 
   @@unique([userId, kind, day])
   @@unique([ipHash, kind, day])
+  @@unique([telegramUserId, kind, day])
   @@index([day])
 }
 
@@ -547,4 +590,133 @@ model AdminAlert {
   resolvedAt DateTime?
 
   @@index([resolvedAt, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Radar des nouveaux tokens (v1.1, docs/RADAR.md §5)
+// ---------------------------------------------------------------------------
+
+/// Token Solana récent découvert par le job `radar-discover` (DexScreener), contrôlé par `radar-check` (RugCheck +
+/// DexScreener, jamais Helius). Données mutualisées, **aucune donnée personnelle**. Purgé après RADAR_RETENTION_DAYS.
+model RadarEntry {
+  mint            String           @id
+  /// Date de découverte par Raijin : seule clé de tri du radar (décroissante, puis `mint`).
+  discoveredAt    DateTime         @default(now())
+  /// `RadarDiscoverySource` du contrat (`dexscreener_profile` | `dexscreener_takeover`).
+  discoverySource String
+  status          RadarEntryStatus @default(NEW)
+  /// Paire principale DexScreener (adresse validée, identifiant du DEX nettoyé).
+  pairAddress     String?
+  dexId           String?
+  poolCreatedAt   DateTime?
+  /// Liquidité en USD (contrôle de sécurité) ; null sur une courbe de liaison.
+  liquidityUsd    Float?
+  /// Nom et symbole non fiables, nettoyés.
+  name            String?
+  symbol          String?
+  /// `RiskFacts` normalisés : rejouables par le banc sur une variante du moteur.
+  facts           Json?
+  /// `RadarAssessment` du contrat (verdict ou absence de verdict), validé avant écriture.
+  assessment      Json?
+  engineVersion   String?
+  /// Contrôles comptés (au plus 1 + recontrôles de RADAR_RECHECK_AFTER_MINUTES).
+  checkCount      Int              @default(0)
+  lastCheckedAt   DateTime?
+  /// Prochain contrôle dû ; null : plus de contrôle prévu.
+  nextCheckAt     DateTime?
+  /// Code d'erreur seulement (jamais de message ni d'URL).
+  lastErrorCode   String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([discoveredAt(sort: Desc), mint])
+  @@index([status, nextCheckAt])
+}
+
+// ---------------------------------------------------------------------------
+// Bot Telegram (v1.1, docs/BOT.md) : tenu par l'API seule, le bot n'a aucun accès à la base
+// ---------------------------------------------------------------------------
+
+/// Utilisateur Telegram rencontré par le bot (`/start`, première commande). Identifiant Telegram en `BigInt`
+/// (exposé en texte décimal). Aucun nom, prénom ni @ Telegram stocké. Lien facultatif vers un compte Raijin
+/// (un compte Raijin ↔ un compte Telegram) ; la suppression du compte Raijin délie (SetNull).
+model TelegramAccount {
+  telegramUserId BigInt       @id
+  userId         String?      @unique @db.Uuid
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  lang           TelegramLang @default(en)
+  /// Vrai après `/lang` : la langue n'est plus déduite de `language_code`.
+  langExplicit   Boolean      @default(false)
+  /// Alertes de risque dans Telegram (comptes liés ; activées à la liaison, décision D3).
+  alertsEnabled  Boolean      @default(true)
+  linkedAt       DateTime?
+  /// L'utilisateur a bloqué le bot (403 de Telegram) : alertes coupées jusqu'à `/alerts on`.
+  blockedAt      DateTime?
+  /// Parrainage `/start ref_<code>` à la création (décision D1 : mesuré seulement, format validé).
+  refCode        String?
+  /// Dernière requête servie (carte admin : utilisateurs actifs sur la période).
+  lastSeenAt     DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  deliveries TelegramAlertDelivery[]
+
+  @@index([lastSeenAt])
+  @@index([linkedAt])
+}
+
+/// Code de liaison app → bot (`/start link_<code>`) : 192 bits, haché SHA-256, usage unique, 10 min.
+/// Un seul par utilisateur (un nouveau code remplace le précédent). Purgé par le job `telegram-link-purge`.
+model TelegramLinkCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @unique @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
+/// Chat de groupe (ou privé) où le bot est présent. Le titre du groupe n'est jamais stocké.
+model TelegramChat {
+  chatId          BigInt             @id
+  type            TelegramChatType
+  status          TelegramChatStatus @default(member)
+  lang            TelegramLang       @default(en)
+  autoscan        Boolean            @default(false)
+  /// Limite horaire d'analyses du groupe (défaut `BOT_GROUP_ANALYSES_PER_HOUR`).
+  analysesPerHour Int                @default(20)
+  addedAt         DateTime           @default(now())
+  leftAt          DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([status])
+}
+
+/// Boîte d'envoi des alertes dans Telegram (docs/BOT.md §7) : une livraison par alerte et compte lié, disponible à
+/// `availableAt` (Gratuit : création + `BOT_FREE_ALERT_DELAY_SECONDS`), réclamée par le bot avec un bail.
+model TelegramAlertDelivery {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  alertId        String                 @db.Uuid
+  alert          Alert                  @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  telegramUserId BigInt
+  account        TelegramAccount        @relation(fields: [telegramUserId], references: [telegramUserId], onDelete: Cascade)
+  /// Gratuit : message « Les Pro l'ont reçue 10 min plus tôt ».
+  delayed        Boolean                @default(false)
+  status         TelegramDeliveryStatus @default(pending)
+  availableAt    DateTime
+  /// Bail de réclamation (5 min) : une livraison réclamée n'est pas redonnée avant son échéance.
+  leaseUntil     DateTime?
+  attempts       Int                    @default(0)
+  sentAt         DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  @@unique([alertId, telegramUserId])
+  @@index([status, availableAt])
+  @@index([telegramUserId])
+  @@index([createdAt])
 }

@@ -72,6 +72,8 @@ const PRODUCT_KEYS: readonly DailyMetricKey[] = [
   'verdict_danger',
   'analysis_duration_avg_ms',
   'wallet_scans',
+  'radar_views',
+  'radar_teaser_views',
   'watches_active',
   ...DATA_SOURCE_IDS.flatMap((source) => [`checks.${source}` as const, `checks_unavailable.${source}` as const]),
 ];
@@ -259,6 +261,8 @@ export class BusinessReportsService {
         return { source, checks, unavailable, rate: checks > 0 ? Math.min(1, unavailable / checks) : null };
       }),
       walletScans: value('wallet_scans'),
+      radarViews: value('radar_views'),
+      radarTeaserViews: value('radar_teaser_views'),
       activeWatches: Math.round(this.reader.value('watches_active', range.current, grid) ?? 0),
     });
   }
