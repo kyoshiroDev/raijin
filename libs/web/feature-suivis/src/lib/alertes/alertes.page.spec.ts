@@ -106,6 +106,32 @@ describe('AlertesPage', () => {
     expect(queryAll(harness, 'rj-alert-item article.bg-surface-raised')).toHaveLength(1);
   });
 
+  it('« Réinitialiser » puis un token choisi sans attendre : la requête ne garde pas les anciens filtres', async () => {
+    const { harness, ctrl, router } = await open('/alertes?statut=lues&type=lp_removed');
+    button(harness, 'Filtres')?.click();
+    await stable(harness);
+    const sheet = dialog() as HTMLElement;
+    const reset = Array.from(sheet.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === 'Réinitialiser');
+    reset?.click();
+    // Un seul rendu : la navigation de la réinitialisation n'a pas encore réaligné la page sur l'URL.
+    harness.fixture.detectChanges();
+    expect(router.url).toContain('statut=lues');
+    const select = sheet.querySelector('select') as HTMLSelectElement;
+    select.value = FIXTURE_MINTS.bonk;
+    select.dispatchEvent(new Event('change'));
+    await waitFor(() => router.url.includes(`mint=${FIXTURE_MINTS.bonk}`));
+    expect(router.url).not.toContain('statut=');
+    expect(router.url).not.toContain('type=');
+    await stable(harness);
+    const requests = ctrl.match(isList);
+    const last = requests.at(-1);
+    expect(last?.request.params.get('mint')).toBe(FIXTURE_MINTS.bonk);
+    expect(last?.request.params.get('status')).toBeNull();
+    expect(last?.request.params.get('types')).toBeNull();
+    for (const request of requests) if (!request.cancelled) request.flush(fakeAlertPage([], null, 0));
+    await stable(harness);
+  });
+
   it('vide : Rai bravo ; avec filtres : « Réinitialiser les filtres »', async () => {
     const empty = await open('/alertes', fakeAlertPage([], null, 0));
     expect(query(empty.harness, 'rj-empty-state img')?.getAttribute('src')).toContain('rai-bravo.svg');
