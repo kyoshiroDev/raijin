@@ -151,11 +151,20 @@ export class RadarStore {
     const adopted = takeEarlyRadarAccess();
     this.earlyValue = adopted?.response ? earlyAccess(adopted.response) : null;
     if (this.earlyValue) this.availability.report(this.earlyValue);
+    // Radar coupé : vaut quelle que soit la session (même en erreur), l'écran redirige sans attendre `start()`.
+    if (this.earlyValue && !this.earlyValue.enabled) {
+      this.toDisabled();
+      return;
+    }
     const request = adopted ? adopted.promise.then((response) => earlyAccess(response) ?? Promise.reject(new Error('radar/access'))) : this.api.access({ refresh: false });
     const tracked: Promise<RadarAccessResponse> = request.then((access) => {
       // `enabled` ne dépend pas de la session : il vaut même pour une réponse relue ensuite.
       this.availability.report(access);
-      if (this.early === tracked) this.earlyValue = access;
+      if (this.early === tracked) {
+        this.earlyValue = access;
+        // Pas encore repris par `start()` (session en cours de lecture ou en erreur) : le radar coupé prime.
+        if (!access.enabled) this.toDisabled();
+      }
       return access;
     });
     this.early = tracked;
@@ -167,6 +176,8 @@ export class RadarStore {
    * connue et vide (visiteur), la réponse anticipée de `prefetchAccess()` fait foi même si `allowed: false`.
    */
   async start(options: { anonymous?: boolean } = {}): Promise<void> {
+    // Déjà coupé par les droits anticipés : aucune autre requête.
+    if (this.currentStatus() === 'disabled') return;
     const early = this.early;
     const known = this.earlyValue;
     this.early = null;

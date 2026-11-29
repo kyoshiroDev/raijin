@@ -32,7 +32,8 @@ async function expectRequest(ctrl: HttpTestingController, url: string): Promise<
   return request as TestRequest;
 }
 
-type Auth = 'anonymous' | Partial<PublicUser>;
+/** `session-error` : `GET auth/session` en échec (5xx), à répondre par le test. */
+type Auth = 'anonymous' | 'session-error' | Partial<PublicUser>;
 
 async function open(auth: Auth = { plan: 'PRO' }) {
   await loadContracts();
@@ -48,8 +49,9 @@ async function open(auth: Auth = { plan: 'PRO' }) {
   });
   const store = TestBed.inject(AuthStore);
   if (auth === 'anonymous') store.clear();
+  else if (auth === 'session-error') void store.init();
   else store.applySession(fakeSession(auth));
-  store.whenReady = () => Promise.resolve();
+  if (auth !== 'session-error') store.whenReady = () => Promise.resolve();
   TestBed.inject(CsrfToken).set('csrf-session-token-0123456789abcdef');
   const harness = await RouterTestingHarness.create();
   void harness.navigateByUrl('/radar');
@@ -211,6 +213,20 @@ describe('RadarPage', () => {
     expect(host().querySelector('[data-access], [data-items]')).toBeNull();
     expect(TestBed.inject(RadarAvailability).open()).toBe(false);
     // Ni `GET radar`, ni seconde lecture des droits.
+    ctrl.expectNone(LIST);
+    ctrl.expectNone(ACCESS);
+  });
+
+  it('radar coupé et session en erreur : redirection vers /analyse, jamais l’écran d’erreur', async () => {
+    const { ctrl, host, stable } = await open('session-error');
+    const router = TestBed.inject(Router);
+    (await expectRequest(ctrl, `${API}/auth/session`)).flush({ code: 'INTERNAL', message: 'Erreur' }, { status: 503, statusText: 'Service Unavailable' });
+    await waitFor(() => TestBed.inject(AuthStore).status() === 'error', 'session en erreur');
+    await stable();
+    (await expectRequest(ctrl, ACCESS)).flush(fakeRadarDisabledAccess());
+    await waitFor(() => router.url === '/analyse', 'redirection');
+    expect(host().textContent).not.toContain('Raijin n’a pas pu charger le radar');
+    expect(host().querySelector('[data-access], [data-items]')).toBeNull();
     ctrl.expectNone(LIST);
     ctrl.expectNone(ACCESS);
   });

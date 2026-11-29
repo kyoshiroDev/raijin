@@ -1,4 +1,3 @@
-import { mintAddressSchema } from '@raijin/shared-contracts';
 import type {
   AnalysisCheckId,
   RadarAssessment,
@@ -10,7 +9,7 @@ import type {
   TokenMetadata,
 } from '@raijin/shared-contracts';
 import { ANALYSIS_CHECK_IDS, RADAR_CHECK_STATUS_LABELS, RADAR_DISCOVERY_SOURCE_LABELS, RADAR_KEY_CHECK_IDS, RADAR_UNVERIFIED_REASON_LABELS } from './labels';
-import { truncateMiddle } from '@raijin/shared-util';
+import { isSolanaAddress, truncateMiddle } from '@raijin/shared-util';
 
 const NBSP = '\u00a0';
 
@@ -19,8 +18,10 @@ const NBSP = '\u00a0';
  * (base58, 32–44 caractères) : `null` si le mint est invalide, jamais d'URL reçue telle quelle.
  */
 export function rugcheckTokenUrl(mint: string): string | null {
-  const parsed = mintAddressSchema.safeParse(mint);
-  return parsed.success ? `https://rugcheck.xyz/tokens/${encodeURIComponent(parsed.data)}` : null;
+  // Même règle que `mintAddressSchema` (espaces retirés, base58 de 32 octets), sans Zod : importer un schéma des
+  // contrats faisait entrer tout Zod (≈ 160 kB) dans le chunk de `/radar`, évalué avant l'accroche (TBT).
+  const value = mint.trim();
+  return isSolanaAddress(value) ? `https://rugcheck.xyz/tokens/${encodeURIComponent(value)}` : null;
 }
 
 /** Nombre total de contrôles d'une analyse complète. */

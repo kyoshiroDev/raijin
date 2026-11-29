@@ -307,6 +307,29 @@ describe('RadarStore : radar coupé (décision D3)', () => {
     ctrl.expectNone(accessUrl);
   });
 
+  it('droits anticipés coupés, sans start() (session en erreur) : « disabled » d’emblée, start() sans requête', async () => {
+    const { store, ctrl } = await setup();
+    store.prefetchAccess();
+    ctrl.expectOne(accessUrl).flush(fakeRadarDisabledAccess());
+    await tick();
+    expect(store.status()).toBe('disabled');
+    await store.start();
+    expect(store.status()).toBe('disabled');
+    ctrl.expectNone(accessUrl);
+    ctrl.expectNone(listUrl);
+  });
+
+  it('droits lancés avec le HTML déjà reçus et coupés : « disabled » dès prefetchAccess()', async () => {
+    const { store, ctrl } = await setup();
+    adoptEarlyRadarAccess(Promise.resolve({ status: 200, body: fakeRadarDisabledAccess() }));
+    await tick();
+    store.prefetchAccess();
+    expect(store.status()).toBe('disabled');
+    await store.start();
+    ctrl.expectNone(accessUrl);
+    expect(TestBed.inject(RadarAvailability).open()).toBe(false);
+  });
+
   it('404 RADAR_DISABLED sur la liste ou au rafraîchissement : liste effacée, état « disabled »', async () => {
     const { store, ctrl } = await setup();
     await startPro(store, ctrl);
