@@ -166,6 +166,28 @@ expect_route() {
   warn "routage $host$path : $code ($want attendu)"
   return 1
 }
+# expect_denied <hôte> <chemin> : refus par le routeur de refus de Traefik = 404 ET en-tête « X-Raijin-Refus: internal »
+# (middleware <nom>-internal-deny-mark). Un 404 sans ce marqueur vient de l'API (routeur de refus absent ou cassé) :
+# refus. Mêmes relances qu'expect_route. En-têtes lus par curl -D - (corps ignoré), code sur la dernière ligne.
+expect_denied() {
+  local host="$1" path="$2" code=000 resp="" marked=0
+  for _ in $(seq 1 12); do
+    resp="$(curl -sk -D - -o /dev/null -w '\n%{http_code}\n' --max-time 10 --resolve "$host:${traefik_addr##*:}:${traefik_addr%:*}" \
+      "https://$host:${traefik_addr##*:}$path" 2>/dev/null | tr -d '\r' || true)"
+    code="$(printf '%s\n' "$resp" | awk 'NF { last = $0 } END { print (last ~ /^[0-9][0-9][0-9]$/) ? last : "000" }')"
+    marked=0
+    printf '%s\n' "$resp" | grep -qiE '^x-raijin-refus:[[:space:]]*internal[[:space:]]*$' && marked=1
+    [[ "$code" == 404 && "$marked" == 1 ]] && break
+    sleep 5
+  done
+  if [[ "$code" == 404 && "$marked" == 1 ]]; then log "OK   routage $host$path → 404 du routeur de refus (X-Raijin-Refus)"; return 0; fi
+  if [[ "$code" == 404 ]]; then
+    warn "routage $host$path : 404 SANS en-tête X-Raijin-Refus : réponse de l'API, routeur de refus absent ou ignoré par Traefik (docs/DEPLOY.md C8)"
+  else
+    warn "routage $host$path : $code (404 du routeur de refus attendu, en-tête X-Raijin-Refus: internal)"
+  fi
+  return 1
+}
 check_routes() {
   local failed=0
   expect_route "$API_DOMAIN" /api/v1/health 200 || failed=1
@@ -181,11 +203,13 @@ check_routes() {
   return "$failed"
 }
 # Après un déploiement (pas après un retour vers une version plus ancienne, qui peut précéder ces routeurs) : routes de
-# service du bot jamais servies par Traefik (404), webhook du bot routé vers raijin-bot (GET → 405).
+# service du bot jamais servies par Traefik (404 marqué X-Raijin-Refus, dev et prod), webhook du bot routé vers
+# raijin-bot (GET → 405). Route visée : une route qui EXISTE (GET accounts/:id/watches ; GET links n'existe pas et
+# répondrait 404 sans aucun refus). En dev, les routeurs de refus passent avant le basicAuth : 404 marqué aussi.
 check_bot_routes() {
   local failed=0
-  expect_route "$API_DOMAIN" /api/v1/internal/bot/links 404 || failed=1
-  expect_route "$APP_DOMAIN" /api/v1/internal/bot/links 404 || failed=1
+  expect_denied "$API_DOMAIN" /api/v1/internal/bot/accounts/1/watches || failed=1
+  expect_denied "$APP_DOMAIN" /api/v1/internal/bot/accounts/1/watches || failed=1
   if [[ "$bot" == 1 ]]; then expect_route "$API_DOMAIN" /telegram/webhook 405 || failed=1; fi
   return "$failed"
 }

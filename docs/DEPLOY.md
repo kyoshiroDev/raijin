@@ -1334,8 +1334,14 @@ mêmes routeurs) : sans effet sur les autres routeurs. Ne supprimez aucune des d
 figés (ci-dessus) **avant** la livraison qui l'introduit, sinon la porte refuse la règle sans rien changer en service.
 La CI démarre la pile derrière Traefik v3.6 **et** v2.11 (job `images`) : les routes internes doivent y répondre 404
 **avec l'en-tête `X-Raijin-Refus: internal`** (middleware `<nom>-internal-deny-mark` des routeurs de refus), y compris
-pour la casse, `%69`, `%2F`, `//`, `/../`, ou 400 de Traefik ; un jeton de service factice est défini, donc une requête
-qui passerait Traefik recevrait 403/401 du garde de l'API, jamais ce 404 marqué. La porte n'accepte les préfixes
+pour la casse, `%69`, `//`, `/../`, ou 400 de Traefik ; un jeton de service factice est défini et les chemins visés
+sont des routes qui existent (`GET …/internal/bot/accounts/1/watches`, `POST …/scans` ; `GET …/links` n'existe pas et
+répondrait 404 sans passer par le garde), donc une requête qui passerait Traefik recevrait 401/403 du garde, jamais ce
+404 marqué (témoin : 401 en direct dans le conteneur, sans jeton). Seule exception, `/api%2Fv1/…` : Traefik v2.11 le
+rejette, mais v3.6 le laisse passer sans décoder `%2F`, si bien qu'aucun routeur `/api/v1/internal/` ne s'applique. Ce
+n'est pas une exposition (Express ne décode pas `%2F` en séparateur : aucune route interne n'est atteinte) et la CI
+l'exige de façon positive : sur `api…`, 404 JSON `NOT_FOUND` de l'API alors que le témoin a confirmé que le garde
+répondrait 401 ; sur `app…`, 200 `text/html` (index de l'app). Tout 401, 403 ou JSON d'une route du bot reste un échec. La porte n'accepte les préfixes
 insensibles à la casse que sur les routeurs `-internal-deny` / `-internal-deny-v2` dont le premier middleware est
 `<nom>-internal-deny` (réécriture `^.*` → `/api/v1/internal-refuse`, rien d'autre). `vps-setup.sh --check` affiche en
 [info] l'image et la version exactes de Traefik et signale un `sanitizePath=false` (arguments ou variables).

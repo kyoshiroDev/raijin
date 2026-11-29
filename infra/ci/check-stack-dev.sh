@@ -161,10 +161,11 @@ fi
 echo "== Routes internes et bot Telegram du dev"
 # Routes de service du bot : jamais servies par Traefik, même avec le mot de passe du dev (routeur de refus → 404).
 # Marqueur X-Raijin-Refus : 404 du routeur de refus, pas du garde (jeton de service du dev défini, fake-env.sh).
-check api-dev.raijinshield.com /api/v1/internal/bot/links 404 '!www-authenticate' '^x-raijin-refus: internal$'
-check api-dev.raijinshield.com /API/V1/Internal/Bot/links 404 '!www-authenticate' '^x-raijin-refus: internal$'
-AUTH=1 check dev.raijinshield.com /api/v1/internal/bot/links 404 '^x-raijin-refus: internal$'
-check dev.raijinshield.com /api/v1/internal/bot/links 404 '!www-authenticate' '^x-raijin-refus: internal$'
+# Route qui EXISTE (GET accounts/:id/watches) : GET links n'existe pas et répondrait 404 sans passer par le garde.
+check api-dev.raijinshield.com /api/v1/internal/bot/accounts/1/watches 404 '!www-authenticate' '^x-raijin-refus: internal$'
+check api-dev.raijinshield.com /API/V1/Internal/Bot/accounts/1/watches 404 '!www-authenticate' '^x-raijin-refus: internal$'
+AUTH=1 check dev.raijinshield.com /api/v1/internal/bot/accounts/1/watches 404 '^x-raijin-refus: internal$'
+check dev.raijinshield.com /api/v1/internal/bot/accounts/1/watches 404 '!www-authenticate' '^x-raijin-refus: internal$'
 if docker inspect raijin-dev-bot >/dev/null 2>&1; then
   state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' raijin-dev-bot)"
   [[ "$state" == "running healthy" ]] && ok "raijin-dev-bot $state" || ko "raijin-dev-bot : $state"

@@ -565,6 +565,36 @@ bot_case 1 "TELEGRAM_WEBHOOK_SECRET avec caractère interdit" "REDIS_BOT_PASSWOR
 bot_case 1 "BOT_SERVICE_TOKEN différent de .env.api" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
   "TELEGRAM_WEBHOOK_SECRET=$wh" "BOT_SERVICE_TOKEN=$rn"
 
+echo "== Routes internes du bot vues par release.sh (check_bot_routes, curl factice, sans réseau)"
+# Fonctions réelles de release.sh : seul un 404 portant X-Raijin-Refus (routeur de refus de Traefik) est accepté,
+# en dev comme en prod ; un 404 de l'API (sans marqueur), 401, 403 ou 200 est un refus de la version.
+route_fn="$work/bot_routes.sh"
+awk '/^expect_denied\(\) \{/,/^\}/; /^check_bot_routes\(\) \{/,/^\}/' "$infra/release.sh" >"$route_fn"
+grep -q '^check_bot_routes()' "$route_fn" && grep -q '^expect_denied()' "$route_fn" || ko "check_bot_routes / expect_denied introuvables dans release.sh"
+grep -q 'accounts/1/watches' "$route_fn" || ko "check_bot_routes ne vise pas une route interne existante"
+route_case() {  # route_case <0|1> <libellé> <env> <code> [en-tête de réponse]
+  local want="$1" label="$2" got=0
+  ( log() { printf '%s\n' "$*"; }; warn() { log "ATTENTION : $*" >&2; }; sleep() { :; }
+    curl() { printf 'HTTP/2 %s\r\n' "$FAKE_CODE"; [[ -n "$FAKE_HDR" ]] && printf '%s\r\n' "$FAKE_HDR"; printf '\r\n\n%s\n' "$FAKE_CODE"; }
+    export FAKE_CODE="$4" FAKE_HDR="${5:-}"
+    env="$3" bot=0 traefik_addr=127.0.0.1:443 API_DOMAIN=api.ci.test APP_DOMAIN=app.ci.test
+    # shellcheck source=/dev/null
+    source "$route_fn"; check_bot_routes ) >"$work/out" 2>&1 || got=$?
+  if [[ "$got" == "$want" ]]; then ok "check_bot_routes $label : $got"; else ko "check_bot_routes $label : $got au lieu de $want ($(head -c 300 "$work/out"))"; fi
+}
+for e in prod dev; do
+  route_case 0 "$e, 404 marqué X-Raijin-Refus" "$e" 404 'X-Raijin-Refus: internal'
+  route_case 1 "$e, 404 non marqué (réponse de l'API)" "$e" 404
+  route_case 1 "$e, 404 avec un autre marqueur" "$e" 404 'X-Raijin-Refus: autre'
+  route_case 1 "$e, 401" "$e" 401 'WWW-Authenticate: Basic realm="Raijin-dev"'
+  route_case 1 "$e, 403" "$e" 403
+  route_case 1 "$e, 200" "$e" 200 'X-Raijin-Refus: internal'
+  route_case 1 "$e, pas de réponse (000)" "$e" 000
+done
+route_case 1 "prod, 404 non marqué : message" prod 404
+grep -qF "404 SANS en-tête X-Raijin-Refus" "$work/out" && ok "check_bot_routes : message clair (routeur de refus absent)" \
+  || ko "check_bot_routes : message inattendu ($(head -c 300 "$work/out"))"
+
 echo "== Radar : landing et API alignées (radar_alignment de common.sh, docs/DEPLOY.md A17, sans Docker)"
 # Fonctions réelles de common.sh (porte, release.sh, deploy.sh --skip-build) : en prod, tout écart est un refus.
 radar_fn="$work/radar.sh"
