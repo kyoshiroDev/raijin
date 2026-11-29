@@ -190,6 +190,70 @@ describe('bot en privé', () => {
       expect(tb.telegram.outbox()).toHaveLength(0);
     });
 
+    const spamKeys = (): string[] =>
+      [...(tb.store as unknown as { entries: Map<string, unknown> }).entries.keys()].filter((key) => key.includes('spam:'));
+
+    it('« Confirmer » avec un jeton valide après 5 demandes dans la minute : liaison traitée, non comptée', async () => {
+      tb.api.issueLinkCode(LINK_CODE, { plan: 'PRO', trialActive: true, maskedEmail: 'g•••@gmail.com' });
+      for (let index = 0; index < 4; index += 1) await send(textUpdate('/scan'));
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      const [confirm] = buttons(tb.telegram.outbox().at(-1));
+      await send(callbackUpdate(String(confirm?.callback_data)));
+      expect(tb.telegram.lastText()).toContain('is linked');
+      expect(tb.api.calls.filter((call) => call.method === 'link')).toHaveLength(1);
+      // La confirmation n'a pas été comptée : la 6e demande de la minute (et non la 7e) déclenche le silence.
+      expect(spamKeys().some((key) => key.includes('spam:mute:'))).toBe(false);
+      tb.telegram.reset();
+      await send(textUpdate('/scan'));
+      expect(tb.telegram.outbox()).toHaveLength(0);
+      expect(spamKeys().some((key) => key.includes('spam:mute:'))).toBe(true);
+    });
+
+    it('« Confirmer » avec un jeton valide pendant le silence de 10 min : liaison traitée', async () => {
+      tb.api.issueLinkCode(LINK_CODE, { plan: 'FREE', trialActive: false, maskedEmail: 'g•••@gmail.com' });
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      const [confirm] = buttons(tb.telegram.outbox().at(-1));
+      for (let index = 0; index < 5; index += 1) await send(textUpdate('/scan'));
+      tb.telegram.reset();
+      await send(textUpdate('/scan'));
+      expect(tb.telegram.outbox()).toHaveLength(0); // réduit au silence
+      await send(callbackUpdate(String(confirm?.callback_data)));
+      expect(tb.telegram.lastText()).toContain('is linked');
+      expect(tb.api.accounts.get(String(TEST_USER.id))?.linked).toBe(true);
+      // Toujours à usage unique : rejoué pendant le silence, il est compté et reste sans réponse.
+      tb.telegram.reset();
+      await send(callbackUpdate(String(confirm?.callback_data)));
+      expect(tb.telegram.sent('answerCallbackQuery').at(-1)?.payload['text']).toBeUndefined();
+      expect(tb.api.calls.filter((call) => call.method === 'link')).toHaveLength(1);
+    });
+
+    it('« Annuler » avec un jeton valide pendant le silence : traité, non compté', async () => {
+      tb.api.issueLinkCode(LINK_CODE);
+      await send(textUpdate(`/start link_${LINK_CODE}`));
+      const [, cancel] = buttons(tb.telegram.outbox().at(-1));
+      for (let index = 0; index < 4; index += 1) await send(textUpdate('/scan'));
+      // 5 demandes comptées : « Annuler » serait la 6e s'il était compté.
+      await send(callbackUpdate(String(cancel?.callback_data)));
+      expect(tb.telegram.lastText()).toBe('Linking cancelled. Nothing was changed.');
+      expect(spamKeys().some((key) => key.includes('spam:mute:'))).toBe(false);
+      expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
+    });
+
+    it('jeton invalide en rafale : compté, 6 appuis déclenchent le silence (réponse vide)', async () => {
+      for (let index = 0; index < 5; index += 1) await send(callbackUpdate(`l:${'A'.repeat(22)}`));
+      const answers = tb.telegram.sent('answerCallbackQuery');
+      expect(answers).toHaveLength(5);
+      for (const call of answers) expect(call.payload).toMatchObject({ text: expect.stringContaining('no longer valid'), show_alert: true });
+      tb.telegram.reset();
+      await send(callbackUpdate(`n:${'B'.repeat(22)}`));
+      expect(tb.telegram.sent('answerCallbackQuery').at(-1)?.payload['text']).toBeUndefined();
+      expect(spamKeys().some((key) => key.includes('spam:mute:'))).toBe(true);
+      // Le silence s'applique ensuite aux autres demandes.
+      await send(textUpdate('/scan'));
+      expect(tb.telegram.sent('sendMessage')).toHaveLength(0);
+      expect(tb.api.calls.some((call) => call.method === 'link')).toBe(false);
+    });
+
     it('compte Telegram déjà lié : message dédié dès le lien, sans confirmation', async () => {
       tb.api.issueLinkCode(LINK_CODE);
       tb.api.issueLinkCode('ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvu');

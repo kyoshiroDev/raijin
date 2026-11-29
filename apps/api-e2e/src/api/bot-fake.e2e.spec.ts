@@ -159,8 +159,8 @@ const buttons = (entry: SentEntry) => entry.reply_markup?.inline_keyboard?.flat(
 
 /**
  * Remet à zéro le compteur anti-spam de l'utilisateur factice (5 demandes par minute, puis 10 min ignoré, docs/BOT.md) :
- * les tests privés (« Confirmer » de la liaison, deux /scan) et le groupe (deux mentions, l'adresse collée) dépassent
- * sinon 5 demandes dans la même minute. L'anti-spam n'est pas l'objet de ce banc (couvert par les tests unitaires).
+ * les tests privés (`/start link_<code>`, deux /scan ; « Confirmer » avec un jeton valide n'est pas compté) et le groupe
+ * (deux mentions, l'adresse collée) dépassent sinon 5 demandes dans la même minute. L'anti-spam n'est pas l'objet de ce banc (couvert par les tests unitaires).
  */
 async function resetUserRateLimit(): Promise<void> {
   await deleteBenchKeys([`*spam:user:${TG_USER}:*`, `*spam:mute:${TG_USER}`]);

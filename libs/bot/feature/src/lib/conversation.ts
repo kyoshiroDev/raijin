@@ -71,7 +71,7 @@ function textMessages(toolkit: BotToolkit): Composer<RaijinContext> {
 /**
  * Boutons « Confirmer » / « Annuler » d'une liaison (`/start link_<code>`) : privé seulement, rendus par l'état du bot
  * uniquement à l'utilisateur et au chat qui ont ouvert le lien, à usage unique, 5 min au plus. Le code de liaison n'est
- * consommé (`POST links`) qu'ici, après « Confirmer ».
+ * consommé (`POST links`) qu'ici, après « Confirmer ». Seuls les jetons invalides passent par l'anti-spam (`admit`).
  */
 async function linkCallback(toolkit: BotToolkit, ctx: RaijinContext, lang: BotLang, callback: LinkCallback, answer: (text?: string, alert?: boolean) => Promise<void>): Promise<void> {
   ctx.raijin.kind = `callback:${callback.action}`;
@@ -81,9 +81,12 @@ async function linkCallback(toolkit: BotToolkit, ctx: RaijinContext, lang: BotLa
     ctx.raijin.outcome = 'invalid';
     return answer(tPlain(lang, 'callback.invalid'));
   }
-  if (!(await admit(toolkit, ctx))) return answer();
+  // Jeton valide : la demande a déjà été comptée au `/start link_<code>` qui l'a créé (un jeton au plus par `/start`,
+  // usage unique) ; elle n'est ni recomptée ni bloquée par le silence (docs/BOT.md §8, décision D2 de docs/REVIEW.md).
   const pending = await toolkit.deps.state.takeLinkConfirmation(callback.nonce, { telegramUserId: userId, chatId: chat.id });
   if (!pending) {
+    // Jeton inconnu, expiré, déjà utilisé ou d'un autre utilisateur : compté, et ignoré sans réponse en cas de rafale.
+    if (!(await admit(toolkit, ctx))) return answer();
     ctx.raijin.outcome = 'expired';
     return answer(tPlain(lang, 'link.confirm_expired'), true);
   }

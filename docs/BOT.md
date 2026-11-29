@@ -146,7 +146,10 @@ Liste et schémas : `libs/shared/contracts/src/lib/bot/internal.ts`.
   même token dans ce groupe il y a < 10 min → « Déjà analysé il y a X min », en **réponse** au message
   précédent (`reply_parameters`, valable dans tous les types de groupe ; lien `t.me/c/…` en supergroupe) ;
   20 analyses/heure/groupe (configurable, `BotChat.analysesPerHour`) ; utilisateur au-delà de 5 demandes
-  en 1 min → ignoré 10 min (aucune réponse), y compris `/start link_<code>` (avant l'aperçu) et « Confirmer » ;
+  en 1 min → ignoré 10 min (aucune réponse), y compris `/start link_<code>` (avant l'aperçu). Un appui sur
+  « Confirmer » ou « Annuler » avec un jeton valide n'est ni compté ni bloqué par ce silence : il a déjà été compté
+  au `/start link_<code>` qui l'a créé (un jeton par `/start`, usage unique, 5 min). Un jeton inconnu, expiré, déjà
+  utilisé ou d'un autre utilisateur est compté et peut déclencher le silence (réponse vide s'il est déjà actif) ;
   Rescan 1/min/token.
 - Limites d'envoi Telegram (docs/decisions.md) : 1 msg/s par chat privé, 20/min par groupe, 25/s global.
 
