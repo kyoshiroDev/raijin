@@ -14,7 +14,7 @@
 
 - ~~`.env.example`~~ : fait (créé par toi, commité `2289dc9`).
 
-## Statut : v1.0 dans main (PR #1) ; v1.1 (radar + bot) — PR #6 ouverte vers main, relecture finale tour 5 REFUSÉE, points corrigés, tour 6 en cours ; mise en ligne en attente des actions de l'utilisateur
+## Statut : v1.0 dans main (PR #1) ; v1.1 (radar + bot) VALIDÉE (tour 6), PR #6 prête à fusionner par l'utilisateur ; mise en ligne en attente de ses actions
 
 ## Compréhension et plan (10 lignes)
 1. Raijin Shield : SaaS anti-rug pour memecoins Solana ; on colle un mint, on obtient Sain / Prudence / Danger, sourcé et déterministe.
@@ -567,3 +567,4 @@
 - Tour 4, point 1 corrigé : détections gitleaks affichées (masquées) en CI `f37913d` (architect) → 2 faux positifs `generic-api-key` : clé RugCheck factice de test (`2108aad`, `config.spec.ts:73`) et sa citation dans REVIEW.md (`5b91304`) ; valeurs de test construites à l'exécution `40e6cdd` (solana-data), empreintes ajoutées à `.gitleaksignore` et rapport reformulé `12c3c4e`. Scan de secrets du run pull_request sur `12c3c4e` : 96 commits, aucune fuite. La vraie clé `RUGCHECK_API_KEY` n'est que dans les `.env*` de l'utilisateur (non suivis).
 - Tour 5 corrigé : verrou de session admin, « expirée » prioritaire sur « code requis » en cas de réponses concurrentes (`c228e51`, ui-mobile-first ; régression de `c307cb3`) ; filtres d'alertes appliqués immédiatement (`49fa929`, ui-mobile-first) et spec `watch.flow` stabilisée (`a460f9c`, test-e2e).
 - Tests instables restants (`watch.flow:207` push, `a11y:132` clavier 1440 px, `responsive` sidebar) : specs corrigées `eb26ab6` (test-e2e). Critère du tour 5 atteint : run pull_request 46275074554 (PR #6 entière, tous les jobs) et run e2e manuel 46277019567 verts, **aucun test instable** dans les deux.
+- **Relecture finale v1.1, tour 6** (`97d6038`) : **VALIDÉE**. Corps de la PR #6 mis à jour (`docs/PR_BODY.md`) ; jamais fusionnée par l'orchestrateur.

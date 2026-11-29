@@ -1,4 +1,43 @@
-VERDICT : REFUSÉ
+VERDICT : VALIDÉ
+
+# v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 6)
+
+Relecture indépendante du 2026-11-29, branche `dev`, **commit `97d6038`** (arbre propre, identique à `origin/dev` et à la tête de la PR #6, MERGEABLE). Périmètre : `git diff origin/main..dev` (116 commits, 681 fichiers), dont les 7 commits `5a1b920..97d6038` postérieurs au tour 5 (9 fichiers, +216/−18). Le relecteur n'a modifié aucune ligne de code ; il n'a écrit que cette section. Exécutions lourdes faites en CI (Docker local indisponible) ; tests unitaires des deux libs touchées relancés en local.
+
+## Corrections exigées
+
+Aucune.
+
+## Points EN ATTENTE (compte manquant ou action de l'utilisateur) — à reprendre dans le corps de la PR
+
+Inchangés depuis le tour 4 (tableau de la section « tour 4 ») : bot Telegram réel (BotFather, `TELEGRAM_BOT_TOKEN`, puis secrets générés ; mode fake testé) ; bouton de la landing vers le bot (si `TELEGRAM_BOT_USERNAME` au build) ; radar **coupé en production** (`RADAR_ENABLED=0` dans `infra/.env` et variable GitHub `RAIJIN_RADAR_ENABLED`, activation par l'utilisateur, `docs/DEPLOY.md` A17 ; confirmation écrite de RugCheck recommandée avant l'ouverture aux payants) ; `RUGCHECK_API_KEY` facultative ; points EN ATTENTE de la v1.0 (Resend, B2, UptimeRobot, Sentry, Google après mise en ligne, secrets du VPS, mentions légales). Après le déploiement de dev : contrôle par l'utilisateur des ACL Redis 8.12 et des files BullMQ (alertes, radar, anti-spam du bot).
+
+## Corrections du tour 5 : vérification
+
+| Correction exigée au tour 5 | Statut | Preuve |
+|---|---|---|
+| 1. Course entre deux 403 admin (« Session admin expirée » perdue) | OK | `c228e51` (`libs/web/data-access/src/lib/admin/security/admin-session.store.ts`) : `LOCK_PRIORITY` (code requis < expirée < activation), un motif ne peut que monter tant que le code n'est pas re-saisi (`applyStatus` avec `verified` remet le verrou à null) ; une seule navigation en cours (`pendingNavigation`), mise à niveau en `replaceUrl` ; sur l'écran du code déjà affiché, `motif=expiree` est ajouté à l'URL. Code relu ligne à ligne : changement côté client seulement, le serveur (`AdminGuard`) reste l'unique contrôle d'accès, aucune régression de sécurité. Tests `admin-security.spec.ts` : deux 403 concurrents dans les deux ordres, avec et sans arrivée intermédiaire sur l'écran du code, plus la levée du verrou ; `nx test web-data-access web-feature-suivis` relancé par le relecteur : vert. `admin.flow.spec.ts` vert dans les 3 derniers runs e2e |
+| 2. Test instable `watch.flow.spec.ts` (filtres d'alertes) | OK | Cause trouvée dans l'app : la sheet affichait `store.filters()` (mis à jour après la navigation différée), un choix de token fait entre-temps réappliquait les anciens filtres. `49fa929` : signal `requested` (`linkedSignal` sur les paramètres d'URL, posé tout de suite par `applyFilters`), test unitaire `alertes.page.spec.ts` (« Réinitialiser » puis token sans attendre) ; `a460f9c` : le test attend la réinitialisation et vérifie que l'URL ne garde ni `type=` ni `statut=`. `eb26ab6` : 3 autres specs à attente insuffisante (push / service worker activé, Tab clavier et sidebar après `GET radar/access`). Critère : **trois** runs e2e consécutifs sans aucun test instable ni échec : 46275074554 (`pull_request`, `eb26ab6`), 46277019567 (manuel, `eb26ab6`), 46286431220 (`pull_request`, `97d6038`) ; résumés Playwright relus job par job (79, 424, 43, 236, 294 + 2 ignorés, 425 tests « passed », aucun « flaky ») |
+
+## Tableau point par point (v1.1, tour 6)
+
+| # | Point | Statut | Preuve |
+|---|---|---|---|
+| 2.1 | `nx run-many -t lint typecheck test build` | OK | run `pull_request` 46286431220 (`97d6038`) : « Successfully ran targets lint, typecheck, test, build for 52 projects » ; infra (shellcheck, actionlint, politique de déploiement) vert |
+| 2.2 | e2e API, web, banc, responsive, axe | OK | run 46286431220 : api-e2e 12 suites / 100 tests, parcours, visuel, responsive-1 et -2, banc, reste : tous verts, 0 flaky (voir correction 2) |
+| 2.3 | Lighthouse mobile ≥ 95 | OK | run 46286431220 : `/analyse` 99, `/analyse/<BONK>` 97, `/t/<BONK>` 100, `/radar` 97, landing `/`, `/tarifs`, `/guides/rug-pull-solana` 100 ; A11y/BP/SEO 100 partout |
+| 2.4 | Images Docker | OK | run 46286431220, job images vert |
+| 3 | Captures | OK | aucun changement visuel depuis le tour 4 (`49fa929` change la source des filtres, pas le rendu ; `c228e51` la logique de verrou) ; constats du tour 4 maintenus |
+| 4 | Charte | OK | `git diff a05d2d2..dev -- apps libs` : aucun `#hex`, `rgba(` ni `NNpx` ajouté |
+| 5.1 | Dernier audit soldé | OK | audits 12 et 13 soldés (tour 4) ; les 7 commits du tour 6 (logique front, tests, docs) relus par le relecteur : sans impact sécurité |
+| 5.2 | Secrets | OK | gitleaks vert sur le run `pull_request` 46286431220 ; `git log -p a05d2d2..dev` + motifs Stripe, Resend, Telegram, AWS, Google, GitHub, PEM : 0 ; seul `.env.example` suivi, rien sous `.secrets/` |
+| 6 bis | Juridique | OK | inchangé (lecture seule, aucune signature ni achat ; radar non vendu tant qu'il est coupé ; mention légale) |
+| 6 ter | Admin | OK | 403 sans rôle ADMIN + 2FA et audit inchangés et testés ; message « Session admin expirée » conservé en cas de requêtes concurrentes (correction 1) |
+| 7 | Nx / CI | OK | frontières et alias verts ; `gh pr checks 6` : tous les contrôles verts à la tête `97d6038` |
+| 8 | Docs | OK | `RADAR.md`, `BOT.md`, `DEPLOY.md`, `ENV.md`, `OPS-LOG.md`, `PROGRESS.md` à jour (statut et journal du tour 5 corrigé) |
+
+---
+
 
 # v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 5)
 
