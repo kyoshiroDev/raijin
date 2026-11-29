@@ -1319,6 +1319,21 @@ Après avoir relu le changement sur GitHub, refais C4 (le déploiement en cours 
 Bot Telegram (A16) : la politique figée doit connaître l'image `bot` **avant** que la variable `RAIJIN_BOT_IMAGE=1`
 soit posée ; sinon la porte refuse l'archive (« étiquette refusée »), sans rien changer en service.
 
+Traefik partagé en **v2.11** (celui du VPS, qui ne connaît ni `PathRegexp` ni l'option de routeur `ruleSyntax`) : les
+routes internes du bot (`/api/v1/internal/…`, sur `api…` et `app…`) sont refusées par **deux familles de routeurs qui
+coexistent**, même priorité 900, mêmes middlewares et service :
+- `<nom>-api-internal-deny` / `<nom>-app-internal-deny` : ``PathRegexp(`(?i)^/api/v1/internal/`)``, actifs sous Traefik v3 ;
+- `<nom>-api-internal-deny-v2` / `<nom>-app-internal-deny-v2` : ``PathPrefix(`/{p:(?i:api/v1/internal/)}`)``
+  (regexp nommée de la syntaxe v2), actifs sous Traefik v2.11 ; sous v3, `PathPrefix` est littéral et ils ne
+  correspondent jamais.
+
+Sous v2.11, le journal de Traefik affiche donc, à chaque prise en compte des conteneurs, une erreur **attendue** pour les
+routeurs `PathRegexp` (« unsupported function: PathRegexp », et « Error parsing domains in provider ACME » pour ces
+mêmes routeurs) : sans effet sur les autres routeurs. Ne supprimez aucune des deux familles (passage à v3 ou retour
+à v2). La forme v2 n'est acceptée par la porte qu'avec la nouvelle `lib/deploy_policy.py` : mettez à jour les scripts
+figés (ci-dessus) **avant** la livraison qui l'introduit, sinon la porte refuse la règle sans rien changer en service.
+La CI démarre la pile derrière Traefik v3.6 **et** v2.11 (job `images`), routes internes en 404 dans les deux cas.
+
 ## C9. Ressources du VPS
 
 `docker stats --no-stream $(docker ps -q --filter name=raijin-)` : prod et dev. Si la mémoire manque, arrête le dev sans

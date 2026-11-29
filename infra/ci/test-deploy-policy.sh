@@ -92,7 +92,10 @@ judge() {
 accept() { if judge "$@"; then ok "accepté : $1 (configuration réelle)"; else ko "refusé à tort : $1 $(tr '\n' ' ' <"$work/out" | head -c 400)"; fi; }
 reject() {
   local label="$1"; shift
-  if judge "$@"; then ko "accepté à tort : $label"; else ok "refusé : $label ($(head -n 1 "$work/out"))"; fi
+  # Un plantage de la politique (Traceback) n'est pas un refus : il masquerait une règle jamais évaluée.
+  if judge "$@"; then ko "accepté à tort : $label"
+  elif grep -q '^Traceback' "$work/out"; then ko "plantage au lieu d'un refus : $label ($(grep -v '^ ' "$work/out" | tail -n 1))"
+  else ok "refusé : $label ($(head -n 1 "$work/out"))"; fi
 }
 overlay() { printf '%s\n' "$2" >"$work/$1.yml"; echo "$work/$1.yml"; }
 
@@ -123,8 +126,18 @@ assert 'env_file' not in b
 assert 'ports' not in b and not b.get('volumes')
 api_lab = c['services']['raijin-api']['labels']
 api_lab = api_lab if isinstance(api_lab, dict) else dict(x.split('=', 1) for x in api_lab)
-deny = [v for k, v in api_lab.items() if k.endswith('-internal-deny.rule')]
-assert len(deny) == 2 and all(v.endswith('&& PathRegexp(`(?i)^/api/v1/internal/`)') for v in deny), deny
+# Routeurs de refus des routes internes : famille v3 (PathRegexp) et famille v2.11 (PathPrefix à regexp nommée),
+# sur les deux noms, même priorité, mêmes middlewares et service (docs/DEPLOY.md C8).
+deny = {k: v for k, v in api_lab.items() if k.endswith('-internal-deny.rule')}
+deny2 = {k: v for k, v in api_lab.items() if k.endswith('-internal-deny-v2.rule')}
+assert len(deny) == 2 and all(v.endswith('&& PathRegexp(`(?i)^/api/v1/internal/`)') for v in deny.values()), deny
+assert len(deny2) == 2 and all(v.endswith('&& PathPrefix(`/{p:(?i:api/v1/internal/)}`)') for v in deny2.values()), deny2
+for k in deny:
+    r, r2 = k[:-len('.rule')], k[:-len('.rule')] + '-v2'
+    assert api_lab[k].split(' && ')[0] == api_lab[r2 + '.rule'].split(' && ')[0], (k, 'hôte')
+    for opt in ('priority', 'entrypoints', 'tls', 'tls.certresolver', 'service', 'middlewares'):
+        assert api_lab[f'{r}.{opt}'] == api_lab[f'{r2}.{opt}'], (r2, opt)
+    assert api_lab[r + '.priority'] == '900'
 PY2
 accept dev
 python3 - "$work/res.json" raijin-dev api-dev.raijinshield.com <<'PY2' && ok "dev : raijin-dev-bot conforme (192 Mo, webhook hors basicAuth)" || ko "dev : raijin-dev-bot absent ou inattendu"
@@ -210,6 +223,20 @@ reject "PathRegexp (?i) avec métacaractère" dev "$(overlay pre2 'services: {ra
 reject "PathRegexp sans (?i)^" dev "$(overlay pre3 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`^/api/`)"]}}')"
 reject "PathRegexp (?i) avec majuscules" dev "$(overlay pre4 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`(?i)^/API/`)"]}}')"
 reject "PathRegexp (?i) avec alternative" dev "$(overlay pre5 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`(?i)^/a|/b`)"]}}')"
+reject "PathPrefix v2 (?i) avec .*" dev "$(overlay pp1 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:.*)}`)"]}}')"
+reject "PathPrefix v2 (?i) vide" dev "$(overlay pp2 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:)}`)"]}}')"
+reject "PathPrefix v2 sans (?i:)" dev "$(overlay pp3 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:api/}`)"]}}')"
+reject "PathPrefix v2 autre nom que p" dev "$(overlay pp4 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{x:(?i:api/)}`)"]}}')"
+reject "PathPrefix v2 avec groupe supplémentaire" dev "$(overlay pp5 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:(api)/)}`)"]}}')"
+reject "PathPrefix v2 avec alternative" dev "$(overlay pp6 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:a|b)}`)"]}}')"
+reject "PathPrefix v2 avec majuscules" dev "$(overlay pp7 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:API/)}`)"]}}')"
+reject "PathPrefix v2 avec deux regexps nommées" dev "$(overlay pp8 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:api/)}{q:(?i:v1/)}`)"]}}')"
+reject "PathPrefix v2 précédée d'un littéral" dev "$(overlay pp9 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/x/{p:(?i:api/)}`)"]}}')"
+reject "PathPrefix v2 suivie d'un littéral" dev "$(overlay pp10 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:api/)}x`)"]}}')"
+reject "Path v2 à regexp nommée" dev "$(overlay pp11 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && Path(`/{p:(?i:api/)}`)"]}}')"
+reject "PathPrefix v2 avec quantificateur" dev "$(overlay pp12 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:a+/)}`)"]}}')"
+reject "PathPrefix v2 avec drapeau (?is:)" dev "$(overlay pp13 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?is:api/)}`)"]}}')"
+reject "PathPrefix v2 avec classe" dev "$(overlay pp14 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:[a-z]/)}`)"]}}')"
 reject "tableau de bord Traefik (api@internal)" dev "$(overlay dash 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.service=api@internal"]}}')"
 reject "routeur au nom de la prod" dev "$(overlay prodname 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-web.rule=Host(`dev.raijinshield.com`)"]}}')"
 reject "middleware forwardAuth" dev "$(overlay fwd 'services: {raijin-web: {labels: ["traefik.http.middlewares.raijin-dev-fa.forwardauth.address=http://x"]}}')"

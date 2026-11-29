@@ -344,6 +344,10 @@ services:
       # en plus toute requête portant X-Forwarded-For / X-Forwarded-Host (posés par Traefik) et exige le jeton de
       # service ; le bot, lui, appelle http://raijin-api:3000 par le réseau interne. (Pas d'ipAllowList : type de
       # middleware hors de infra/lib/deploy_policy.py, qui refuserait la livraison sur un VPS non mis à jour.)
+      # Deux familles de routeurs de refus, même priorité, mêmes middlewares et service (docs/DEPLOY.md C8) :
+      # « -internal-deny » (PathRegexp, Traefik v3) et « -internal-deny-v2 » (PathPrefix à regexp nommée, Traefik v2.11,
+      # celui du VPS, qui ne connaît pas PathRegexp). Sous v2.11, le premier est en erreur dans le journal (attendu) ;
+      # sous v3, le second est littéral et ne correspond jamais. Ne supprimer aucune des deux.
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.rule=Host(`${API_DOMAIN}`) && PathRegexp(`(?i)^/api/v1/internal/`)
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.priority=900
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
@@ -358,6 +362,20 @@ services:
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.service=${RAIJIN_NAME:-raijin}-api
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.rule=Host(`${API_DOMAIN}`) && PathPrefix(`/{p:(?i:api/v1/internal/)}`)
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.priority=900
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.tls=true
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.service=${RAIJIN_NAME:-raijin}-api
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/{p:(?i:api/v1/internal/)}`)
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.priority=900
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.tls=true
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.service=${RAIJIN_NAME:-raijin}-api
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-internal-deny.replacepathregex.regex=^.*
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-internal-deny.replacepathregex.replacement=/api/v1/internal-refuse
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-share-rewrite.replacepathregex.regex=^/t/(.*)
