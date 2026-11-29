@@ -2,7 +2,7 @@ import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { NavigationStart, Router, provideRouter } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthStore } from '../../auth/auth.store';
 import { CsrfToken } from '../../auth/csrf-token';
@@ -105,6 +105,68 @@ describe('adminSessionInterceptor', () => {
     ctrl.expectNone(`${API}/auth/refresh`);
     await settle();
     expect(router.url).toBe('/admin/securite/activation');
+  });
+
+  describe('deux requêtes admin parallèles après l’inactivité', () => {
+    const EXPIRED = { code: 'ADMIN_SESSION_EXPIRED', message: 'expirée' };
+    const REQUIRED = { code: 'ADMIN_2FA_REQUIRED', message: 'code requis' };
+    const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
+    const EXPECTED_URL = '/admin/securite/code?retour=%2Fadmin%2Fproduit&motif=expiree';
+
+    async function concurrent(first: object, second: object, between?: () => Promise<unknown>) {
+      const { http, ctrl, store, router } = setup();
+      store.applyStatus(fakeAdminSecurityStatus());
+      await router.navigateByUrl('/admin/produit');
+      const navigations: string[] = [];
+      router.events.subscribe((event) => {
+        if (event instanceof NavigationStart) navigations.push(event.url);
+      });
+      http.get(`${API}/admin/product`).subscribe({ error: () => undefined });
+      http.get(`${API}/admin/telegram`).subscribe({ error: () => undefined });
+      ctrl.expectOne(`${API}/admin/product`).flush(first, FORBIDDEN);
+      await between?.();
+      ctrl.expectOne(`${API}/admin/telegram`).flush(second, FORBIDDEN);
+      await settle();
+      await settle();
+      return { store, router, navigations };
+    }
+
+    it('expirée puis code requis : reste « expirée », une seule navigation', async () => {
+      const { store, router, navigations } = await concurrent(EXPIRED, REQUIRED);
+      expect(store.lockReason()).toBe('expired');
+      expect(router.url).toBe(EXPECTED_URL);
+      expect(navigations).toEqual([EXPECTED_URL]);
+    });
+
+    it('expirée puis code requis après l’arrivée sur l’écran du code : aucune nouvelle navigation', async () => {
+      const { store, router, navigations } = await concurrent(EXPIRED, REQUIRED, settle);
+      expect(store.lockReason()).toBe('expired');
+      expect(router.url).toBe(EXPECTED_URL);
+      expect(navigations).toEqual([EXPECTED_URL]);
+    });
+
+    it('code requis puis expirée : monte à « expirée », URL finale avec motif=expiree', async () => {
+      const { store, router, navigations } = await concurrent(REQUIRED, EXPIRED);
+      expect(store.lockReason()).toBe('expired');
+      expect(router.url).toBe(EXPECTED_URL);
+      expect(navigations.at(-1)).toBe(EXPECTED_URL);
+    });
+
+    it('code requis puis expirée après l’arrivée sur l’écran du code : le motif rejoint l’URL', async () => {
+      const { store, router } = await concurrent(REQUIRED, EXPIRED, settle);
+      expect(store.lockReason()).toBe('expired');
+      expect(router.url).toBe(EXPECTED_URL);
+    });
+
+    it('le code re-saisi lève le verrou : un nouveau « code requis » s’affiche sans motif', async () => {
+      const { store, router } = await concurrent(EXPIRED, REQUIRED);
+      store.applyStatus(fakeAdminSecurityStatus());
+      await router.navigateByUrl('/admin/produit');
+      store.lock('required');
+      await settle();
+      expect(store.lockReason()).toBe('required');
+      expect(router.url).toBe('/admin/securite/code?retour=%2Fadmin%2Fproduit');
+    });
   });
 
   it('un 403 d’une autre route ou d’un autre code ne verrouille rien', async () => {
