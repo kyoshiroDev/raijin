@@ -103,10 +103,24 @@ jobs:
             range=("--log-opts=$base..$HEAD_SHA")
           fi
           echo "Plage analysée : ${range[*]:-historique complet}"
-          docker run --rm --network none -v "$PWD:/repo:ro" \
+          # Rapport JSON (valeurs expurgées par --redact=100) dans un dossier temporaire du runner, puis affichage
+          # filtré : règle, fichier, ligne, commit et empreinte (à copier dans .gitleaksignore si faux positif),
+          # jamais les champs Secret ni Match.
+          out="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$out" && chmod 777 "$out"
+          code=0
+          docker run --rm --network none -v "$PWD:/repo:ro" -v "$out:/out" \
             ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
             git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /repo/.gitleaksignore \
-            --redact=100 --no-banner --exit-code 1 "${range[@]}"
+            --redact=100 --no-banner --exit-code 1 \
+            --report-format json --report-path /out/rapport.json "${range[@]}" || code=$?
+          if [ -s "$out/rapport.json" ]; then
+            jq -r '.[] | "::error file=\(.File),line=\(.StartLine),title=gitleaks \(.RuleID)::\(.File):\(.StartLine) commit \(.Commit[0:12]) empreinte \(.Fingerprint)"' \
+              "$out/rapport.json"
+            jq -r '.[] | [.RuleID, .File, (.StartLine|tostring), .Commit, .Fingerprint] | join("  ")' "$out/rapport.json"
+          fi
+          rm -rf -- "$out"
+          exit "$code"
 
   # Scripts d'infra et workflows : shellcheck, actionlint, contrôles de la porte de déploiement (deploy_policy.py :
   # archive, étiquettes d'images, configuration Compose prod et dev, cas refusés). Rapide (≈ 1 min), sans Docker build.
