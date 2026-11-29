@@ -14,7 +14,7 @@
 
 - ~~`.env.example`~~ : fait (créé par toi, commité `2289dc9`).
 
-## Statut : v1.0 dans main (PR #1) ; v1.1 (radar + bot) — PR #6 ouverte vers main, relecture finale tour 4 REFUSÉE (gitleaks rouge sur la PR, en correction) ; mise en ligne en attente des actions de l'utilisateur
+## Statut : v1.0 dans main (PR #1) ; v1.1 (radar + bot) — PR #6 ouverte vers main, relecture finale tour 4 REFUSÉE, points corrigés, tour 5 en cours ; mise en ligne en attente des actions de l'utilisateur
 
 ## Compréhension et plan (10 lignes)
 1. Raijin Shield : SaaS anti-rug pour memecoins Solana ; on colle un mint, on obtient Sain / Prudence / Danger, sourcé et déterministe.
@@ -564,3 +564,4 @@
 - Vérifications sur `a3ee4d6` : CI push 46258144014, e2e 46259397120 (tous les jobs) verts ; Lighthouse 46260441060 : /radar 99, /analyse 100, /analyse/<mint> 99, /t 100, landing 100 ; images 46252048146 vertes sur `fa5801a` (Redis 8.12, contrôle radar coupé de la pile de prod).
 - **Audit 13 (security-reviewer) sur 21d1275..a3ee4d6** : 0 critique, 0 important ; mineur 1 (variable `RADAR_ENABLED` exportée pouvant diverger du témoin) corrigé `62a3dce` (architect) ; mineur 2 (digest Redis) vérifié par l'orchestrateur sur le registre Docker Hub : `redis:8.12.0-alpine` = `sha256:5af80107…163483`, conforme.
 - **Relecture finale v1.1, tour 4** (`cc157b2`) : **REFUSÉE** (2 points : gitleaks rouge sur les runs pull_request de la PR #6 depuis le run push 46248269848 non traité — fausses clés de test de `2108aad` probables ; ligne « Radar v1.1 » et statut de PROGRESS périmés — corrigés). Corrections en cours : solana-data (valeurs de test construites à l'exécution), architect (détections gitleaks affichées masquées en CI).
+- Tour 4, point 1 corrigé : détections gitleaks affichées (masquées) en CI `f37913d` (architect) → 2 faux positifs `generic-api-key` : clé RugCheck factice de test (`2108aad`, `config.spec.ts:73`) et sa citation dans REVIEW.md (`5b91304`) ; valeurs de test construites à l'exécution `40e6cdd` (solana-data), empreintes ajoutées à `.gitleaksignore` et rapport reformulé `12c3c4e`. Scan de secrets du run pull_request sur `12c3c4e` : 96 commits, aucune fuite. La vraie clé `RUGCHECK_API_KEY` n'est que dans les `.env*` de l'utilisateur (non suivis).
