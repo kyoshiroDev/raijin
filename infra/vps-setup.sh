@@ -558,6 +558,8 @@ VAPID_PRIVATE_KEY=
 VAPID_SUBJECT=mailto:support@raijinshield.com
 # Helius : https://dashboard.helius.dev/api-keys
 HELIUS_API_KEY=
+# RugCheck (facultatif, vide = API publique sans clé) : https://fluxrpc.com → section RugCheck (docs/ENV.md)
+RUGCHECK_API_KEY=
 BILLING_PROVIDER=stripe
 # Stripe : https://dashboard.stripe.com/test/apikeys et /test/products ; webhook : docs/DEPLOY.md A7 (prod) ou C3 (dev)
 STRIPE_SECRET_KEY=
@@ -1072,6 +1074,7 @@ hint() {
     TRAEFIK_*) echo "A2 (docker inspect du Traefik)" ;;
     DEPLOY_GIT*) echo "--repo <compte>/raijin" ;;
     HELIUS_API_KEY) echo "https://dashboard.helius.dev/api-keys" ;;
+    RUGCHECK_API_KEY) echo "https://fluxrpc.com (section RugCheck ; vide = API publique)" ;;
     RESEND_API_KEY) echo "https://resend.com/api-keys" ;;
     STRIPE_SECRET_KEY|STRIPE_PRICE_*) echo "https://dashboard.stripe.com/test/apikeys et /test/products" ;;
     STRIPE_WEBHOOK_SECRET) echo "Stripe → Webhooks (A7 prod, C3 dev)" ;;
@@ -1086,9 +1089,9 @@ report_env() {
   title "Variables à remplir par toi (noms seulement)"
   for line in \
     "prod/env/.env|TRAEFIK_NETWORK TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER DEPLOY_GITHUB_REPOSITORY DEPLOY_GIT_REMOTE WATCHDOG_ALERT_EMAIL|BACKUP_RCLONE_REMOTE GA4_MEASUREMENT_ID GOOGLE_SITE_VERIFICATION BENCH_BASIC_AUTH_USERS" \
-    "prod/env/.env.api|RESEND_API_KEY HELIUS_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_PRO_MONTHLY STRIPE_PRICE_PRO_YEARLY|GA4_PROPERTY_ID GOOGLE_SERVICE_ACCOUNT_JSON SEARCH_CONSOLE_SITE_URL SENTRY_DSN_API" \
+    "prod/env/.env.api|RESEND_API_KEY HELIUS_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_PRO_MONTHLY STRIPE_PRICE_PRO_YEARLY|RUGCHECK_API_KEY GA4_PROPERTY_ID GOOGLE_SERVICE_ACCOUNT_JSON SEARCH_CONSOLE_SITE_URL SENTRY_DSN_API" \
     "dev/env/.env|TRAEFIK_NETWORK TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER DEV_BASIC_AUTH_USERS|" \
-    "dev/env/.env.api||HELIUS_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_PRO_MONTHLY STRIPE_PRICE_PRO_YEARLY SENTRY_DSN_API"; do
+    "dev/env/.env.api||HELIUS_API_KEY RUGCHECK_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_PRO_MONTHLY STRIPE_PRICE_PRO_YEARLY SENTRY_DSN_API"; do
     f="$BASE/${line%%|*}"
     local req="${line#*|}"; opt="${req#*|}"; req="${req%%|*}"
     for k in $req $opt; do
