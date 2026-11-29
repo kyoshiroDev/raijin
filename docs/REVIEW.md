@@ -1,5 +1,44 @@
 VERDICT : REFUSÉ
 
+# v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 5)
+
+Relecture indépendante du 2026-11-29, branche `dev`, **commit `a05d2d2`** (arbre propre, identique à `origin/dev` et à la tête de la PR #6). Périmètre : `git diff origin/main..dev` (109 commits, 675 fichiers), dont les 5 commits `cc157b2..a05d2d2` postérieurs au tour 4. Le relecteur n'a modifié aucune ligne de code ; il n'a écrit que cette section. Exécutions lourdes faites en CI (Docker local indisponible).
+
+## Corrections exigées (liste exacte)
+
+1. **Course entre deux 403 admin : l'écran « Session admin expirée » est perdu** (ui-mobile-first ; nestjs-api seulement si la correction est faite côté serveur). Régression de la v1.1 : `c307cb3` ajoute `rj-admin-telegram-card` à l'écran Produit (`libs/web/feature-admin/src/lib/pages/product/product.page.ts`), qui lance donc **deux** requêtes admin en parallèle (`admin/product` et `admin/telegram`, `telegram-api.ts` l. 31). Après 30 min d'inactivité, `AdminGuard` (`libs/api/auth/src/lib/admin-security/admin.guard.ts` l. 81-85) répond `ADMIN_SESSION_EXPIRED` à la première **et remet les colonnes à null**, puis `ADMIN_2FA_REQUIRED` à la seconde. Côté front, `AdminSessionStore.lock()` (`libs/web/data-access/src/lib/admin/security/admin-session.store.ts` l. 145-169) écrase alors `lockReason` (`expired` → `required`) et, si la navigation n'est pas encore terminée, renavigue sans `motif=expiree`. L'admin voit « Confirme que c'est bien toi » au lieu de « Session admin expirée ». Preuve : run `pull_request` 46266035364 sur `a05d2d2`, job « e2e reste » rouge, `apps/web-e2e/src/admin.flow.spec.ts` l. 229 en échec aux 3 essais (reçu « Confirme que c'est bien toi ») ; même échec déjà vu au 1er essai du run 46188925717 (`6cf0bd4`) ; vert au run manuel 46268452366. Correction attendue : un verrou `expired` n'est pas rétrogradé en `required` par une réponse concurrente (et la navigation garde `motif=expiree`), test unitaire avec deux 403 concurrents (`EXPIRED` puis `2FA_REQUIRED`, dans les deux ordres d'arrivée). Critère : run `pull_request` de la PR #6 entièrement vert.
+2. **Test instable `apps/web-e2e/src/watch.flow.spec.ts` l. 342** (« Alertes : badge de non-lues, filtres en bottom sheet ») (test-e2e pour le diagnostic, puis ui-mobile-first si le défaut est dans l'app). Échec au 1er essai, vert au 2e, dans 3 des 4 derniers runs e2e relus (46245968085, 46266035364, 46268452366) : le bouton du filtre affiche « Aucune alerte » au lieu de « Voir 1 alerte » au bout de 15 s. Une instabilité récurrente masque les régressions (la correction 1 en est l'exemple) : en trouver la cause (compteur du filtre calculé avant la fin du chargement, ou attente insuffisante du test) et la supprimer. Critère : deux runs e2e consécutifs sans « flaky » sur ce test.
+
+## Points EN ATTENTE (compte manquant ou action de l'utilisateur) — à reprendre dans le corps de la PR
+
+Inchangés depuis le tour 4 (tableau ci-dessous, section « tour 4 ») : bot Telegram réel (BotFather et secrets générés), bouton de la landing vers le bot, radar coupé en production (`RADAR_ENABLED=0`, activation par l'utilisateur ; confirmation écrite de RugCheck recommandée avant l'ouverture aux payants), `RUGCHECK_API_KEY` facultative, points EN ATTENTE de la v1.0 (Resend, B2, UptimeRobot, Sentry, Google après mise en ligne, secrets du VPS, mentions légales). Contrôle ACL/BullMQ de Redis 8.12 sur l'environnement dev déployé : à faire par l'utilisateur.
+
+## Corrections du tour 4 : vérification
+
+| Correction exigée au tour 4 | Statut | Preuve |
+|---|---|---|
+| 1. Scan de secrets rouge sur la PR #6 | OK | `f37913d` : rapport gitleaks JSON expurgé (`--redact=100`), seuls règle, fichier, ligne, commit et empreinte affichés (jamais Secret ni Match), même image épinglée ; run 46265806531 : 2 détections `generic-api-key` (`2108aad` `config.spec.ts:73`, `5b91304` `docs/REVIEW.md:9`), toutes deux factices (valeur de test d'une fonction de normalisation et sa citation dans ce rapport). `40e6cdd` : valeurs de test construites à l'exécution (`config.spec.ts`, `key-leak.spec.ts`, 30 tests verts relancés en local par le relecteur) ; `12c3c4e` : 2 empreintes ajoutées à `.gitleaksignore` (identiques à celles du rapport CI), citation reformulée. Run `pull_request` 46265931938 (`12c3c4e`) : plage `bff3eb1..`, 96 commits, « no leaks found » ; run 46266035364 (`a05d2d2`) : job gitleaks vert |
+| 2. `PROGRESS.md` « À brancher » et « Statut » | OK | `5b91304`, `a05d2d2` : ligne « Radar v1.1 » (coupé par défaut, CGU lues le 2026-11-29, critère (a) de D3 rempli, confirmation écrite recommandée) ; « Statut » mentionne le refus du tour 4 et le tour 5 |
+
+## Tableau point par point (v1.1, tour 5)
+
+| # | Point | Statut | Preuve |
+|---|---|---|---|
+| 2.1 | `nx run-many -t lint typecheck test build` | OK | run 46266035364 (fusion `6cd5bee` de `a05d2d2` dans `main`) : « Successfully ran targets lint, typecheck, test, build for 52 projects » ; infra (shellcheck, actionlint, politique de déploiement) vert |
+| 2.2 | e2e API, web, banc, responsive, axe | **KO** | run 46266035364 : api-e2e 12 suites / 100 tests verts, parcours, visuel, responsive-1 et -2, banc verts ; **« e2e reste » rouge** (correction 1) et 1 flaky (correction 2). Run manuel 46268452366 : 6 jobs verts, avec le même flaky |
+| 2.3 | Lighthouse mobile ≥ 95 | OK | run 46266035364 : `/analyse` 99, `/analyse/<BONK>` 98, `/t/<BONK>` 100, `/radar` 98, landing `/`, `/tarifs`, `/guides/rug-pull-solana` 100 ; A11y/BP/SEO 100 |
+| 2.4 | Images Docker | OK | run 46266035364, job images vert |
+| 3 | Captures | OK | aucun changement d'interface depuis le tour 4 (`git diff cc157b2..dev -- apps libs` : 2 fichiers de test seulement) ; constats du tour 4 maintenus |
+| 4 | Charte | OK | aucun `#hex`, `rgba(` ni `NNpx` ajouté depuis le tour 4 |
+| 5.1 | Dernier audit soldé | OK | audits 12 et 13 soldés (tour 4) ; les 5 nouveaux commits (CI, tests, docs, `.gitleaksignore`) relus ligne à ligne par le relecteur : sans régression de sécurité |
+| 5.2 | Secrets | OK | gitleaks vert sur la PR ; `git log -p origin/main..dev` + motifs Stripe, Resend, Telegram, AWS, Google, GitHub, PEM : 0 ; seul `.env.example` suivi, rien sous `.secrets/` |
+| 6 bis | Juridique | OK | inchangé (aucune signature ni achat ; radar non vendu tant qu'il est coupé ; mention légale) |
+| 6 ter | Admin | **KO** | 403 sans 2FA et audit inchangés et testés ; message d'expiration perdu par la course de la correction 1 |
+| 7 | Nx / CI | **KO** | frontières et alias verts ; CI de la PR #6 rouge à la tête `a05d2d2` (correction 1) |
+| 8 | Docs | OK | `RADAR.md`, `BOT.md`, `DEPLOY.md`, `ENV.md`, `OPS-LOG.md`, `PROGRESS.md` à jour |
+
+---
+
 # v1.1 : radar des nouveaux tokens et bot Telegram (final-reviewer, tour 4)
 
 Relecture indépendante du 2026-11-29, branche `dev`, **commit `cc157b2`** (arbre propre, identique à `origin/dev`). Périmètre : `git diff origin/main..dev` (104 commits), dont les 31 commits `6cf0bd4..cc157b2` postérieurs au tour 3 (145 fichiers, +2037/−245). Le relecteur n'a modifié aucune ligne de code ; il n'a écrit que cette section. Exécutions lourdes faites en CI (Docker local indisponible).
