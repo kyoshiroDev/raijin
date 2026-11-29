@@ -393,11 +393,19 @@ test('Alertes : badge de non-lues, filtres en bottom sheet (type, état, token),
   sheet = await openDialogSettled(page);
   await sheet.getByRole('button', { name: 'Réinitialiser' }).click();
   await expect(page).not.toHaveURL(/type=|statut=/);
+  // L'URL change avant l'activation de la route (`urlUpdateStrategy: 'deferred'`) : les filtres affichés par la
+  // sheet (entrée `filters` de `rj-alert-filters`) restent ceux d'avant tant que l'écran n'a pas rechargé. Un choix
+  // de token fait dans cet intervalle les réappliquerait (`{ ...filters(), mint }`) : attendre que la sheet affiche
+  // les filtres réinitialisés et le résultat chargé sans filtre.
+  await expect(sheet.getByRole('checkbox', { name: 'Mint réactivé' })).not.toBeChecked();
+  await expect(sheet.getByRole('radio', { name: 'Toutes' })).toBeChecked();
+  const results = sheet.getByRole('button', { name: /^(Voir |Aucune alerte)/ });
+  await expect(results).toHaveText(new RegExp(`^Voir ${unread} alertes$`));
   await sheet.getByRole('combobox', { name: 'Token' }).selectOption(WATCH_MINTS.lp);
   await expect(page).toHaveURL(new RegExp(`mint=${WATCH_MINTS.lp}`));
+  await expect(page, 'le choix du token ne réapplique pas les filtres réinitialisés').not.toHaveURL(/type=|statut=/);
   // Bouton de résultats du bottom sheet (« Voir les alertes » pendant le chargement, « Aucune alerte », « Voir N
   // alerte(s) ») : son libellé réel est affiché en cas d'échec, au lieu d'un clic qui attend jusqu'au délai du test.
-  const results = sheet.getByRole('button', { name: /^(Voir |Aucune alerte)/ });
   await expect(results).toHaveText(/^Voir 1 alerte$/, { timeout: 15_000 });
   await results.click();
   await expect(alertItems(page)).toHaveCount(1);
