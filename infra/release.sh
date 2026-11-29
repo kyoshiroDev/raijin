@@ -139,6 +139,14 @@ images=(api web landing migrate)
 for img in "${images[@]}"; do
   docker image inspect "$RAIJIN_NAME/$img:$tag" >/dev/null 2>&1 || die "image $RAIJIN_NAME/$img:$tag absente."
 done
+# Radar (décision D3, docs/DEPLOY.md A17) : label com.raijinshield.radar de l'image landing (valeur de son build)
+# comparé à RADAR_ENABLED de env/.env, avant tout démarrage. Prod (deploy) : refus ; dev et recover : avertissement
+# (un retour arrière n'est jamais bloqué).
+radar_built="$(docker image inspect -f '{{index .Config.Labels "com.raijinshield.radar"}}' "$RAIJIN_NAME/landing:$tag" 2>/dev/null || true)"
+if ! radar_msg="$(radar_alignment "$radar_built" "$(radar_api_value "$RAIJIN_ENV_FILE" "$env")" "$env" "$RAIJIN_ENV_FILE")"; then
+  [[ "$env" == prod && "$mode" == deploy ]] && die "$radar_msg Rien n'a été démarré."
+  warn "$radar_msg"
+fi
 profiles=(--profile tools)
 [[ "$bench" == 1 ]] && profiles+=(--profile bench)
 [[ "$bot" == 1 ]] && profiles+=(--profile bot)

@@ -599,10 +599,27 @@ Valeurs par défaut (variable absente) : **0 en production, 1 sur le dev** (derr
    livrée affiche alors le radar.
 2. `RADAR_ENABLED=1` dans `/srv/raijin/prod/env/.env` (ou `infra/.env` en partie A).
 3. Redéployer **les deux en même temps** (nouveau dépôt de la CI puis `deploy-gate.sh --approve`, ou
-   `bash infra/deploy.sh`) : `deploy.sh` affiche « radar (API et landing) : ouvert ». Une landing livrée par la CI
-   garde la valeur de son build : si l'étape 1 est oubliée, l'API ouvre le radar mais la landing ne le vend pas
-   (sans risque), l'inverse est impossible tant que `RADAR_ENABLED` vaut 0.
+   `bash infra/deploy.sh`) : `deploy.sh` affiche « radar (API et landing) : ouvert ».
 4. Mettre à jour docs/RADAR.md §2 et la ligne « Radar v1.1 » de « À brancher » dans docs/PROGRESS.md.
+
+**Garde-fou landing ↔ API** : une landing garde la valeur de son build. Cette valeur voyage avec la livraison : fichier
+témoin `infra/BUILD_INFO` (`RADAR_ENABLED=0|1`, ajouté à l'archive par `infra/ci/build-bundle.sh`, jamais versionné)
+et label `com.raijinshield.radar` de l'image landing (`infra/docker/Dockerfile`). Elle est comparée à `RADAR_ENABLED`
+du `.env` du VPS (fonction `radar_alignment` de `infra/lib/common.sh`) :
+
+| Où | Production | Dev |
+|---|---|---|
+| `deploy-gate.sh` (livraison, avant tout import) | **refus** : rien n'est importé ni démarré | avertissement |
+| `release.sh deploy` (label de l'image, avant tout démarrage) | **refus** : rien n'est démarré, la version en service reste | avertissement |
+| `release.sh recover` (retour arrière) | avertissement (un retour n'est jamais bloqué) | avertissement |
+| `deploy.sh --skip-build` (label de `raijin/landing:latest`) | **refus** : relancer sans `--skip-build` | avertissement |
+
+Message du refus : « la landing a été construite avec le radar X mais l'API est réglée sur Y : alignez la variable
+GitHub RAIJIN_RADAR_ENABLED et RADAR_ENABLED de …/.env ». Corriger la variable fautive, puis relancer le workflow
+« Déploiement » (la valeur est figée au build) et `--approve`. Une livraison ou une image sans témoin (construite avant
+ce contrôle) est refusée de la même façon en production. Ce contrôle est dans les scripts **figés** du VPS : il ne
+s'applique qu'après leur mise à jour (C8) ; les anciennes portes acceptent le témoin sans le lire. `deploy.sh` sans
+`--skip-build` reconstruit la landing avec `RADAR_ENABLED` de `infra/.env` : aucun écart possible.
 
 **Couper le radar** : `RADAR_ENABLED=0` (ou ligne supprimée) dans `infra/.env`, `RAIJIN_RADAR_ENABLED=0` sur GitHub,
 puis redéployer. Les entrées déjà collectées restent en base et sont purgées par `radar-purge` (`RADAR_RETENTION_DAYS`).

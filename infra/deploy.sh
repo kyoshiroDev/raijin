@@ -275,7 +275,15 @@ branch="$(git rev-parse --abbrev-ref HEAD)"
 log "déploiement de $branch @ $commit"
 log "landing : APP_URL=$APP_URL, GA4 $([[ -n "$GA4_MEASUREMENT_ID" ]] && echo activé || echo désactivé)."
 log "radar (API et landing) : $([[ "$RADAR_ENABLED" == 1 ]] && echo ouvert || echo coupé)."
-[[ "$skip_build" == 0 ]] || log "images livrées par la CI : la landing garde la valeur de son build (variable GitHub, docs/DEPLOY.md A17)."
+if [[ "$skip_build" == 1 ]]; then
+  # Image déjà construite : la landing garde la valeur de son build (label com.raijinshield.radar, docs/DEPLOY.md A17).
+  # Prod : refus si elle diffère de RADAR_ENABLED de infra/.env (rien n'est arrêté ni démarré) ; dev : avertissement.
+  radar_built="$(docker image inspect -f '{{index .Config.Labels "com.raijinshield.radar"}}' "$RAIJIN_NAME/landing:latest" 2>/dev/null || true)"
+  if ! radar_msg="$(radar_alignment "$radar_built" "$RADAR_ENABLED" "$RAIJIN_ENV" "$RAIJIN_ENV_FILE")"; then
+    [[ "$RAIJIN_ENV" == prod ]] && die "$radar_msg Avec deploy.sh, relancez sans --skip-build pour reconstruire la landing. Rien n'a été modifié."
+    warn "$radar_msg"
+  fi
+fi
 
 if [[ "$skip_build" == 0 ]]; then
   # Un build à la fois : la RAM du VPS est partagée avec les autres sites.

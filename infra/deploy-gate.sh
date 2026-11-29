@@ -93,6 +93,15 @@ deliver() {
   rmdir "$incoming"
   printf '%s\n' "$sha" >"$rel/SHA"
 
+  # Radar (décision D3, docs/DEPLOY.md A17) : valeur du build de la landing (témoin infra/BUILD_INFO de la livraison)
+  # comparée à RADAR_ENABLED de env/.env, AVANT tout import ou démarrage. Prod : refus ; dev : avertissement.
+  local built='' radar_msg
+  [[ -f "$rel/infra/BUILD_INFO" && ! -L "$rel/infra/BUILD_INFO" ]] && built="$(env_get "$rel/infra/BUILD_INFO" RADAR_ENABLED)"
+  if ! radar_msg="$(radar_alignment "$built" "$(radar_api_value "$env_file" "$env")" "$env" "$env_file")"; then
+    [[ "$env" == prod ]] && { rm -r -- "$rel"; refuse "$radar_msg Rien n'a été importé ni démarré."; }
+    echo "::warning title=Radar de la landing et de l'API différents::$radar_msg"
+  fi
+
   # Dossier de projet STABLE et RACINE par environnement (/var/lib/raijin-deploy/<env>/infra-stable) : docker-priv.sh
   # y copie les scripts d'init de Postgres (montés en lecture seule) ; l'utilisateur ne peut pas les remplacer, et
   # le chemin du montage ne change pas d'une version à l'autre (Postgres n'est pas recréé à chaque livraison).

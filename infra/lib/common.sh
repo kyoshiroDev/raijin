@@ -54,6 +54,35 @@ env_get() {
   printf '%s' "$value"
 }
 
+# Radar (décision D3, docs/DEPLOY.md A17) : la landing (valeur figée à son build) et l'API (RADAR_ENABLED de infra/.env)
+# doivent dire la même chose, sinon la landing annonce un radar que l'API refuse (ou l'inverse).
+# radar_api_value <fichier .env> <dev|prod> : valeur effective (vide = 1 en dev, 0 en prod) ; rien si invalide.
+radar_api_value() {
+  local v
+  v="$(env_get "$1" RADAR_ENABLED)"
+  [[ -n "$v" ]] || { [[ "$2" == dev ]] && v=1 || v=0; }
+  [[ "$v" == 0 || "$v" == 1 ]] && printf '%s' "$v"
+  return 0
+}
+# radar_alignment <valeur du build de la landing> <valeur de l'API> <dev|prod> <fichier .env> : 0 si identiques ;
+# sinon 1 et le message sur la sortie standard (aucune autre valeur que 0 / 1 n'y figure).
+radar_alignment() {
+  local built="$1" api="$2" env="$3" file="$4" var=RAIJIN_RADAR_ENABLED
+  [[ "$env" == dev ]] && var=RAIJIN_RADAR_ENABLED_DEV
+  if [[ "$api" != 0 && "$api" != 1 ]]; then
+    printf 'RADAR_ENABLED doit valoir 0 ou 1 dans %s (docs/DEPLOY.md A17).' "$file"
+    return 1
+  fi
+  if [[ "$built" != 0 && "$built" != 1 ]]; then
+    printf "radar de la landing inconnu (témoin absent : livraison ou image antérieure à A17) alors que l'API est réglée sur %s : relancez la livraison d'un commit récent (docs/DEPLOY.md A17)." "$api"
+    return 1
+  fi
+  [[ "$built" == "$api" ]] && return 0
+  printf "la landing a été construite avec le radar %s mais l'API est réglée sur %s : alignez la variable GitHub %s et RADAR_ENABLED de %s (docs/DEPLOY.md A17)." \
+    "$built" "$api" "$var" "$file"
+  return 1
+}
+
 # docker compose du projet de l'environnement (raijin ou raijin-dev, jamais un autre projet).
 compose() {
   local files=(-f "$RAIJIN_COMPOSE_FILE")

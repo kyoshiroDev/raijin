@@ -180,6 +180,10 @@ COPY infra/nginx/web.conf /etc/nginx/conf.d/raijin.conf
 COPY --from=build-web /app/dist/apps/web/browser /usr/share/nginx/html
 
 FROM nginx-base AS landing
+# Témoin du radar (décision D3, docs/DEPLOY.md A17) : valeur de RADAR_ENABLED au build, lue par deploy.sh --skip-build et
+# release.sh, qui refusent en production une landing dont le radar diffère de RADAR_ENABLED de l'API.
+ARG RADAR_ENABLED=0
+LABEL com.raijinshield.radar="$RADAR_ENABLED"
 COPY infra/nginx/landing.conf /etc/nginx/conf.d/raijin.conf
 COPY --from=build-landing /app/dist/apps/landing /usr/share/nginx/html
 

@@ -5,7 +5,8 @@
 # autre projet, domaine d'un autre site, règle Traefik avec « || » ou casse modifiée, priority, options non listées,
 # tableau de bord Traefik, pull_policy, étiquette d'image, build, ressources ou journalisation manquantes,
 # extra_hosts / dns, env_file de la prod) ; archive avec lien, « .. », chemin absolu ou .env ; image avec label
-# traefik.*, VOLUME ou root ; jeton OIDC (signature, audience, branche, commit, expiration). Réseau d'entrée du dev
+# traefik.*, VOLUME ou root ; jeton OIDC (signature, audience, branche, commit, expiration) ; radar de la landing
+# et de l'API alignés (A17). Réseau d'entrée du dev
 # (RAIJIN_DEV_EDGE, docs/DEPLOY.md C2) : option B (traefik-shared, défaut : réseau du Traefik de la prod) et option A
 # (dedicated : raijin-dev-edge) acceptées ; réseaux raijin-… en option B, réseau de la prod en option A, Postgres ou
 # Redis sur le réseau d'entrée, valeur inconnue : refusés.
@@ -299,6 +300,7 @@ make('dotdot.tar', [f('infra/../../evil'), f('images.tar.gz')])
 make('abs.tar', [f('/tmp/evil'), f('images.tar.gz')])
 make('extra.tar', [f('infra/docker-compose.yml'), f('images.tar.gz'), f('autre/fichier')])
 make('hardlink.tar', [f('infra/docker-compose.yml'), f('images.tar.gz'), link('infra/x', 'infra/docker-compose.yml', tarfile.LNKTYPE)])
+make('temoin.tar', [f('infra/docker-compose.yml', b'services: {}\n'), f('infra/BUILD_INFO', b'ENV=prod\nRADAR_ENABLED=0\n'), f('images.tar.gz')])
 make('dotenv.tar', [f('infra/docker-compose.yml'), f('infra/.env', b'COMPOSE_PROFILES=bench\n'), f('images.tar.gz')])
 PY
 bundle_case() {
@@ -314,6 +316,7 @@ bundle_case refus abs.tar "avec chemin absolu"
 bundle_case refus extra.tar "avec fichier hors infra/"
 bundle_case refus hardlink.tar "avec lien physique"
 bundle_case refus dotenv.tar "avec fichier .env"
+bundle_case ok temoin.tar "avec témoin du build (infra/BUILD_INFO, A17)"
 
 echo "== Images (docker save : étiquettes, structure, configuration)"
 python3 - "$work/b" "$sha" <<'PY'
@@ -523,6 +526,33 @@ bot_case 1 "TELEGRAM_WEBHOOK_SECRET avec caractère interdit" "REDIS_BOT_PASSWOR
   "TELEGRAM_WEBHOOK_SECRET=${wh}!" "BOT_SERVICE_TOKEN=$st"
 bot_case 1 "BOT_SERVICE_TOKEN différent de .env.api" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
   "TELEGRAM_WEBHOOK_SECRET=$wh" "BOT_SERVICE_TOKEN=$rn"
+
+echo "== Radar : landing et API alignées (radar_alignment de common.sh, docs/DEPLOY.md A17, sans Docker)"
+# Fonctions réelles de common.sh (porte, release.sh, deploy.sh --skip-build) : en prod, tout écart est un refus.
+radar_fn="$work/radar.sh"
+awk '/^env_get\(\) \{/,/^\}/; /^radar_api_value\(\) \{/,/^\}/; /^radar_alignment\(\) \{/,/^\}/' "$infra/lib/common.sh" >"$radar_fn"
+grep -q '^radar_alignment()' "$radar_fn" || ko "radar_alignment introuvable dans common.sh"
+radar_case() {  # radar_case <0|1> <libellé> <env> <valeur du build> [ligne de infra/.env]
+  local want="$1" label="$2" env="$3" built="$4" got=0
+  printf '%s\n' "TRAEFIK_NETWORK=traefik-ci" "${5:-}" >"$work/radar.env"
+  ( # shellcheck source=/dev/null
+    source "$radar_fn"; radar_alignment "$built" "$(radar_api_value "$work/radar.env" "$env")" "$env" "$work/radar.env" ) >"$work/out" 2>&1 || got=$?
+  if [[ "$got" == "$want" ]]; then ok "radar $label : $got"; else ko "radar $label : $got au lieu de $want ($(head -c 200 "$work/out"))"; fi
+}
+radar_case 0 "prod, landing 0, API vide (0)" prod 0
+radar_case 0 "prod, landing 1, API 1" prod 1 RADAR_ENABLED=1
+radar_case 1 "prod, landing 1, API vide (0) : refus" prod 1
+grep -qF "la landing a été construite avec le radar 1 mais l'API est réglée sur 0 : alignez la variable GitHub RAIJIN_RADAR_ENABLED" "$work/out" \
+  && ok "radar : message clair (variable GitHub et infra/.env)" || ko "radar : message inattendu ($(head -c 200 "$work/out"))"
+radar_case 1 "prod, landing 0, API 1 : refus" prod 0 RADAR_ENABLED=1
+radar_case 1 "prod, témoin absent : refus" prod '' RADAR_ENABLED=0
+radar_case 1 "prod, RADAR_ENABLED invalide" prod 0 RADAR_ENABLED=oui
+radar_case 0 "dev, landing 1, API vide (1)" dev 1
+radar_case 1 "dev, landing 0, API vide (1) : écart signalé" dev 0
+grep -qF "RAIJIN_RADAR_ENABLED_DEV" "$work/out" && ok "radar dev : variable GitHub du dev citée" || ko "radar dev : message inattendu"
+for f in deploy-gate.sh release.sh deploy.sh; do
+  grep -q 'radar_alignment' "$infra/$f" && ok "$f compare le radar de la landing à l'API" || ko "$f ne contrôle pas le radar (A17)"
+done
 
 if (( failures > 0 )); then echo "$failures contrôle(s) en échec."; exit 1; fi
 echo "Politique de déploiement : tous les contrôles sont verts."
