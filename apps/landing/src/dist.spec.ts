@@ -260,6 +260,25 @@ describe('build : contenu', () => {
     expect(siret).toContain(EDITOR.siret);
   });
 
+  it('radar (RADAR_ENABLED) : mentionné seulement s’il est ouvert au build (décision D3)', () => {
+    const open = process.env['RADAR_ENABLED'] === '1';
+    const legal = new Set(['/mentions-legales', '/cgu', '/confidentialite']);
+    const tarifs = pages.find((page) => page.path === '/tarifs') as Page;
+    expect(visibleText(tarifs.doc).includes('Radar des nouveaux tokens')).toBe(open);
+    expect(meta(tarifs.doc, 'meta[name="description"]')?.includes('radar des nouveaux tokens')).toBe(open);
+    const faqPage = pages.find((page) => page.path === '/faq') as Page;
+    expect(visibleText(faqPage.doc).includes('radar des nouveaux tokens')).toBe(open);
+    const faqLd = [...faqPage.doc.querySelectorAll('script[type="application/ld+json"]')]
+      .map((node) => node.textContent ?? '')
+      .join('');
+    expect(/radar/i.test(faqLd)).toBe(open);
+    if (!open) {
+      for (const page of pages.filter((p) => !legal.has(p.path))) {
+        expect(/radar/i.test(page.html), page.path).toBe(false);
+      }
+    }
+  });
+
   it('aucun mot interdit dans les pages ni dans les contenus sources', () => {
     const sources = [...walk(join(CONTENT, 'content'), '.md'), ...walk(join(CONTENT, 'content'), '.json')];
     const texts = [

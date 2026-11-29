@@ -1,10 +1,12 @@
 import {
   PUBLIC_PLAN_CATALOG,
   trialOfferText,
+  withRadarAvailability,
   yearlySavingsPercent,
   type Entitlements,
   type PublicPlanCatalog,
 } from '@raijin/shared-contracts';
+import { RADAR_OPEN } from './radar-flag';
 
 /**
  * Tarifs affichés par la landing, lus **au build** dans `PUBLIC_PLAN_CATALOG` (docs/ARCHITECTURE.md §15.2) :
@@ -24,7 +26,8 @@ export function formatPrice(amountCents: number, currency: string): string {
 }
 
 /**
- * Radar des nouveaux tokens (v1.1, docs/RADAR.md) : affiché si `entitlements.radar` (Pro et essai).
+ * Radar des nouveaux tokens (v1.1, docs/RADAR.md) : affiché si `entitlements.radar` (Pro et essai) **et** si le radar
+ * est ouvert au build (`RADAR_ENABLED=1`, décision D3) : droits effectifs via `withRadarAvailability`.
  * Vocabulaire strictement informatif (`findForbiddenRadarWords`).
  */
 export const RADAR_PRO_LINE = 'Radar des nouveaux tokens (informatif)';
@@ -63,12 +66,23 @@ export interface PricingView {
     readonly monthlyCents: number;
     readonly yearlyCents: number;
     readonly currency: string;
+    /** Radar effectivement inclus (plan Pro ET radar ouvert). */
+    readonly radar: boolean;
     readonly lines: string[];
   };
 }
 
-export function buildPricingView(catalog: PublicPlanCatalog = PUBLIC_PLAN_CATALOG): PricingView {
-  const { pro, free, trial } = catalog;
+/**
+ * Vue des tarifs. `radarEnabled` : radar ouvert (défaut `RADAR_OPEN`, lu au build). Coupé, le radar disparaît des
+ * droits affichés ; aucun prix ne change.
+ */
+export function buildPricingView(
+  catalog: PublicPlanCatalog = PUBLIC_PLAN_CATALOG,
+  radarEnabled: boolean = RADAR_OPEN,
+): PricingView {
+  const { trial } = catalog;
+  const free = { entitlements: withRadarAvailability(catalog.free.entitlements, radarEnabled) };
+  const pro = { ...catalog.pro, entitlements: withRadarAvailability(catalog.pro.entitlements, radarEnabled) };
   return {
     anonAnalysesPerDay: catalog.anonAnalysesPerDay,
     trialDays: trial.days,
@@ -87,6 +101,7 @@ export function buildPricingView(catalog: PublicPlanCatalog = PUBLIC_PLAN_CATALO
       monthlyCents: pro.monthly.amountCents,
       yearlyCents: pro.yearly.amountCents,
       currency: pro.monthly.currency,
+      radar: pro.entitlements.radar,
       lines: entitlementLines(pro.entitlements),
     },
   };
