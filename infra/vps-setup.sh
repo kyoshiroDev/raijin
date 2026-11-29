@@ -497,6 +497,9 @@ BOT_LOG_SALT=
 # Valeurs publiques de la landing (facultatives, partie B)
 GA4_MEASUREMENT_ID=
 GOOGLE_SITE_VERIFICATION=
+# Radar (docs/DEPLOY.md A17, décision D3) : API ET landing. 0 tant que RugCheck n'a pas autorisé l'usage payant
+# (docs/RADAR.md §2) ; passer à 1 en même temps que la variable GitHub RAIJIN_RADAR_ENABLED.
+RADAR_ENABLED=0
 # Banc (A14) : htpasswd -nBC 12 <utilisateur>, ENTRE APOSTROPHES
 BENCH_BASIC_AUTH_USERS=
 BACKUP_DIR=/var/backups/raijin
@@ -537,6 +540,8 @@ TELEGRAM_WEBHOOK_SECRET=
 TELEGRAM_BOT_USERNAME=
 BOT_SERVICE_TOKEN=
 BOT_LOG_SALT=
+# Radar (docs/DEPLOY.md A17) : API et landing du dev ; vide = 1 (ouvert derrière le basicAuth), 0 pour le couper.
+RADAR_ENABLED=1
 # basicAuth devant tout le dev : htpasswd -nBC 12 <utilisateur>, ENTRE APOSTROPHES (proposé par le script)
 DEV_BASIC_AUTH_USERS=
 EOF

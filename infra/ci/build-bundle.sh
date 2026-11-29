@@ -3,7 +3,10 @@
 # (variables PUBLIQUES seulement : domaines, GA4 / Search Console de la landing de prod) et produit l'archive livrée
 # $RUNNER_TEMP/livraison/bundle.tar = infra/ du commit (git archive) + images.tar.gz (docker save, étiquettes
 # <nom>/<image>:<SHA>). Aucun secret : les mots de passe exigés par l'interpolation de Compose sont du remplissage.
-#   infra/ci/build-bundle.sh dev|prod      (SHA, GA4_ID, SITE_VERIFICATION, BOT_IMAGE dans l'environnement)
+#   infra/ci/build-bundle.sh dev|prod      (SHA, GA4_ID, SITE_VERIFICATION, BOT_IMAGE, RADAR_PUBLIC dans l'environnement)
+# RADAR_PUBLIC (0 ou 1, décision D3) : mentions du radar dans la landing construite ici. Vide = 0 en prod, 1 en dev,
+# comme RADAR_ENABLED par défaut côté API (docs/DEPLOY.md A17). L'API lit RADAR_ENABLED dans infra/.env du VPS :
+# les deux doivent être changés ensemble.
 # BOT_IMAGE=1 (variable GitHub RAIJIN_BOT_IMAGE) : ajoute l'image du bot Telegram. À n'activer qu'APRÈS la mise à jour
 # des scripts figés du VPS (docs/DEPLOY.md C8, A16) : une porte plus ancienne refuserait l'image raijin(-dev)/bot.
 set -euo pipefail
@@ -15,12 +18,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 if [[ "$env" == prod ]]; then
   name=raijin landing=raijinshield.com app=app.raijinshield.com api=api.raijinshield.com
-  ga4="${GA4_ID:-}" verification="${SITE_VERIFICATION:-}"
+  ga4="${GA4_ID:-}" verification="${SITE_VERIFICATION:-}" radar="${RADAR_PUBLIC:-0}"
 else
   # Dev : jamais de mesure d'audience ni de vérification Search Console.
   name=raijin-dev landing=landing-dev.raijinshield.com app=dev.raijinshield.com api=api-dev.raijinshield.com
-  ga4='' verification=''
+  ga4='' verification='' radar="${RADAR_PUBLIC:-1}"
 fi
+[[ "$radar" == 0 || "$radar" == 1 ]] || { echo "::error::RADAR_PUBLIC doit valoir 0 ou 1"; exit 1; }
 placeholder="remplissage-build-$(openssl rand -hex 16)"
 build_env="$RUNNER_TEMP/build.env"
 {
@@ -32,6 +36,7 @@ build_env="$RUNNER_TEMP/build.env"
   for v in POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD BENCH_DB_PASSWORD REDIS_PASSWORD; do echo "$v=$placeholder"; done
   echo "GA4_MEASUREMENT_ID=$ga4"
   echo "GOOGLE_SITE_VERIFICATION=$verification"
+  echo "RADAR_ENABLED=$radar"
 } >"$build_env"
 
 targets=(raijin-api raijin-web raijin-landing raijin-migrate)
@@ -46,7 +51,7 @@ if [[ "${BOT_IMAGE:-0}" == 1 && -d apps/bot ]]; then
   targets+=(raijin-bot)
   images+=(bot)
 fi
-echo "Environnement $env, commit $SHA, images : ${images[*]}"
+echo "Environnement $env, commit $SHA, images : ${images[*]}, radar de la landing : $radar"
 
 DOCKER_BUILDKIT=1 RAIJIN_NAME="$name" RAIJIN_TAG="$SHA" \
   docker compose --project-name "$name" --env-file "$build_env" -f infra/docker-compose.yml \

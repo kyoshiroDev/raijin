@@ -579,6 +579,34 @@ passe Postgres ni celui de l'API).
 Limite (A15, réseau Traefik partagé) : un conteneur du réseau de Traefik peut joindre `raijin-bot:3300` et
 `raijin-api:3000` sans Traefik ; le webhook reste protégé par son secret et les routes internes par le jeton de service.
 
+## A17. Radar des nouveaux tokens : coupé en production (décision D3)
+
+Le radar (docs/RADAR.md) reste **coupé en production** tant que RugCheck n'a pas autorisé par écrit son usage dans une
+offre payante, ou que ses CGU lues ne l'interdisent pas (docs/REVIEW.md, décision D3 ; docs/RADAR.md §2). **Un seul
+drapeau** pilote tout, et seule la valeur `1` l'ouvre (`isRadarFlagOn`, `libs/shared/contracts`) :
+
+| Lecteur | Variable | Où elle est lue | Effet quand le radar est coupé |
+|---|---|---|---|
+| API | `RADAR_ENABLED` | `infra/.env` → `environment` de `raijin-api` (une valeur de `.env.api` est **ignorée**) | jobs radar arrêtés, `GET radar` → 404 `RADAR_DISABLED`, `GET radar/access` → `enabled: false`, `entitlements.radar: false` partout (`GET billing/plans`, session) |
+| App (Angular) | aucune : lit l'API | `GET radar/access` (`enabled`) et `GET billing/plans` | entrée « Radar » retirée de la navigation, `/radar` non présenté, ligne « Radar » absente de l'écran Abonnement |
+| Landing (build) | `RADAR_ENABLED` (astro:env, `0` ou `1`) | argument de build = `RADAR_ENABLED` de `infra/.env` ; en CI : `RADAR_PUBLIC` de `infra/ci/build-bundle.sh` | aucune mention du radar dans `/tarifs`, la FAQ et la description de l'accueil |
+
+Valeurs par défaut (variable absente) : **0 en production, 1 sur le dev** (derrière le basicAuth). Aucun prix ne change.
+
+**Activer le radar en production** (seulement après avoir consigné l'accord ou les CGU dans `docs/OPS-LOG.md`) :
+1. Variable GitHub `RAIJIN_RADAR_ENABLED=1` (Settings → Secrets and variables → Actions → Variables), lue par le job
+   de production du workflow « Déploiement » et passée à `infra/ci/build-bundle.sh` (`RADAR_PUBLIC`) : la landing
+   livrée affiche alors le radar.
+2. `RADAR_ENABLED=1` dans `/srv/raijin/prod/env/.env` (ou `infra/.env` en partie A).
+3. Redéployer **les deux en même temps** (nouveau dépôt de la CI puis `deploy-gate.sh --approve`, ou
+   `bash infra/deploy.sh`) : `deploy.sh` affiche « radar (API et landing) : ouvert ». Une landing livrée par la CI
+   garde la valeur de son build : si l'étape 1 est oubliée, l'API ouvre le radar mais la landing ne le vend pas
+   (sans risque), l'inverse est impossible tant que `RADAR_ENABLED` vaut 0.
+4. Mettre à jour docs/RADAR.md §2 et la ligne « Radar v1.1 » de « À brancher » dans docs/PROGRESS.md.
+
+**Couper le radar** : `RADAR_ENABLED=0` (ou ligne supprimée) dans `infra/.env`, `RAIJIN_RADAR_ENABLED=0` sur GitHub,
+puis redéployer. Les entrées déjà collectées restent en base et sont purgées par `radar-purge` (`RADAR_RETENTION_DAYS`).
+
 ---
 
 # Partie B — Admin, Google et landing
@@ -751,6 +779,7 @@ le build** de la landing (arguments de build de l'image `raijin/landing`) ; les 
 | `APP_URL` | `https://app.raijinshield.com` | valeur par défaut ci-contre |
 | `GA4_MEASUREMENT_ID` | `G-XXXXXXXXXX` (section 2) | ni GA4, ni bannière de consentement |
 | `GOOGLE_SITE_VERIFICATION` | valeur `content` de la balise HTML (section 4, méthode « préfixe d'URL ») | pas de meta (propriété de domaine DNS) |
+| `RADAR_ENABLED` | `0` tant que la décision D3 n'est pas levée (A17) ; la même valeur que l'API | radar absent de la landing (seul `1` l'affiche) |
 
 ```bash
 export APP_URL=https://app.raijinshield.com
@@ -1189,6 +1218,7 @@ ls -l /opt/raijin-deploy/infra /opt/raijin-deploy/infra/lib     # tout appartien
    | Variables | `GA4_MEASUREMENT_ID`, `GOOGLE_SITE_VERIFICATION` | facultatives, valeurs publiques de la landing de prod |
    | Variables | `DEPLOY_USER_DEV`, `DEPLOY_USER_PROD`, `DEPLOY_PORT` | seulement si différents de `deploy-dev`, `deploy-prod` et `22` |
    | Variables | `RAIJIN_BOT_IMAGE` | `1` pour livrer l'image du bot Telegram, **après** la mise à jour des scripts figés (C8, A16) |
+   | Variables | `RAIJIN_RADAR_ENABLED` | **absente = 0** : radar absent de la landing de prod ; `1` seulement après la levée de la décision D3, en même temps que `RADAR_ENABLED=1` dans `infra/.env` du VPS (A17). Le dev vaut 1 par défaut (`RAIJIN_RADAR_ENABLED_DEV=0` pour le couper) |
 
    Supprime l'ancien secret `DEPLOY_SSH_KEY_PROD` s'il existe (plus aucune clé de déploiement de prod dans GitHub).
 6. **Settings → Actions → General → Workflow permissions** : choisis **« Read repository contents and packages

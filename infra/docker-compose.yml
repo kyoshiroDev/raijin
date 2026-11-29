@@ -23,7 +23,9 @@
 #   infra/.env.api  → variables applicatives de raijin-api (docs/ENV.md, blocs applicatifs).
 #   infra/.env.bench-api → variables applicatives de raijin-bench-api (docs/ENV.md, bloc « Banc »).
 # Les valeurs qui doivent être justes en production sont IMPOSÉES ci-dessous (environment l'emporte sur
-# env_file) : NODE_ENV, API_PORT, DATABASE_URL, REDIS_URL, TRUST_PROXY, COOKIE_SECURE, URLs, CORS.
+# env_file) : NODE_ENV, API_PORT, DATABASE_URL, REDIS_URL, TRUST_PROXY, COOKIE_SECURE, URLs, CORS, RADAR_ENABLED.
+# Radar (décision D3, docs/DEPLOY.md A17) : UNE variable, RADAR_ENABLED de infra/.env, lue par l'API (environment) ET
+# par le build de la landing (argument de build du même nom) ; seule la valeur 1 l'ouvre, absente = 0 (coupé).
 #
 # Profils : (aucun) = Raijin ; « bench » = banc de test (phase 8 bis) ; « bot » = bot Telegram (raijin-bot) ;
 # « tools » = migrations Prisma (raijin-migrate, raijin-bench-migrate).
@@ -286,6 +288,8 @@ services:
       WEB_INDEX_HTML_PATH: /app/web/index.html
       ANALYSIS_FIXTURES: '0'
       JOBS_TEST_TRIGGER: '0'
+      # Radar (D3) : coupé par défaut ; une valeur de .env.api est ignorée. Même valeur que la landing.
+      RADAR_ENABLED: ${RADAR_ENABLED:-0}
     read_only: true
     tmpfs:
       - /tmp:size=64m
@@ -442,7 +446,8 @@ services:
 
   # ---------------------------------------------------------------------------------------------------
   # Landing Astro (fichiers statiques, nginx non root) : raijinshield.com ; www → 301 vers la racine.
-  # Variables publiques lues AU BUILD (args) : APP_URL, GA4_MEASUREMENT_ID, GOOGLE_SITE_VERIFICATION.
+  # Variables publiques lues AU BUILD (args) : APP_URL, GA4_MEASUREMENT_ID, GOOGLE_SITE_VERIFICATION, RADAR_ENABLED
+  # (= RADAR_ENABLED de infra/.env, la même que l'API : mentions du radar dans les tarifs, la FAQ et l'accueil).
   # ---------------------------------------------------------------------------------------------------
   raijin-landing:
     image: ${RAIJIN_NAME:-raijin}/landing:${RAIJIN_TAG:-latest}
@@ -453,6 +458,7 @@ services:
         APP_URL: https://${APP_DOMAIN}
         GA4_MEASUREMENT_ID: ${GA4_MEASUREMENT_ID:-}
         GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+        RADAR_ENABLED: ${RADAR_ENABLED:-0}
     container_name: ${RAIJIN_NAME:-raijin}-landing
     restart: unless-stopped
     read_only: true

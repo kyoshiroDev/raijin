@@ -15,7 +15,8 @@ import { verdictSchema } from '../verdict';
  * volume, market cap ni variation : seuls la date, le verdict Raijin et les contrôles sont exposés.
  *
  * Route (`/api/v1`, session obligatoire, lecture seule, aucun CSRF : GET) :
- * - `GET radar?cursor=…&limit=…&verdict=…` → `RadarListResponse` ; Gratuit → 403 `RADAR_PLAN_REQUIRED` ;
+ * - `GET radar?cursor=…&limit=…&verdict=…` → `RadarListResponse` ; radar coupé → 404 `RADAR_DISABLED` (vérifié en
+ *   premier) ; Gratuit → 403 `RADAR_PLAN_REQUIRED` ;
  * - `GET radar/access` → `RadarAccessResponse` (écran d'accroche du Gratuit, sans donnée).
  *
  * Données calculées une fois par un job (BullMQ), mutualisées entre tous les utilisateurs :
@@ -168,7 +169,8 @@ export type RadarSourceState = z.infer<typeof radarSourceStateSchema>;
  * État global de l'instantané :
  * - `ok` : dernier rafraîchissement réussi ;
  * - `degraded` : une source répond mal, des contrôles sont `source_unavailable` ou `pending` ;
- * - `paused` : coupe-circuit ouvert ou radar désactivé (`RADAR_ENABLED=0`) : dernier instantané servi tel quel.
+ * - `paused` : coupe-circuit ouvert : dernier instantané servi tel quel. Radar coupé (`RADAR_ENABLED` différent de
+ *   `1`) : plus de liste du tout, 404 `RADAR_DISABLED` (décision D3).
  */
 export const radarStatusSchema = z.enum(['ok', 'degraded', 'paused']);
 export type RadarStatus = z.infer<typeof radarStatusSchema>;
@@ -219,14 +221,24 @@ export const radarListResponseSchema = z
 export type RadarListResponse = z.infer<typeof radarListResponseSchema>;
 
 /**
- * Réponse de `GET radar/access` : `allowed: false` en Gratuit (écran d'accroche, aucune donnée) ;
- * Pro et essai Pro : `allowed: true`. Fenêtre et fréquence pour les textes de l'écran.
+ * Réponse de `GET radar/access` (route publique, session facultative) :
+ * - `enabled` : radar ouvert sur ce serveur (`RADAR_ENABLED=1`, `radar-flag.ts`). `false` : l'app masque l'entrée
+ *   de navigation `/radar` et ne présente aucun écran radar (décision D3) ;
+ * - `allowed` : droit de l'utilisateur (Pro, essai Pro, Pro offert, e-mail vérifié). Toujours `false` si `enabled`
+ *   est `false`. `allowed: false` avec `enabled: true` = écran d'accroche du Gratuit (aucune donnée).
+ * Fenêtre et fréquence pour les textes de l'écran.
  */
-export const radarAccessResponseSchema = z.object({
-  allowed: z.boolean(),
-  windowHours: z.number().int().min(1).max(RADAR_WINDOW_HOURS_MAX),
-  refreshMinutes: z.number().int().min(RADAR_REFRESH_MINUTES_MIN).max(RADAR_REFRESH_MINUTES_MAX),
-});
+export const radarAccessResponseSchema = z
+  .object({
+    enabled: z.boolean(),
+    allowed: z.boolean(),
+    windowHours: z.number().int().min(1).max(RADAR_WINDOW_HOURS_MAX),
+    refreshMinutes: z.number().int().min(RADAR_REFRESH_MINUTES_MIN).max(RADAR_REFRESH_MINUTES_MAX),
+  })
+  .refine((access) => access.enabled || !access.allowed, {
+    message: 'Radar coupé : aucun droit ne peut être accordé.',
+    path: ['allowed'],
+  });
 export type RadarAccessResponse = z.infer<typeof radarAccessResponseSchema>;
 
 /**

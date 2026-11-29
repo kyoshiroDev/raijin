@@ -64,7 +64,10 @@ FROM source AS build-landing
 ARG APP_URL=https://app.raijinshield.com
 ARG GA4_MEASUREMENT_ID=
 ARG GOOGLE_SITE_VERIFICATION=
+# Radar (décision D3) : 1 = mentions publiques du radar, 0 = aucune (défaut). Même variable et même valeur que l'API.
+ARG RADAR_ENABLED=0
 RUN APP_URL="$APP_URL" GA4_MEASUREMENT_ID="$GA4_MEASUREMENT_ID" GOOGLE_SITE_VERIFICATION="$GOOGLE_SITE_VERIFICATION" \
+    RADAR_ENABLED="$RADAR_ENABLED" \
     pnpm nx run landing:build --parallel=1 --outputStyle=static
 
 FROM source AS build-bench-web

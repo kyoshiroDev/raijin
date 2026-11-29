@@ -224,6 +224,15 @@ GA4_MEASUREMENT_ID="$(env_get "$RAIJIN_ENV_FILE" GA4_MEASUREMENT_ID)"
 GOOGLE_SITE_VERIFICATION="$(env_get "$RAIJIN_ENV_FILE" GOOGLE_SITE_VERIFICATION)"
 [[ "$RAIJIN_ENV" == dev ]] && GA4_MEASUREMENT_ID='' GOOGLE_SITE_VERIFICATION=''
 export APP_URL GA4_MEASUREMENT_ID GOOGLE_SITE_VERIFICATION
+# Radar (décision D3, docs/DEPLOY.md A17) : RADAR_ENABLED de infra/.env, la même valeur pour l'API et le build de la
+# landing (argument de build du même nom). Vide = coupé en prod, ouvert en dev (valeurs par défaut des fichiers Compose).
+RADAR_ENABLED="$(env_get "$RAIJIN_ENV_FILE" RADAR_ENABLED)"
+[[ -z "$RADAR_ENABLED" || "$RADAR_ENABLED" == 0 || "$RADAR_ENABLED" == 1 ]] \
+  || die "RADAR_ENABLED doit valoir 0 ou 1 dans $RAIJIN_ENV_FILE (1 seulement avec l'accord de RugCheck, docs/RADAR.md §2)."
+[[ -n "$RADAR_ENABLED" ]] || { [[ "$RAIJIN_ENV" == dev ]] && RADAR_ENABLED=1 || RADAR_ENABLED=0; }
+export RADAR_ENABLED
+[[ -z "$(env_get "$RAIJIN_API_ENV_FILE" RADAR_ENABLED)" ]] \
+  || warn "RADAR_ENABLED de $RAIJIN_API_ENV_FILE est ignoré : seule la valeur de $RAIJIN_ENV_FILE compte (API et landing)."
 [[ -z "$GA4_MEASUREMENT_ID" || "$GA4_MEASUREMENT_ID" =~ ^G-[A-Z0-9]{4,20}$ ]] || die "GA4_MEASUREMENT_ID invalide (attendu : G-XXXXXXXXXX)."
 
 compose config -q || die "fichiers Compose invalides avec ces variables."
@@ -265,6 +274,8 @@ branch="$(git rev-parse --abbrev-ref HEAD)"
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || warn "le dépôt a des modifications locales non commitées."
 log "déploiement de $branch @ $commit"
 log "landing : APP_URL=$APP_URL, GA4 $([[ -n "$GA4_MEASUREMENT_ID" ]] && echo activé || echo désactivé)."
+log "radar (API et landing) : $([[ "$RADAR_ENABLED" == 1 ]] && echo ouvert || echo coupé)."
+[[ "$skip_build" == 0 ]] || log "images livrées par la CI : la landing garde la valeur de son build (variable GitHub, docs/DEPLOY.md A17)."
 
 if [[ "$skip_build" == 0 ]]; then
   # Un build à la fois : la RAM du VPS est partagée avec les autres sites.
