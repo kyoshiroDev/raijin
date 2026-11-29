@@ -248,6 +248,37 @@ detect_docker() {
   TRAEFIK_CR="$(printf '%s' "$args" | grep -oE -- '--certificatesresolvers\.[A-Za-z0-9_-]+\.' \
     | sed -E 's/--certificatesresolvers\.([A-Za-z0-9_-]+)\./\1/' | sort -u || true)"
   [[ $(printf '%s\n' "$TRAEFIK_CR" | grep -c .) -eq 1 ]] || TRAEFIK_CR=''
+  [[ -n "$TRAEFIK_EP" ]] && TRAEFIK_EP_SRC="arguments de Traefik"
+  [[ -n "$TRAEFIK_CR" ]] && TRAEFIK_CR_SRC="arguments de Traefik"
+  # Repli (configuration en fichier) : étiquettes traefik.http.routers.* des conteneurs en marche, lecture seule.
+  # Entrypoint : celui des routeurs TLS ; certresolver : celui des routeurs. Une seule valeur possible, sinon rien.
+  if [[ -z "$TRAEFIK_EP" || -z "$TRAEFIK_CR" ]]; then
+    local ids lbl v
+    ids="$(docker ps -q 2>/dev/null || true)"
+    if [[ -n "$ids" ]]; then
+      # shellcheck disable=SC2086 # un identifiant de conteneur par mot
+      lbl="$(docker inspect -f '{{range $k, $v := .Config.Labels}}{{printf "%s=%s\n" $k $v}}{{end}}' $ids 2>/dev/null \
+        | awk '{ i = index($0, "="); if (i == 0) next; k = substr($0, 1, i - 1); v = substr($0, i + 1)
+                 if (k !~ /^traefik\.http\.routers\.[^.]+\./) next
+                 r = k; sub(/^traefik\.http\.routers\./, "", r); a = substr(r, index(r, ".") + 1); r = substr(r, 1, index(r, ".") - 1)
+                 if (a == "entrypoints") ep[r] = v
+                 else if (a == "tls.certresolver") { cr[r] = v; tls[r] = 1 }
+                 else if (a == "tls" && tolower(v) == "true") tls[r] = 1 }
+               END { for (r in ep) if (r in tls) print "ep " ep[r]; for (r in cr) print "cr " cr[r] }' || true)"
+      if [[ -z "$TRAEFIK_EP" ]]; then
+        v="$(printf '%s\n' "$lbl" | awk '$1 == "ep" {print $2}' | sort -u)"
+        if [[ $(printf '%s\n' "$v" | grep -c .) -eq 1 && "$v" =~ ^[A-Za-z0-9_-]+$ ]]; then
+          TRAEFIK_EP="$v" TRAEFIK_EP_SRC="détecté via les étiquettes des routeurs"
+        fi
+      fi
+      if [[ -z "$TRAEFIK_CR" ]]; then
+        v="$(printf '%s\n' "$lbl" | awk '$1 == "cr" {print $2}' | sort -u)"
+        if [[ $(printf '%s\n' "$v" | grep -c .) -eq 1 && "$v" =~ ^[A-Za-z0-9_-]+$ ]]; then
+          TRAEFIK_CR="$v" TRAEFIK_CR_SRC="détecté via les étiquettes des routeurs"
+        fi
+      fi
+    fi
+  fi
   # Fuite possible de X-Raijin-Edge (EDGE_SHARED_SECRET en clair dans la configuration de Traefik, docs/SECURITY.md §17) :
   # arguments, variables TRAEFIK_*, fichier statique monté, routeurs api@internal. Lecture seule ; noms seulement.
   if have python3; then
@@ -256,7 +287,7 @@ detect_docker() {
     TRAEFIK_EXPO_RC=127
   fi
 }
-TRAEFIK_CANDIDATES='' TRAEFIK_NETS='' TRAEFIK_NETS_ALL='' TRAEFIK_EXPO='' TRAEFIK_EXPO_RC=0
+TRAEFIK_EP_SRC='' TRAEFIK_CR_SRC='' TRAEFIK_CANDIDATES='' TRAEFIK_NETS='' TRAEFIK_NETS_ALL='' TRAEFIK_EXPO='' TRAEFIK_EXPO_RC=0
 # Code 3 : le Traefik exposerait l'en-tête X-Raijin-Edge (api.insecure, log.level DEBUG/TRACE, en-têtes gardés au
 # journal d'accès, routeur api@internal sans middleware) : option B refusée (C2), Traefik jamais modifié.
 traefik_exposed() { [[ -n "$TRAEFIK" ]] && ((TRAEFIK_EXPO_RC == 3)); }
@@ -723,8 +754,8 @@ block_env() {
   fill_pg "$f" raijin-pgdata
   fill_env "$f" REDIS_PASSWORD:hex REDIS_BENCH_PASSWORD:hex EDGE_SHARED_SECRET:hex
   fill_public "$f" TRAEFIK_NETWORK "$TRAEFIK_NET" "réseau du Traefik détecté (A2)"
-  fill_public "$f" TRAEFIK_ENTRYPOINT "$TRAEFIK_EP" "entrypoint :443 détecté"
-  fill_public "$f" TRAEFIK_CERTRESOLVER "$TRAEFIK_CR" "certresolver détecté"
+  fill_public "$f" TRAEFIK_ENTRYPOINT "$TRAEFIK_EP" "entrypoint :443 ${TRAEFIK_EP_SRC:-détecté}"
+  fill_public "$f" TRAEFIK_CERTRESOLVER "$TRAEFIK_CR" "certresolver ${TRAEFIK_CR_SRC:-détecté}"
   if [[ -n "$REPO" ]]; then
     fill_public "$f" DEPLOY_GITHUB_REPOSITORY "$REPO" "--repo"
     fill_public "$f" DEPLOY_GIT_REMOTE "git@github.com:$REPO.git" "--repo"
@@ -956,9 +987,19 @@ block_traefik() { # constats ; option A seulement : « docker network connect »
     else todo "conteneur Traefik introuvable : relance avec --traefik <nom> (A2)."; fi
     return 0
   fi
-  info "Traefik : $TRAEFIK ; réseaux : $(printf '%s ' $TRAEFIK_NETS); entrypoint :443 : ${TRAEFIK_EP:-non détecté} ; certresolver : ${TRAEFIK_CR:-non détecté}"
-  [[ -n "$TRAEFIK_EP" ]] || todo "entrypoint HTTPS non détecté (configuration en fichier ?) : renseigne TRAEFIK_ENTRYPOINT (A2) dans les deux .env."
-  [[ -n "$TRAEFIK_CR" ]] || todo "certresolver non détecté : renseigne TRAEFIK_CERTRESOLVER (A2) dans les deux .env."
+  local ep_txt="non détecté" cr_txt="non détecté" ep_miss='' cr_miss='' e
+  [[ -n "$TRAEFIK_EP" ]] && ep_txt="$TRAEFIK_EP ($TRAEFIK_EP_SRC)"
+  [[ -n "$TRAEFIK_CR" ]] && cr_txt="$TRAEFIK_CR ($TRAEFIK_CR_SRC)"
+  # Sans détection, une valeur posée à la main dans les .env suffit : on ne signale que les fichiers où elle manque.
+  for e in prod dev; do
+    [[ -n "$TRAEFIK_EP" || -n "$(env_value "$BASE/$e/env/.env" TRAEFIK_ENTRYPOINT)" ]] || ep_miss+=" $e/env/.env"
+    [[ -n "$TRAEFIK_CR" || -n "$(env_value "$BASE/$e/env/.env" TRAEFIK_CERTRESOLVER)" ]] || cr_miss+=" $e/env/.env"
+  done
+  [[ -z "$TRAEFIK_EP" && -z "$ep_miss" ]] && ep_txt="non détecté, renseigné dans les .env"
+  [[ -z "$TRAEFIK_CR" && -z "$cr_miss" ]] && cr_txt="non détecté, renseigné dans les .env"
+  info "Traefik : $TRAEFIK ; réseaux : $(printf '%s ' $TRAEFIK_NETS); entrypoint :443 : $ep_txt ; certresolver : $cr_txt"
+  [[ -z "$ep_miss" ]] || todo "entrypoint HTTPS non détecté (configuration en fichier ?) : renseigne TRAEFIK_ENTRYPOINT (A2) dans$ep_miss."
+  [[ -z "$cr_miss" ]] || todo "certresolver non détecté : renseigne TRAEFIK_CERTRESOLVER (A2) dans$cr_miss."
   [[ -n "$TRAEFIK_NET" ]] || todo "réseau de Traefik à choisir : renseigne TRAEFIK_NETWORK (A2) dans $BASE/prod/env/.env."
   show_traefik_exposure
   if [[ "$(dev_edge_mode)" != dedicated ]]; then
@@ -1058,9 +1099,17 @@ block_verify() {
   local hp remote
   hp="$(home_of deploy-prod)" remote="$(env_value "$BASE/prod/env/.env" DEPLOY_GIT_REMOTE)"
   if user_exists deploy-prod && [[ -f "$hp/.ssh/github_readonly" && -f "$hp/.ssh/known_hosts_github" && -n "$remote" ]] && have git; then
-    if runuser -u deploy-prod -- env GIT_SSH_COMMAND="ssh -F none -i $hp/.ssh/github_readonly -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hp/.ssh/known_hosts_github -o ConnectTimeout=15" \
-      timeout 30 git ls-remote "$remote" refs/heads/main >/dev/null 2>&1; then ok "git ls-remote de main avec la clé de lecture"
-    else todo "git ls-remote refusé : ajoute la clé de lecture dans GitHub (Settings → Deploy keys, SANS écriture), puis relance --check."; fi
+    # HOME et dossier courant de deploy-prod : sous sudo, runuser garderait HOME=/root et git échouerait sur sa config.
+    local gerr grc=0
+    gerr="$(cd "$hp" && runuser -u deploy-prod -- env HOME="$hp" GIT_SSH_COMMAND="ssh -F none -i $hp/.ssh/github_readonly -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hp/.ssh/known_hosts_github -o ConnectTimeout=15" \
+      timeout 30 git ls-remote "$remote" refs/heads/main 2>&1 >/dev/null)" || grc=$?
+    if ((grc == 0)); then ok "git ls-remote de main avec la clé de lecture"
+    else
+      # Première ligne de l'erreur seulement, caractères imprimables, identifiants d'URL masqués, 200 caractères au plus.
+      gerr="$(printf '%s\n' "$gerr" | grep -m1 . | tr -cd '[:print:]' | sed -E 's#://[^/@]*@#://***@#g' | cut -c1-200 || true)"
+      ((grc == 124)) && gerr="délai de 30 s dépassé"
+      todo "git ls-remote refusé${gerr:+ (« $gerr »)} : vérifie la clé de lecture dans GitHub (Settings → Deploy keys, SANS écriture), puis relance --check."
+    fi
   fi
   # X-Raijin-Edge (docs/SECURITY.md §17) : rappel du constat du bloc Traefik.
   if traefik_exposed; then
