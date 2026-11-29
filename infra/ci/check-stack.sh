@@ -97,14 +97,38 @@ if grep -q '"enabled":false' "$tmp/body" && grep -q '"allowed":false' "$tmp/body
 check raijinshield.com /tarifs 200
 if grep -qi 'radar' "$tmp/body"; then ko "landing /tarifs : le radar est mentionné alors qu'il est coupé"; else ok "landing /tarifs sans radar"; fi
 # Routes de service du bot (/api/v1/internal/*) : jamais servies par Traefik, sur les deux noms, quelles que soient la
-# casse et la méthode, jeton de service compris (routeur de refus → 404 d'une route inexistante de l'API).
+# casse, l'encodage et la méthode, jeton de service compris. BOT_SERVICE_TOKEN est défini (infra/ci/fake-env.sh) : une
+# requête qui passerait Traefik recevrait 403/401 du garde de l'API, jamais 404. Preuve exigée : 404 portant le
+# marqueur X-Raijin-Refus du routeur de refus (-internal-deny en v3, -internal-deny-v2 en v2.11), ou 400 de Traefik
+# lui-même (chemin rejeté, réponse non JSON). Tout autre résultat (200, 401, 403, 404 sans marqueur…) est un échec.
+# deny_check <hôte> <chemin brut> [options curl…] : chemin envoyé tel quel (--path-as-is, aucun nettoyage par curl).
+deny_check() {
+  local host="$1" path="$2" code
+  shift 2
+  code="$(curl -sk --path-as-is --max-time 30 --resolve "$host:$PORT:127.0.0.1" "$@" \
+    -o "$tmp/body" -D "$tmp/headers" -w '%{http_code}' "https://$host:$PORT$path" || echo 000)"
+  tr -d '\r' <"$tmp/headers" >"$tmp/h"
+  if [[ "$code" == 404 ]] && grep -qiE '^x-raijin-refus: internal$' "$tmp/h"; then
+    ok "$host$path → 404 du routeur de refus (marqué)"
+  elif [[ "$code" == 400 ]] && ! grep -qiE '^content-type: application/json' "$tmp/h"; then
+    ok "$host$path → 400 de Traefik (chemin rejeté avant tout routeur)"
+  else
+    ko "$host$path : $code sans refus de Traefik (marqueur X-Raijin-Refus absent ; corps : $(head -c 120 "$tmp/body" | tr -c '[:print:]' ' '))"
+  fi
+}
 for host in api.raijinshield.com app.raijinshield.com; do
-  check "$host" /api/v1/internal/bot/links 404
-  # Casse : Express route sans casse, le routeur de refus aussi (PathRegexp `(?i)^/api/v1/internal/`).
-  check "$host" /api/v1/INTERNAL/bot/links 404
-  check "$host" /API/V1/Internal/Bot/links 404
-  METHOD=POST HDR='Authorization: Bearer jeton-factice-ci-0123456789abcdef0123456789' check "$host" /api/v1/internal/bot/scans 404
+  for path in /api/v1/internal/bot/links /api/v1/INTERNAL/bot/links /API/V1/Internal/Bot/links /API/V1/INTERNAL/bot/links \
+    /api/v1/%69nternal/bot/links /api%2Fv1/internal/bot/links //api/v1/internal/bot/links /api/v1//internal/bot/links \
+    /api/v1/x/../internal/bot/links; do
+    deny_check "$host" "$path"
+  done
+  deny_check "$host" /api/v1/internal/bot/scans -X POST -H 'Content-Type: application/json' --data '{}' \
+    -H 'Authorization: Bearer jeton-factice-ci-0123456789abcdef0123456789'
 done
+# Témoin : le garde de l'API est bien actif (jeton défini) : en direct sur le réseau interne, sans jeton → 401.
+code="$(docker exec raijin-api node -e "fetch('http://127.0.0.1:3000/api/v1/internal/bot/links',{signal:AbortSignal.timeout(4000)}).then(r=>{console.log(r.status)},()=>console.log(0))" 2>/dev/null || echo 0)"
+[[ "$code" == 401 ]] && ok "raijin-api internal/bot en direct sans jeton : 401 (jeton de service défini, garde actif)" \
+  || ko "raijin-api internal/bot en direct sans jeton : $code au lieu de 401 (BOT_SERVICE_TOKEN absent ? le 404 de Traefik ne prouverait rien)"
 
 echo "== Redis (ACL par application)"
 # rcli <utilisateur> <variable du mot de passe> <commande…> : le mot de passe passe par l'environnement de docker exec.

@@ -248,13 +248,23 @@ detect_docker() {
   TRAEFIK_CR="$(printf '%s' "$args" | grep -oE -- '--certificatesresolvers\.[A-Za-z0-9_-]+\.' \
     | sed -E 's/--certificatesresolvers\.([A-Za-z0-9_-]+)\./\1/' | sort -u || true)"
   [[ $(printf '%s\n' "$TRAEFIK_CR" | grep -c .) -eq 1 ]] || TRAEFIK_CR=''
+  # Constat en lecture seule (docs/DEPLOY.md C8) : image et version exacte de Traefik ; sanitizePath désactivé sur un
+  # entrypoint (chemins // et /../ non nettoyés avant les routeurs de refus). Noms seulement, jamais de valeur d'env.
+  TRAEFIK_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$TRAEFIK" 2>/dev/null || true)"
+  TRAEFIK_VERSION="$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$TRAEFIK" 2>/dev/null || true)"
+  [[ "$TRAEFIK_VERSION" =~ ^v?[0-9][0-9A-Za-z.+-]{0,40}$ ]] || TRAEFIK_VERSION=''
+  TRAEFIK_NOSANITIZE="$(printf '%s' "$args" | grep -ioE -- '--entrypoints\.[A-Za-z0-9_-]+\.http\.sanitizepath=false' \
+    | sed -E 's/=.*//' | sort -u | tr '\n' ' ' || true)"
+  TRAEFIK_NOSANITIZE+="$(docker inspect -f '{{json .Config.Env}}' "$TRAEFIK" 2>/dev/null \
+    | grep -ioE 'TRAEFIK_ENTRYPOINTS_[A-Za-z0-9_-]+_HTTP_SANITIZEPATH=false' | sed -E 's/=.*//' | sort -u | tr '\n' ' ' || true)"
   [[ -n "$TRAEFIK_EP" ]] && TRAEFIK_EP_SRC="arguments de Traefik"
   [[ -n "$TRAEFIK_CR" ]] && TRAEFIK_CR_SRC="arguments de Traefik"
-  # Repli (configuration en fichier) : étiquettes traefik.http.routers.* des conteneurs en marche, lecture seule.
-  # Entrypoint : celui des routeurs TLS ; certresolver : celui des routeurs. Une seule valeur possible, sinon rien.
-  if [[ -z "$TRAEFIK_EP" || -z "$TRAEFIK_CR" ]]; then
+  # Repli (configuration en fichier) : étiquettes traefik.http.routers.* des conteneurs en marche ATTACHÉS au réseau du
+  # Traefik détecté ($TRAEFIK_NET, aucun autre conteneur lu), lecture seule. Entrypoint : celui des routeurs TLS ;
+  # certresolver : celui des routeurs. Une seule valeur possible, sinon rien. Sans réseau détecté : pas de repli.
+  if [[ -n "$TRAEFIK_NET" && ( -z "$TRAEFIK_EP" || -z "$TRAEFIK_CR" ) ]]; then
     local ids lbl v
-    ids="$(docker ps -q 2>/dev/null || true)"
+    ids="$(docker ps -q --filter "network=$TRAEFIK_NET" 2>/dev/null || true)"
     if [[ -n "$ids" ]]; then
       # shellcheck disable=SC2086 # un identifiant de conteneur par mot
       lbl="$(docker inspect -f '{{range $k, $v := .Config.Labels}}{{printf "%s=%s\n" $k $v}}{{end}}' $ids 2>/dev/null \
@@ -288,6 +298,7 @@ detect_docker() {
   fi
 }
 TRAEFIK_EP_SRC='' TRAEFIK_CR_SRC='' TRAEFIK_CANDIDATES='' TRAEFIK_NETS='' TRAEFIK_NETS_ALL='' TRAEFIK_EXPO='' TRAEFIK_EXPO_RC=0
+TRAEFIK_IMAGE='' TRAEFIK_VERSION='' TRAEFIK_NOSANITIZE=''
 # Code 3 : le Traefik exposerait l'en-tête X-Raijin-Edge (api.insecure, log.level DEBUG/TRACE, en-têtes gardés au
 # journal d'accès, routeur api@internal sans middleware) : option B refusée (C2), Traefik jamais modifié.
 traefik_exposed() { [[ -n "$TRAEFIK" ]] && ((TRAEFIK_EXPO_RC == 3)); }
@@ -998,6 +1009,12 @@ block_traefik() { # constats ; option A seulement : « docker network connect »
   [[ -z "$TRAEFIK_EP" && -z "$ep_miss" ]] && ep_txt="non détecté, renseigné dans les .env"
   [[ -z "$TRAEFIK_CR" && -z "$cr_miss" ]] && cr_txt="non détecté, renseigné dans les .env"
   info "Traefik : $TRAEFIK ; réseaux : $(printf '%s ' $TRAEFIK_NETS); entrypoint :443 : $ep_txt ; certresolver : $cr_txt"
+  info "Traefik : image ${TRAEFIK_IMAGE:-inconnue} ; version ${TRAEFIK_VERSION:-non indiquée} (v2.11 et v3.x pris en charge : deux familles de routeurs de refus, C8)"
+  if [[ -n "${TRAEFIK_NOSANITIZE// /}" ]]; then
+    info "Traefik : sanitizePath désactivé ($TRAEFIK_NOSANITIZE) : chemins // et /../ non nettoyés avant les routeurs (constat seul, Traefik n'est pas modifié ; docs/SECURITY.md §17)"
+  else
+    info "Traefik : sanitizePath non désactivé dans les arguments ni les variables (nettoyage des chemins par défaut)"
+  fi
   [[ -z "$ep_miss" ]] || todo "entrypoint HTTPS non détecté (configuration en fichier ?) : renseigne TRAEFIK_ENTRYPOINT (A2) dans$ep_miss."
   [[ -z "$cr_miss" ]] || todo "certresolver non détecté : renseigne TRAEFIK_CERTRESOLVER (A2) dans$cr_miss."
   [[ -n "$TRAEFIK_NET" ]] || todo "réseau de Traefik à choisir : renseigne TRAEFIK_NETWORK (A2) dans $BASE/prod/env/.env."

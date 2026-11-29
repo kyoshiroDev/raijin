@@ -59,9 +59,17 @@ printf "BENCH_BASIC_AUTH_USERS='%s'\n" "$bench_users" >>infra/.env
 printf 'BENCH_BASIC_AUTH_USERS=%s\n' "$bench_users" >>"$GITHUB_ENV"
 printf 'BENCH_CI_BASIC_AUTH=%s\n' "ci:$bench_pass" >>"$GITHUB_ENV"
 
+# Jeton de service du bot (routes internes /api/v1/internal/bot/*) : défini, comme en production, pour que le garde
+# de l'API réponde 403/401 (et non 404) à une requête qui passerait Traefik ; le 404 vu par check-stack.sh prouve
+# alors le refus par les routeurs -internal-deny(-v2). Même valeur dans infra/.env (bot) et infra/.env.api.
+bot_service="$(rand_hex)"
+echo "::add-mask::$bot_service"
+printf 'BOT_SERVICE_TOKEN=%s\n' "$bot_service" >>infra/.env
+
 jwt="$(rand_b64 48)" cookie="$(rand_b64 32)" iphash="$(rand_b64 48)" totp="$(rand_b64 32)"
 for v in "$jwt" "$cookie" "$iphash" "$totp"; do echo "::add-mask::$v"; done
 cat >infra/.env.api <<EOF
+BOT_SERVICE_TOKEN=$bot_service
 JWT_ACCESS_SECRET=$jwt
 COOKIE_SECRET=$cookie
 IP_HASH_SECRET=$iphash
@@ -107,7 +115,8 @@ echo "infra/.env, infra/.env.api et infra/.env.bench-api factices générés."
 dev_env_dir="$RUNNER_TEMP/raijin-deploy/dev/env"
 mkdir -p "$dev_env_dir"
 dev_pass="$(rand_hex)" dev_redis="$(rand_hex)" dev_pg="$(rand_hex)" dev_db="$(rand_hex)" dev_bench_db="$(rand_hex)" dev_bot_redis="$(rand_hex)"
-for v in "$dev_pass" "$dev_redis" "$dev_pg" "$dev_db" "$dev_bench_db" "$dev_bot_redis"; do echo "::add-mask::$v"; done
+dev_bot_service="$(rand_hex)"
+for v in "$dev_pass" "$dev_redis" "$dev_pg" "$dev_db" "$dev_bench_db" "$dev_bot_redis" "$dev_bot_service"; do echo "::add-mask::$v"; done
 {
   echo "RAIJIN_NAME=raijin-dev"
   # Réseau d'entrée du dev, option B (défaut, docs/DEPLOY.md C2) : le réseau du Traefik factice, comme la prod ;
@@ -126,6 +135,7 @@ for v in "$dev_pass" "$dev_redis" "$dev_pg" "$dev_db" "$dev_bench_db" "$dev_bot_
   echo "REDIS_BOT_PASSWORD=$dev_bot_redis"
   echo "TELEGRAM_BOT_TOKEN="
   echo "TELEGRAM_BOT_USERNAME=RaijinShieldDevBot"
+  echo "BOT_SERVICE_TOKEN=$dev_bot_service"
   printf "DEV_BASIC_AUTH_USERS='%s'\n" "ci:$(openssl passwd -apr1 "$dev_pass")"
 } >"$dev_env_dir/.env"
 printf 'DEV_CI_BASIC_AUTH=%s\n' "ci:$dev_pass" >>"$GITHUB_ENV"
@@ -133,6 +143,7 @@ printf 'REDIS_DEV_PASSWORD=%s\n' "$dev_redis" >>"$GITHUB_ENV"
 djwt="$(rand_b64 48)" dcookie="$(rand_b64 32)" diphash="$(rand_b64 48)" dtotp="$(rand_b64 32)"
 for v in "$djwt" "$dcookie" "$diphash" "$dtotp"; do echo "::add-mask::$v"; done
 cat >"$dev_env_dir/.env.api" <<DEVAPI
+BOT_SERVICE_TOKEN=$dev_bot_service
 JWT_ACCESS_SECRET=$djwt
 COOKIE_SECRET=$dcookie
 IP_HASH_SECRET=$diphash

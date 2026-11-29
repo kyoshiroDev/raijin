@@ -1332,7 +1332,13 @@ routeurs `PathRegexp` (« unsupported function: PathRegexp », et « Error parsi
 mêmes routeurs) : sans effet sur les autres routeurs. Ne supprimez aucune des deux familles (passage à v3 ou retour
 à v2). La forme v2 n'est acceptée par la porte qu'avec la nouvelle `lib/deploy_policy.py` : mettez à jour les scripts
 figés (ci-dessus) **avant** la livraison qui l'introduit, sinon la porte refuse la règle sans rien changer en service.
-La CI démarre la pile derrière Traefik v3.6 **et** v2.11 (job `images`), routes internes en 404 dans les deux cas.
+La CI démarre la pile derrière Traefik v3.6 **et** v2.11 (job `images`) : les routes internes doivent y répondre 404
+**avec l'en-tête `X-Raijin-Refus: internal`** (middleware `<nom>-internal-deny-mark` des routeurs de refus), y compris
+pour la casse, `%69`, `%2F`, `//`, `/../`, ou 400 de Traefik ; un jeton de service factice est défini, donc une requête
+qui passerait Traefik recevrait 403/401 du garde de l'API, jamais ce 404 marqué. La porte n'accepte les préfixes
+insensibles à la casse que sur les routeurs `-internal-deny` / `-internal-deny-v2` dont le premier middleware est
+`<nom>-internal-deny` (réécriture `^.*` → `/api/v1/internal-refuse`, rien d'autre). `vps-setup.sh --check` affiche en
+[info] l'image et la version exactes de Traefik et signale un `sanitizePath=false` (arguments ou variables).
 
 ## C9. Ressources du VPS
 

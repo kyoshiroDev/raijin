@@ -138,6 +138,9 @@ for k in deny:
     for opt in ('priority', 'entrypoints', 'tls', 'tls.certresolver', 'service', 'middlewares'):
         assert api_lab[f'{r}.{opt}'] == api_lab[f'{r2}.{opt}'], (r2, opt)
     assert api_lab[r + '.priority'] == '900'
+    # Réécriture de refus en tête, puis marqueur X-Raijin-Refus (preuve du refus par Traefik, infra/ci/check-stack.sh).
+    assert api_lab[r + '.middlewares'].split(',')[:2] == ['raijin-internal-deny', 'raijin-internal-deny-mark'], r
+assert api_lab['traefik.http.middlewares.raijin-internal-deny-mark.headers.customResponseHeaders.X-Raijin-Refus'] == 'internal'
 PY2
 accept dev
 python3 - "$work/res.json" raijin-dev api-dev.raijinshield.com <<'PY2' && ok "dev : raijin-dev-bot conforme (192 Mo, webhook hors basicAuth)" || ko "dev : raijin-dev-bot absent ou inattendu"
@@ -237,6 +240,14 @@ reject "Path v2 à regexp nommée" dev "$(overlay pp11 'services: {raijin-web: {
 reject "PathPrefix v2 avec quantificateur" dev "$(overlay pp12 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:a+/)}`)"]}}')"
 reject "PathPrefix v2 avec drapeau (?is:)" dev "$(overlay pp13 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?is:api/)}`)"]}}')"
 reject "PathPrefix v2 avec classe" dev "$(overlay pp14 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:[a-z]/)}`)"]}}')"
+reject "PathRegexp (?i) sur un routeur ordinaire" dev "$(overlay ci1 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathRegexp(`(?i)^/api/`)"]}}')"
+reject "PathPrefix v2 sur un routeur ordinaire" dev "$(overlay ci2 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.rule=Host(`dev.raijinshield.com`) && PathPrefix(`/{p:(?i:api/)}`)"]}}')"
+reject "PathRegexp (?i) sur un routeur au nom voisin (-internal-deny-x)" dev "$(overlay ci3 'services: {raijin-api: {labels: ["traefik.http.routers.raijin-dev-api-internal-deny-x.rule=Host(`api-dev.raijinshield.com`) && PathRegexp(`(?i)^/api/v1/internal/`)", "traefik.http.routers.raijin-dev-api-internal-deny-x.middlewares=raijin-dev-internal-deny"]}}')"
+reject "routeur de refus sans le middleware de refus en tête" dev "$(overlay ci4 'services: {raijin-api: {labels: ["traefik.http.routers.raijin-dev-api-internal-deny.middlewares=raijin-dev-api-ratelimit,raijin-dev-internal-deny,raijin-dev-api-headers"]}}')"
+reject "routeur de refus v2 sans le middleware de refus en tête" dev "$(overlay ci5 'services: {raijin-api: {labels: ["traefik.http.routers.raijin-dev-app-internal-deny-v2.middlewares=raijin-dev-internal-deny-mark,raijin-dev-internal-deny,raijin-dev-api-headers"]}}')"
+reject "routeur de refus sans middleware de refus" dev "$(overlay ci6 'services: {raijin-api: {labels: ["traefik.http.routers.raijin-dev-api-internal-deny-v2.middlewares=raijin-dev-api-ratelimit"]}}')"
+reject "middleware de refus réécrit vers une autre route" dev "$(overlay ci7 'services: {raijin-api: {labels: ["traefik.http.middlewares.raijin-dev-internal-deny.replacepathregex.replacement=/api/v1/health"]}}')"
+reject "middleware de refus à l'expression modifiée" dev "$(overlay ci8 'services: {raijin-api: {labels: ["traefik.http.middlewares.raijin-dev-internal-deny.replacepathregex.regex=^/x"]}}')"
 reject "tableau de bord Traefik (api@internal)" dev "$(overlay dash 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-dev-web.service=api@internal"]}}')"
 reject "routeur au nom de la prod" dev "$(overlay prodname 'services: {raijin-web: {labels: ["traefik.http.routers.raijin-web.rule=Host(`dev.raijinshield.com`)"]}}')"
 reject "middleware forwardAuth" dev "$(overlay fwd 'services: {raijin-web: {labels: ["traefik.http.middlewares.raijin-dev-fa.forwardauth.address=http://x"]}}')"

@@ -183,6 +183,9 @@ case "$1" in
         *Networks*) echo 'traefik_test ' ;;
         '{{json .Args}}') py 'print(json.dumps(d["inspect"][0]["Args"]))' ;;
         '{{json .Config.Labels}}') py '[print(json.dumps(l)) for l in d["labels"]]' ;;
+        '{{.Config.Image}}') echo 'traefik:v2.11' ;;
+        '{{index .Config.Labels "org.opencontainers.image.version"}}') echo 'v2.11.64' ;;
+        '{{json .Config.Env}}') py 'print(json.dumps(d["inspect"][0]["Config"]["Env"]))' ;;
         *) exit 1 ;;
       esac
     else
@@ -233,6 +236,14 @@ fixture "[$base_args,\"--log.level=WARN\",\"--api.dashboard=true\"]" "[\"OVH_APP
   '[{"traefik.http.routers.dash.service":"api@internal","traefik.http.routers.dash.middlewares":"dash-auth"}]' \
   '[{"Type":"bind","Source":"/tmp/tcfg-ok","Destination":"/etc/traefik"}]'
 expo_check propre ok 'ni API sans protection, ni journal DEBUG'
+# Constat [info] : image et version exactes de Traefik ; sanitizePath (arguments ou variables, noms seuls).
+grep -qF 'Traefik : image traefik:v2.11 ; version v2.11.64' /tmp/expo-propre.log || { cat /tmp/expo-propre.log; fail "version de Traefik non affichée"; }
+grep -q 'sanitizePath non désactivé' /tmp/expo-propre.log || fail "sanitizePath : constat absent"
+fixture "[$base_args,\"--log.level=INFO\",\"--entrypoints.websecure.http.sanitizePath=false\"]" \
+  "[\"TRAEFIK_ENTRYPOINTS_WEB_HTTP_SANITIZEPATH=false\",\"OVH_APPLICATION_SECRET=$sentinel\"]" '[]' '[]'
+expo_check nosanitize ok 'ni API sans protection, ni journal DEBUG'
+grep -q 'sanitizePath désactivé (--entrypoints.websecure.http.sanitizePath TRAEFIK_ENTRYPOINTS_WEB_HTTP_SANITIZEPATH' /tmp/expo-nosanitize.log \
+  || { grep 'sanitizePath' /tmp/expo-nosanitize.log; fail "sanitizePath désactivé non signalé"; }
 # --apply : réseau de référence jamais écrit tant que Traefik expose l'en-tête ; réécrit une fois Traefik corrigé.
 mv /var/lib/raijin-deploy/traefik-network /tmp/traefik-network.saved
 fixture "[$base_args,\"--api.insecure\"]" '[]' '[]' '[]'

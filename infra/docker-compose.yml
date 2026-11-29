@@ -354,30 +354,32 @@ services:
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.tls=true
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.service=${RAIJIN_NAME:-raijin}-api
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-internal-deny-mark,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.rule=Host(`${APP_DOMAIN}`) && PathRegexp(`(?i)^/api/v1/internal/`)
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.priority=900
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.tls=true
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.service=${RAIJIN_NAME:-raijin}-api
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-internal-deny-mark,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.rule=Host(`${API_DOMAIN}`) && PathPrefix(`/{p:(?i:api/v1/internal/)}`)
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.priority=900
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.tls=true
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.service=${RAIJIN_NAME:-raijin}-api
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-api-internal-deny-v2.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-internal-deny-mark,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.rule=Host(`${APP_DOMAIN}`) && PathPrefix(`/{p:(?i:api/v1/internal/)}`)
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.priority=900
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.tls=true
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.service=${RAIJIN_NAME:-raijin}-api
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
+      - traefik.http.routers.${RAIJIN_NAME:-raijin}-app-internal-deny-v2.middlewares=${RAIJIN_NAME:-raijin}-internal-deny,${RAIJIN_NAME:-raijin}-internal-deny-mark,${RAIJIN_NAME:-raijin}-api-ratelimit,${RAIJIN_NAME:-raijin}-api-headers
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-internal-deny.replacepathregex.regex=^.*
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-internal-deny.replacepathregex.replacement=/api/v1/internal-refuse
+      # Marqueur du refus par Traefik (infra/ci/check-stack.sh) : distingue ce 404 de celui d'une route inconnue de l'API.
+      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-internal-deny-mark.headers.customResponseHeaders.X-Raijin-Refus=internal
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-share-rewrite.replacepathregex.regex=^/t/(.*)
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-share-rewrite.replacepathregex.replacement=/api/v1/share/t/$${1}
       # API indisponible sur /t : page statique de maintenance servie par raijin-web

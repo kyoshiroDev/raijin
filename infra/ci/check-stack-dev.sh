@@ -160,9 +160,11 @@ fi
 
 echo "== Routes internes et bot Telegram du dev"
 # Routes de service du bot : jamais servies par Traefik, même avec le mot de passe du dev (routeur de refus → 404).
-check api-dev.raijinshield.com /api/v1/internal/bot/links 404 '!www-authenticate'
-check api-dev.raijinshield.com /API/V1/Internal/Bot/links 404 '!www-authenticate'
-AUTH=1 check dev.raijinshield.com /api/v1/internal/bot/links 404
+# Marqueur X-Raijin-Refus : 404 du routeur de refus, pas du garde (jeton de service du dev défini, fake-env.sh).
+check api-dev.raijinshield.com /api/v1/internal/bot/links 404 '!www-authenticate' '^x-raijin-refus: internal$'
+check api-dev.raijinshield.com /API/V1/Internal/Bot/links 404 '!www-authenticate' '^x-raijin-refus: internal$'
+AUTH=1 check dev.raijinshield.com /api/v1/internal/bot/links 404 '^x-raijin-refus: internal$'
+check dev.raijinshield.com /api/v1/internal/bot/links 404 '!www-authenticate' '^x-raijin-refus: internal$'
 if docker inspect raijin-dev-bot >/dev/null 2>&1; then
   state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' raijin-dev-bot)"
   [[ "$state" == "running healthy" ]] && ok "raijin-dev-bot $state" || ko "raijin-dev-bot : $state"
@@ -176,7 +178,7 @@ if docker inspect raijin-dev-bot >/dev/null 2>&1; then
   METHOD=POST HDR='Content-Type: application/json' check api-dev.raijinshield.com /telegram/webhook 401 '!www-authenticate' 'x-robots-tag: noindex'
   grep -q '"code":"UNAUTHORIZED"' "$tmp/body" && ok "api-dev : webhook routé vers raijin-dev-bot" || ko "api-dev : webhook, réponse inattendue"
   # Option A : le bot du dev ne joint pas l'API de la prod. Option B : joignable par IP (risque résiduel, §17), mais
-  # X-Raijin-Edge (403) et le jeton de service propre à la prod (404 sur internal/bot) le bloquent (contrôles plus bas).
+  # X-Raijin-Edge (403) et le jeton de service propre à la prod (401 sur internal/bot) le bloquent (contrôles plus bas).
   if docker exec raijin-dev-bot node -e "fetch('http://$prod_api_ip:3000/api/v1/health',{signal:AbortSignal.timeout(4000)}).then(()=>process.exit(0),()=>process.exit(1))"; then
     if [[ "$edge_mode" == dedicated ]]; then ko "option A : le bot dev joint l'API de la prod"
     else ok "option B : l'API de la prod est joignable depuis le bot dev (risque résiduel documenté, docs/SECURITY.md §17)"; fi
