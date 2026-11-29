@@ -554,5 +554,33 @@ for f in deploy-gate.sh release.sh deploy.sh; do
   grep -q 'radar_alignment' "$infra/$f" && ok "$f compare le radar de la landing à l'API" || ko "$f ne contrôle pas le radar (A17)"
 done
 
+echo "== Radar figé au build de la livraison (infra/ci/build-bundle.sh, docker factice)"
+# RADAR_ENABLED=1 exporté par un job et RADAR_PUBLIC=0 : l'argument de build vu par Compose (environnement, sinon
+# --env-file) et le témoin infra/BUILD_INFO doivent tous deux valoir 0.
+fake="$work/fakebin"
+mkdir -p "$fake"
+cat >"$fake/docker" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *" build "*)
+    envfile=''; prev=''
+    for a in "$@"; do [[ "$prev" == --env-file ]] && envfile="$a"; prev="$a"; done
+    v="${RADAR_ENABLED-}"
+    [[ -n "${RADAR_ENABLED+x}" ]] || v="$(sed -n 's/^RADAR_ENABLED=//p' "$envfile")"
+    printf '%s\n' "$v" >"$RUNNER_TEMP/radar-build-arg" ;;
+  save*) printf 'images' ;;
+esac
+exit 0
+SH
+chmod +x "$fake/docker"
+bb="$work/bb"
+mkdir -p "$bb"
+( export PATH="$fake:$PATH" GITHUB_ACTIONS=true RUNNER_TEMP="$bb" SHA="$(git rev-parse HEAD)" RADAR_ENABLED=1 RADAR_PUBLIC=0
+  "$infra/ci/build-bundle.sh" prod ) >"$work/out" 2>&1 || ko "build-bundle.sh (docker factice) en échec : $(tail -n 3 "$work/out" | tr '\n' ' ')"
+[[ "$(cat "$bb/radar-build-arg" 2>/dev/null)" == 0 ]] && ok "build-bundle : argument de build RADAR_ENABLED=0 malgré l'environnement à 1" \
+  || ko "build-bundle : argument de build « $(cat "$bb/radar-build-arg" 2>/dev/null) » au lieu de 0"
+[[ "$(tar -xOf "$bb/livraison/bundle.tar" infra/BUILD_INFO 2>/dev/null | sed -n 's/^RADAR_ENABLED=//p')" == 0 ]] \
+  && ok "build-bundle : témoin infra/BUILD_INFO à 0" || ko "build-bundle : témoin infra/BUILD_INFO absent ou différent de 0"
+
 if (( failures > 0 )); then echo "$failures contrôle(s) en échec."; exit 1; fi
 echo "Politique de déploiement : tous les contrôles sont verts."

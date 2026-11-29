@@ -54,7 +54,9 @@ if [[ "${BOT_IMAGE:-0}" == 1 && -d apps/bot ]]; then
 fi
 echo "Environnement $env, commit $SHA, images : ${images[*]}, radar de la landing : $radar"
 
-DOCKER_BUILDKIT=1 RAIJIN_NAME="$name" RAIJIN_TAG="$SHA" \
+# RADAR_ENABLED forcé sur la commande : une variable de l'environnement l'emporterait sur --env-file, et l'image (son
+# label com.raijinshield.radar) divergerait alors du témoin infra/BUILD_INFO écrit plus bas.
+DOCKER_BUILDKIT=1 RAIJIN_NAME="$name" RAIJIN_TAG="$SHA" RADAR_ENABLED="$radar" \
   docker compose --project-name "$name" --env-file "$build_env" -f infra/docker-compose.yml \
   --profile tools --profile bench --profile bot build "${targets[@]}"
 docker images "$name/*"
