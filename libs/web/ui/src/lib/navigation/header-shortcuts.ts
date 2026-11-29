@@ -4,7 +4,7 @@ import { RjIcon } from '../icon/icon';
 import { currentPath, isNavItemActive, type RjNavItem } from './nav-item';
 
 /**
- * Raccourcis du header sous 1024 px vers les entrées secondaires (Radar, Scan de wallet) : la barre
+ * Raccourcis du header sous 1024 px vers les entrées secondaires (Scan de wallet, et Radar s'il est ouvert) : la barre
  * d'onglets reste à 4 entrées. Icônes de 44 px, libellé accessible (et mention, ex. « Pro ») en
  * `aria-label` et `title`. Chargé en différé par la coque (hors chemin du LCP).
  */

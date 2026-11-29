@@ -20,6 +20,19 @@ export function fakeBillingPlans(overrides: Partial<BillingPlansResponse> = {}):
   };
 }
 
+/**
+ * Offres telles que les renvoie l'API quand le radar est coupé (décision D3) : droits effectifs du Pro et de l'essai
+ * sans le radar (`withRadarAvailability` côté API), prix inchangés.
+ */
+export function fakeBillingPlansWithoutRadar(overrides: Partial<BillingPlansResponse> = {}): BillingPlansResponse {
+  const plans = fakeBillingPlans(overrides);
+  return {
+    ...plans,
+    pro: { ...plans.pro, entitlements: { ...plans.pro.entitlements, radar: false } },
+    trial: { ...plans.trial, entitlements: { ...plans.trial.entitlements, radar: false } },
+  };
+}
+
 export function fakeTrialDetails(overrides: Partial<TrialDetails> = {}): TrialDetails {
   return { status: 'none', startedAt: null, endsAt: null, daysRemaining: null, endScreenDue: false, notice: null, ...overrides };
 }

@@ -4,6 +4,7 @@ import type { RadarAccessResponse, RadarItem, RadarMeta, RadarSourceState, Radar
 import type { ClientError } from '../http/api-error';
 import { RadarApi } from './radar-api';
 import { readRadarAccess } from './radar-access-shape';
+import { RadarAvailability } from './radar-availability';
 import { takeEarlyRadarAccess, type EarlyResponse } from './radar-prefetch';
 
 /**
@@ -12,9 +13,11 @@ import { takeEarlyRadarAccess, type EarlyResponse } from './radar-prefetch';
  * - `loading` : premier chargement (squelettes) ;
  * - `ready` : liste reçue (éventuellement vide : voir `isEmpty`) ;
  * - `error` : échec du premier chargement (bouton Réessayer) ;
- * - `plan-required` : Gratuit ou visiteur, écran d'accroche **sans aucune donnée** de token.
+ * - `plan-required` : Gratuit ou visiteur, écran d'accroche **sans aucune donnée** de token ;
+ * - `disabled` : radar coupé (décision D3, `enabled: false` ou 404 `RADAR_DISABLED`) : aucun écran radar, l'écran
+ *   redirige vers `/analyse` (ni accroche Pro, ni écran vide).
  */
-export type RadarStatus = 'idle' | 'loading' | 'ready' | 'error' | 'plan-required';
+export type RadarStatus = 'idle' | 'loading' | 'ready' | 'error' | 'plan-required' | 'disabled';
 
 /** Taille de page du radar (≤ `RADAR_PAGE_LIMIT_MAX`). */
 export const RADAR_PAGE_SIZE = 20;
@@ -79,6 +82,7 @@ export function mergeRadarRefresh(fresh: readonly RadarItem[], previous: readonl
 @Injectable()
 export class RadarStore {
   private readonly api = inject(RadarApi);
+  private readonly availability = inject(RadarAvailability);
   private readonly view = inject(DOCUMENT).defaultView;
   private sequence = 0;
   private pagesLoaded = 0;
@@ -146,8 +150,11 @@ export class RadarStore {
     if (this.early) return;
     const adopted = takeEarlyRadarAccess();
     this.earlyValue = adopted?.response ? earlyAccess(adopted.response) : null;
+    if (this.earlyValue) this.availability.report(this.earlyValue);
     const request = adopted ? adopted.promise.then((response) => earlyAccess(response) ?? Promise.reject(new Error('radar/access'))) : this.api.access({ refresh: false });
     const tracked: Promise<RadarAccessResponse> = request.then((access) => {
+      // `enabled` ne dépend pas de la session : il vaut même pour une réponse relue ensuite.
+      this.availability.report(access);
       if (this.early === tracked) this.earlyValue = access;
       return access;
     });
@@ -164,6 +171,11 @@ export class RadarStore {
     const known = this.earlyValue;
     this.early = null;
     this.earlyValue = null;
+    // Radar coupé (global, indépendant de la session) : aucun écran, aucune autre requête.
+    if (known && !known.enabled) {
+      this.toDisabled();
+      return;
+    }
     // Droits anticipés déjà reçus et valables : appliqués sans attendre (accroche dès le premier rendu).
     if (known && (known.allowed || options.anonymous)) {
       this.currentAccess.set(known);
@@ -178,8 +190,13 @@ export class RadarStore {
     try {
       let access = early ? await early.catch(() => null) : null;
       if (id !== this.sequence) return;
-      if (!access || (!access.allowed && !options.anonymous)) access = await this.api.access();
+      if (!access || (access.enabled && !access.allowed && !options.anonymous)) access = await this.api.access();
       if (id !== this.sequence) return;
+      this.availability.report(access);
+      if (!access.enabled) {
+        this.toDisabled();
+        return;
+      }
       this.currentAccess.set(access);
       if (!access.allowed) {
         this.toPlanRequired();
@@ -187,7 +204,9 @@ export class RadarStore {
       }
     } catch (error) {
       const client = await this.toClientError(error);
-      if (id === this.sequence) this.fail(client);
+      if (id !== this.sequence) return;
+      if (client.code === 'RADAR_DISABLED') this.toDisabled();
+      else this.fail(client);
       return;
     }
     await this.fetchFirstPage(id);
@@ -195,6 +214,7 @@ export class RadarStore {
 
   /** « Réessayer » après une erreur : repart des droits si on ne les connaît pas encore. */
   retry(): Promise<void> {
+    if (this.currentStatus() === 'disabled') return Promise.resolve();
     return this.currentAccess()?.allowed ? this.load() : this.start();
   }
 
@@ -228,7 +248,8 @@ export class RadarStore {
     } catch (error) {
       const client = await this.toClientError(error);
       if (id !== this.sequence) return;
-      if (client.code === 'RADAR_PLAN_REQUIRED') this.toPlanRequired();
+      if (client.code === 'RADAR_DISABLED') this.toDisabled();
+      else if (client.code === 'RADAR_PLAN_REQUIRED') this.toPlanRequired();
       else this.loadMoreError.set(client);
     } finally {
       if (id === this.sequence) this.loadingMoreState.set(false);
@@ -266,6 +287,10 @@ export class RadarStore {
     } catch (error) {
       const client = await this.toClientError(error);
       if (id !== this.sequence) return;
+      if (client.code === 'RADAR_DISABLED') {
+        this.toDisabled();
+        return;
+      }
       if (client.code === 'RADAR_PLAN_REQUIRED') {
         this.toPlanRequired();
         return;
@@ -291,7 +316,8 @@ export class RadarStore {
     } catch (error) {
       const client = await this.toClientError(error);
       if (id !== this.sequence) return;
-      if (client.code === 'RADAR_PLAN_REQUIRED') this.toPlanRequired();
+      if (client.code === 'RADAR_DISABLED') this.toDisabled();
+      else if (client.code === 'RADAR_PLAN_REQUIRED') this.toPlanRequired();
       else this.fail(client);
     }
   }
@@ -314,6 +340,22 @@ export class RadarStore {
 
   /** Écran d'accroche : aucune donnée de token conservée en mémoire. */
   private toPlanRequired(): void {
+    this.forgetData();
+    const access = this.currentAccess();
+    if (access?.allowed) this.currentAccess.set({ ...access, allowed: false });
+    this.currentStatus.set('plan-required');
+  }
+
+  /** Radar coupé (décision D3) : plus aucune donnée ni droit, entrée de navigation retirée, aucune relecture. */
+  private toDisabled(): void {
+    this.forgetData();
+    this.currentAccess.set(null);
+    this.availability.report({ enabled: false });
+    this.currentStatus.set('disabled');
+  }
+
+  /** Invalide les réponses en vol, suspend le rafraîchissement et efface toute donnée de token. */
+  private forgetData(): void {
     this.sequence++;
     this.clearTimer();
     this.due = false;
@@ -325,9 +367,6 @@ export class RadarStore {
     this.currentRefreshError.set(null);
     this.loadMoreError.set(null);
     this.loadingMoreState.set(false);
-    const access = this.currentAccess();
-    if (access?.allowed) this.currentAccess.set({ ...access, allowed: false });
-    this.currentStatus.set('plan-required');
   }
 
   /**

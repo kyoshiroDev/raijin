@@ -123,6 +123,12 @@ export function fakeRadarPage(items: RadarItem[] = fakeRadarItems(), nextCursor:
   return { items, nextCursor, meta: fakeRadarMeta(meta) };
 }
 
+/** Droits du radar ouvert (`enabled: true`), accordés ou non selon le plan. */
 export function fakeRadarAccess(allowed = true): RadarAccessResponse {
-  return { allowed, windowHours: 24, refreshMinutes: 5 };
+  return { enabled: true, allowed, windowHours: 24, refreshMinutes: 5 };
+}
+
+/** Radar coupé (décision D3, `RADAR_ENABLED` différent de `1`) : aucun droit, quel que soit le plan. */
+export function fakeRadarDisabledAccess(): RadarAccessResponse {
+  return { enabled: false, allowed: false, windowHours: 24, refreshMinutes: 5 };
 }

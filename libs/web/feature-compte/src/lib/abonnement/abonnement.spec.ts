@@ -14,6 +14,7 @@ import {
   FIXTURE_MINTS,
   fakeBillingAccount,
   fakeBillingPlans,
+  fakeBillingPlansWithoutRadar,
   fakeProAccount,
   fakeSession,
   fakeTrialAccount,
@@ -128,6 +129,15 @@ describe('textes de l’abonnement', () => {
     expect(findForbiddenRadarWords(all)).toEqual([]);
   });
 
+  it('radar coupé (décision D3) : aucune ligne radar, droits de l’API seuls', () => {
+    const { free, pro, trial } = fakeBillingPlansWithoutRadar();
+    for (const entitlements of [free.entitlements, pro.entitlements, trial.entitlements]) {
+      expect(entitlementLines(entitlements).some((line) => /radar/i.test(line.text))).toBe(false);
+    }
+    // Le reste des droits du Pro est inchangé.
+    expect(entitlementLines(pro.entitlements)).toEqual(entitlementLines(fakeBillingPlans().pro.entitlements).filter((line) => line.text !== RADAR_PRO_LINE));
+  });
+
   it('statut : actif, retard de paiement, résiliation en fin de période', () => {
     expect(planStatus(fakeProAccount()).tone).toBe('safe');
     expect(planStatus(fakeProAccount({ status: 'past_due' }, { paymentIssue: true })).detail).toContain('Pro reste actif');
@@ -183,6 +193,16 @@ describe('Page Abonnement', () => {
     await waitFor(() => env.show.mock.calls.length > 0);
     expect(env.show).toHaveBeenCalledWith(REDIRECT_REFUSED_MESSAGE, { tone: 'error' });
     expect(env.location.assign).not.toHaveBeenCalled();
+  });
+
+  it('Pro sans radar (radar coupé) : page Abonnement sans aucune mention du radar', async () => {
+    const env = await setup('authenticated', { plan: 'PRO' });
+    const plans = fakeBillingPlansWithoutRadar();
+    await openSubscription(env, '/abonnement', fakeProAccount({}, { entitlements: plans.pro.entitlements }), plans);
+    expect(env.q('[data-plan="PRO"]')?.textContent).toContain('Analyses illimitées');
+    expect(env.root().textContent).not.toMatch(/radar/i);
+    const labels = Array.from(env.root().querySelectorAll('[aria-label],[title]')).map((el) => `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('title') ?? ''}`);
+    expect(labels.join(' ')).not.toMatch(/radar/i);
   });
 
   it('Pro en retard de paiement : explication neutre et portail', async () => {

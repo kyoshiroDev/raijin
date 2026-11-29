@@ -1,7 +1,7 @@
 import { RADAR_REFRESH_MINUTES_MAX, RADAR_REFRESH_MINUTES_MIN, RADAR_WINDOW_HOURS_MAX, radarAccessResponseSchema } from '@raijin/shared-contracts';
 import { SHAPE_RADAR_REFRESH_MINUTES_MAX, SHAPE_RADAR_REFRESH_MINUTES_MIN, SHAPE_RADAR_WINDOW_HOURS_MAX, readRadarAccess } from './radar-access-shape';
 
-const valid = { allowed: false, windowHours: 24, refreshMinutes: 5 };
+const valid = { enabled: true, allowed: false, windowHours: 24, refreshMinutes: 5 };
 
 describe('readRadarAccess (sans Zod)', () => {
   it('reprend les bornes des contrats', () => {
@@ -14,6 +14,11 @@ describe('readRadarAccess (sans Zod)', () => {
     const samples: unknown[] = [
       valid,
       { ...valid, allowed: true },
+      { ...valid, enabled: false },
+      { ...valid, enabled: false, allowed: true },
+      { ...valid, enabled: 'true' },
+      { ...valid, enabled: undefined },
+      { allowed: true, windowHours: 24, refreshMinutes: 5 },
       { ...valid, extra: 'retiré' },
       { ...valid, windowHours: 1, refreshMinutes: 1 },
       { ...valid, windowHours: RADAR_WINDOW_HOURS_MAX, refreshMinutes: RADAR_REFRESH_MINUTES_MAX },

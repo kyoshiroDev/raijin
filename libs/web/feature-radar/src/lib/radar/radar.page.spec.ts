@@ -2,10 +2,10 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, type TestRequest } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { RADAR_DISCLAIMER, findForbiddenRadarWords, type PublicUser, type RadarListResponse } from '@raijin/shared-contracts';
-import { AUTH_INTERCEPTORS, AuthStore, CsrfToken, SKIP_SESSION_REFRESH, fakeRadarAccess, fakeRadarItems, fakeRadarPage, fakeSession, loadContracts } from '@raijin/web-data-access';
+import { AUTH_INTERCEPTORS, AuthStore, CsrfToken, RadarAvailability, SKIP_SESSION_REFRESH, fakeRadarAccess, fakeRadarDisabledAccess, fakeRadarItems, fakeRadarPage, fakeSession, loadContracts } from '@raijin/web-data-access';
 import { webFeatureRadarRoutes } from '../lib.routes';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -197,5 +197,46 @@ describe('RadarPage', () => {
     (await expectRequest(env.ctrl, ACCESS)).flush(fakeRadarAccess(true));
     (await expectRequest(env.ctrl, LIST)).flush(fakeRadarPage());
     await waitFor(() => env.$('[data-items]') !== null, 'liste après Réessayer');
+  });
+
+  it('radar coupé (visiteur) : aucun écran radar, redirection vers /analyse sans entrée d’historique', async () => {
+    const { ctrl, host, harness } = await open('anonymous');
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigateByUrl');
+    (await expectRequest(ctrl, ACCESS)).flush(fakeRadarDisabledAccess());
+    await waitFor(() => router.url === '/analyse', 'redirection');
+    await harness.fixture.whenStable();
+    expect(navigate).toHaveBeenCalledWith('/analyse', { replaceUrl: true });
+    expect(host().textContent).toContain('Autre écran');
+    expect(host().querySelector('[data-access], [data-items]')).toBeNull();
+    expect(TestBed.inject(RadarAvailability).open()).toBe(false);
+    // Ni `GET radar`, ni seconde lecture des droits.
+    ctrl.expectNone(LIST);
+    ctrl.expectNone(ACCESS);
+  });
+
+  it('radar coupé (Pro connecté) : pas de relecture des droits, jamais l’accroche Pro', async () => {
+    const { ctrl, host } = await open({ plan: 'PRO' });
+    const router = TestBed.inject(Router);
+    (await expectRequest(ctrl, ACCESS)).flush(fakeRadarDisabledAccess());
+    await waitFor(() => router.url === '/analyse', 'redirection');
+    expect(host().querySelector('[data-access]')).toBeNull();
+    ctrl.expectNone(ACCESS);
+    ctrl.expectNone(LIST);
+  });
+
+  it('radar coupé en cours de route (404 RADAR_DISABLED) : liste effacée, redirection', async () => {
+    const env = await open();
+    const router = TestBed.inject(Router);
+    (await expectRequest(env.ctrl, ACCESS)).flush(fakeRadarAccess(true));
+    const list = await expectRequest(env.ctrl, LIST);
+    // Radar ouvert : l'entrée de navigation est affichée.
+    expect(TestBed.inject(RadarAvailability).open()).toBe(true);
+    list.flush(
+      { code: 'RADAR_DISABLED', message: 'Le radar des nouveaux tokens n’est pas disponible pour le moment.' },
+      { status: 404, statusText: 'Not Found' },
+    );
+    await waitFor(() => router.url === '/analyse', 'redirection');
+    expect(TestBed.inject(RadarAvailability).open()).toBe(false);
   });
 });

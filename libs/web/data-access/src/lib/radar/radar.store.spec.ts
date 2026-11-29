@@ -4,8 +4,9 @@ import { TestBed } from '@angular/core/testing';
 import { findForbiddenRadarWords, radarAccessResponseSchema, radarListResponseSchema } from '@raijin/shared-contracts';
 import { loadContracts } from '../contracts';
 import { SKIP_SESSION_REFRESH } from '../http/context';
-import { fakeRadarAccess, fakeRadarItem, fakeRadarItems, fakeRadarMeta, fakeRadarPage } from '../testing/radar-fixtures';
+import { fakeRadarAccess, fakeRadarDisabledAccess, fakeRadarItem, fakeRadarItems, fakeRadarMeta, fakeRadarPage } from '../testing/radar-fixtures';
 import { radarListParams } from './radar-api';
+import { RadarAvailability } from './radar-availability';
 import { adoptEarlyRadarAccess, takeEarlyRadarAccess } from './radar-prefetch';
 import {
   RADAR_PAGE_SIZE,
@@ -277,5 +278,45 @@ describe('RadarStore', () => {
     expect(store.status()).toBe('ready');
     expect(store.items()).toHaveLength(1);
     expect(store.refreshError()?.code).toBe('NETWORK_ERROR');
+  });
+});
+
+describe('RadarStore : radar coupé (décision D3)', () => {
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('enabled: false → état « disabled », aucun GET radar, navigation sans radar', async () => {
+    const { store, ctrl } = await setup();
+    const started = store.start();
+    ctrl.expectOne(accessUrl).flush(fakeRadarDisabledAccess());
+    await started;
+    expect(store.status()).toBe('disabled');
+    expect(store.access()).toBeNull();
+    expect(TestBed.inject(RadarAvailability).open()).toBe(false);
+    await store.retry();
+    ctrl.expectNone(listUrl);
+    ctrl.expectNone(accessUrl);
+  });
+
+  it('droits anticipés coupés : connecté, aucune relecture', async () => {
+    const { store, ctrl } = await setup();
+    store.prefetchAccess();
+    ctrl.expectOne(accessUrl).flush(fakeRadarDisabledAccess());
+    await tick();
+    await store.start();
+    expect(store.status()).toBe('disabled');
+    ctrl.expectNone(accessUrl);
+  });
+
+  it('404 RADAR_DISABLED sur la liste ou au rafraîchissement : liste effacée, état « disabled »', async () => {
+    const { store, ctrl } = await setup();
+    await startPro(store, ctrl);
+    expect(TestBed.inject(RadarAvailability).open()).toBe(true);
+    const refreshed = store.refresh();
+    await tick();
+    ctrl.expectOne(listUrl).flush({ code: 'RADAR_DISABLED', message: 'Radar indisponible.' }, { status: 404, statusText: 'Not Found' });
+    await refreshed;
+    expect(store.status()).toBe('disabled');
+    expect(store.items()).toEqual([]);
+    expect(TestBed.inject(RadarAvailability).open()).toBe(false);
   });
 });
