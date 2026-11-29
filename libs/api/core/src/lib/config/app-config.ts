@@ -3,6 +3,7 @@ import * as z from 'zod';
 import {
   BOT_FREE_ALERT_DELAY_SECONDS,
   BOT_UNLINKED_ANALYSES_PER_DAY,
+  isRadarFlagOn,
   PUBLIC_PLAN_CATALOG,
   RADAR_REFRESH_MINUTES_MAX,
   RADAR_REFRESH_MINUTES_MIN,
@@ -203,7 +204,11 @@ export interface AppConfig {
    * `radar-purge`. Sources publiques sans clé (DexScreener, RugCheck), jamais Helius. Jamais déclenché par un utilisateur.
    */
   readonly radar: {
-    /** Coupe-circuit manuel : `false` → jobs non planifiés (et sans effet s'ils tournent encore), route en `paused`. */
+    /**
+     * Radar ouvert sur ce serveur (`RADAR_ENABLED=1`, décision D3). `false` → jobs non planifiés (et sans effet s'ils
+     * tournent encore), aucun appel RugCheck ni DexScreener, `GET radar` en 404 `RADAR_DISABLED`, droit `radar` retiré
+     * des droits effectifs (`planPolicyLimits`).
+     */
     readonly enabled: boolean;
     readonly discoverSeconds: number;
     readonly checkSeconds: number;
@@ -866,8 +871,9 @@ export function loadConfig(
       retentionDays: e.RETENTION_DAYS,
     },
     radar: {
-      // Désactivé par défaut en test (aucun appel externe), actif sinon.
-      enabled: parseBoolean(e.RADAR_ENABLED, e.NODE_ENV !== 'test'),
+      // Décision D3 (docs/RADAR.md §2) : seule la valeur `1` ouvre le radar (`isRadarFlagOn`). Sans valeur : coupé en
+      // production et en test (aucun appel externe), ouvert en développement.
+      enabled: e.RADAR_ENABLED === undefined ? !isProduction && e.NODE_ENV !== 'test' : isRadarFlagOn(e.RADAR_ENABLED),
       discoverSeconds: e.RADAR_DISCOVER_SECONDS,
       checkSeconds: e.RADAR_CHECK_SECONDS,
       checksPerTick: e.RADAR_CHECKS_PER_TICK,

@@ -296,6 +296,24 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ WALLET_SCAN_CACHE_TTL_NO_KEY_S: '601' })).toThrow(/WALLET_SCAN_CACHE_TTL_NO_KEY_S/);
   });
 
+  it('radar (décision D3) : coupé en production sauf RADAR_ENABLED=1 exactement', () => {
+    expect(loadConfig({ ...prodEnv }).radar.enabled).toBe(false);
+    for (const value of ['', ' ', '0', 'true', 'yes', 'on', 'TRUE', '01']) {
+      expect(loadConfig({ ...prodEnv, RADAR_ENABLED: value }).radar.enabled).toBe(false);
+    }
+    expect(loadConfig({ ...prodEnv, RADAR_ENABLED: '1' }).radar.enabled).toBe(true);
+    expect(loadConfig({ ...prodEnv, RADAR_ENABLED: ' 1 ' }).radar.enabled).toBe(true);
+  });
+
+  it('radar (décision D3) : ouvert par défaut en développement, coupé en test, valeur fournie lue strictement', () => {
+    expect(loadConfig({ NODE_ENV: 'development' }).radar.enabled).toBe(true);
+    expect(loadConfig({ NODE_ENV: 'development', RADAR_ENABLED: '' }).radar.enabled).toBe(true);
+    expect(loadConfig({ NODE_ENV: 'development', RADAR_ENABLED: '0' }).radar.enabled).toBe(false);
+    expect(loadConfig({ NODE_ENV: 'development', RADAR_ENABLED: 'true' }).radar.enabled).toBe(false);
+    expect(loadConfig({ NODE_ENV: 'test' }).radar.enabled).toBe(false);
+    expect(loadConfig({ NODE_ENV: 'test', RADAR_ENABLED: '1' }).radar.enabled).toBe(true);
+  });
+
   it('radar : défauts sûrs (désactivé en test, actif ailleurs), valeur vide = défaut', () => {
     const test = loadConfig({ NODE_ENV: 'test' }).radar;
     expect(test).toEqual({
@@ -310,8 +328,6 @@ describe('loadConfig', () => {
       rugcheckPerMinute: 6,
       retentionDays: 7,
     });
-    expect(loadConfig({ ...prodEnv }).radar.enabled).toBe(true);
-    expect(loadConfig({ ...prodEnv, RADAR_ENABLED: '0' }).radar.enabled).toBe(false);
     expect(loadConfig({ NODE_ENV: 'development' }).radar.enabled).toBe(true);
     const empty = loadConfig({ NODE_ENV: 'test', RADAR_ENABLED: '', RADAR_CHECKS_PER_TICK: ' ', RADAR_RECHECK_AFTER_MINUTES: '' }).radar;
     expect(empty).toMatchObject({ enabled: false, checksPerTick: 4, recheckAfterMinutes: [60, 360] });
@@ -419,8 +435,9 @@ describe('loadConfig — quotas du catalogue public (phase 7, §15.2)', () => {
       dailyLimitTrial: PUBLIC_PLAN_CATALOG.trial.entitlements.walletScansPerDay,
     });
     expect(config.trial.days).toBe(PUBLIC_PLAN_CATALOG.trial.days);
-    // Les droits calculés (essai, Gratuit, Pro) correspondent donc à ceux affichés par la landing.
-    const limits = planPolicyLimits(config);
+    // Les droits calculés (essai, Gratuit, Pro) correspondent donc à ceux affichés par la landing (radar ouvert :
+    // la landing construite avec RADAR_ENABLED=1 ; radar coupé, les deux retirent le radar, décision D3).
+    const limits = planPolicyLimits(loadConfig({ NODE_ENV: 'test', RADAR_ENABLED: '1' }));
     expect(limits.free).toEqual(PUBLIC_PLAN_CATALOG.free.entitlements);
     expect(limits.trial).toEqual(PUBLIC_PLAN_CATALOG.trial.entitlements);
     expect(limits.subscription).toEqual(PUBLIC_PLAN_CATALOG.pro.entitlements);

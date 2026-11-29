@@ -3,7 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { AnalysisClock, MemoryKeyValueStore, RadarBreaker } from '@raijin/api-analysis';
 import { AuthGuard, OptionalAuthGuard } from '@raijin/api-auth';
-import { RadarAccessService, RadarPlanGuard } from '@raijin/api-billing';
+import { RadarAccessService, RadarEnabledGuard, RadarPlanGuard } from '@raijin/api-billing';
 import { ApiCoreModule, ApiException, setupApp, testConfig } from '@raijin/api-core';
 import { PrismaService } from '@raijin/api-prisma';
 import { RADAR_ERROR_MESSAGES, radarAccessResponseSchema, radarListResponseSchema, type RadarListResponse } from '@raijin/shared-contracts';
@@ -83,6 +83,7 @@ async function createApp(env: Record<string, string> = {}) {
       { provide: AnalysisClock, useValue: clock },
       { provide: RadarBreaker, useValue: breaker },
       { provide: RadarAccessService, useFactory: () => new RadarAccessService(db as unknown as PrismaService, clock as never, config) },
+      RadarEnabledGuard,
       RadarPlanGuard,
       RadarThrottleGuard,
       RadarListService,
@@ -249,17 +250,32 @@ describe('GET /api/v1/radar', () => {
 });
 
 describe('GET /api/v1/radar : pause et fraîcheur', () => {
-  it('RADAR_ENABLED=0 : paused, dernières données servies, aucun prochain rafraîchissement annoncé', async () => {
+  it('radar coupé (RADAR_ENABLED=0, décision D3) : 404 RADAR_DISABLED avant la session et le plan, aucune donnée', async () => {
     const { app, db } = await createApp({ RADAR_ENABLED: '0' });
     try {
       seed(db);
       db.runs.push({ id: 'r1', job: RADAR_CHECK_JOB, status: 'SUCCESS', startedAt: at(-MINUTE), finishedAt: at(-MINUTE) });
-      const body = radarListResponseSchema.parse((await get(app, '/radar', 'pro').expect(200)).body);
-      expect(body.items).toHaveLength(6);
-      expect(body.meta).toMatchObject({ status: 'paused', nextRefreshAt: null, refreshedAt: at(-MINUTE).toISOString() });
+      const findUnique = jest.spyOn(db.user, 'findUnique');
+      for (const user of [undefined, 'free', 'unverified', 'pro', 'trial'] as const) {
+        const res = await get(app, '/radar', user).expect(404);
+        expect(res.body).toEqual({ code: 'RADAR_DISABLED', message: RADAR_ERROR_MESSAGES.RADAR_DISABLED });
+        expect(JSON.stringify(res.body)).not.toContain(mint(1));
+      }
+      // Requête invalide : toujours 404 (le drapeau passe avant la validation).
+      await get(app, '/radar?sort=liquidity', 'pro').expect(404);
+      expect(findUnique).not.toHaveBeenCalled();
     } finally {
       await app.close();
     }
+  });
+
+  it('RadarAccessService.requireAccess : radar coupé → RADAR_DISABLED même pour un Pro (défense en profondeur)', async () => {
+    const db = new RadarTestDb();
+    const service = new RadarAccessService(db as unknown as PrismaService, { now: () => NOW } as never, testConfig({ RADAR_ENABLED: '0' }));
+    expect(service.enabled).toBe(false);
+    await expect(service.requireAccess(USERS.pro.id)).rejects.toMatchObject({ code: 'RADAR_DISABLED' });
+    await expect(service.requireAccess(USERS.pro.id).catch((error: ApiException) => error.getStatus())).resolves.toBe(HttpStatus.NOT_FOUND);
+    await expect(service.isAllowed(USERS.pro.id)).resolves.toBe(false);
   });
 
   it('jamais rafraîchi ou dernier succès > 30 min : degraded ; liste vide valide', async () => {
@@ -312,7 +328,7 @@ describe('GET /api/v1/radar/access', () => {
     for (const [user, allowed] of expected) {
       const res = await get(app, '/radar/access', user).expect(200);
       expect(res.headers['cache-control']).toBe('no-store');
-      expect(radarAccessResponseSchema.parse(res.body)).toEqual({ allowed, windowHours: 24, refreshMinutes: 5 });
+      expect(radarAccessResponseSchema.parse(res.body)).toEqual({ enabled: true, allowed, windowHours: 24, refreshMinutes: 5 });
     }
   });
 
@@ -322,6 +338,22 @@ describe('GET /api/v1/radar/access', () => {
       expect((await get(app, '/radar/access', 'pro').expect(200)).body.allowed).toBe(false);
     } finally {
       db.failUsers = false;
+    }
+  });
+});
+
+describe('GET /api/v1/radar/access : radar coupé (décision D3)', () => {
+  it('enabled false et allowed false pour tous, Pro compris, sans lecture en base', async () => {
+    const { app, db } = await createApp({ RADAR_ENABLED: '0' });
+    try {
+      const findUnique = jest.spyOn(db.user, 'findUnique');
+      for (const user of [undefined, 'free', 'pro', 'trial'] as const) {
+        const res = await get(app, '/radar/access', user).expect(200);
+        expect(radarAccessResponseSchema.parse(res.body)).toEqual({ enabled: false, allowed: false, windowHours: 24, refreshMinutes: 5 });
+      }
+      expect(findUnique).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
     }
   });
 });

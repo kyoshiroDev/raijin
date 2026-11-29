@@ -64,8 +64,28 @@ disposition de tiers** : le radar n'expose que des données dérivées (verdict,
 connectés, jamais un flux brut ni une API publique. CGU RugCheck : vérifiées par ops-chrome le 2026-11-28
 (docs/OPS-LOG.md, section « 2026-11-28 — CGU RugCheck ») : conclusion **« non précisé »** (certificat de rugcheck.xyz
 expiré, API sans conditions publiées). En attendant : attribution « Données RugCheck » + lien par token sur le radar
-(`3298054`, `0fe4137`) et coupe-circuit `RADAR_ENABLED`. Décision finale (relecture des CGU quand le site répond, ou
-autorisation écrite) laissée à l'utilisateur : voir « À brancher » de docs/PROGRESS.md. Toute réponse externe reste **hostile** (ARCHITECTURE §9.8) :
+(`3298054`, `0fe4137`) et coupe-circuit `RADAR_ENABLED`. Relecture du 2026-11-29 (docs/OPS-LOG.md, section
+« 2026-11-29 — CGU RugCheck (suite) ») : pas de CGU propres à rugcheck.xyz, API commercialisée par FluxRPC dont les
+CGU n'interdisent pas l'usage commercial, intégration dans un produit explicitement proposée.
+
+**Radar coupé par défaut en production (décision D3 du relecteur, docs/REVIEW.md).** Un seul drapeau,
+`RADAR_ENABLED`, lu strictement : seule la valeur `1` ouvre le radar (`isRadarFlagOn`,
+`libs/shared/contracts/src/lib/radar/radar-flag.ts`) ; vide, `0`, `true` ou toute autre valeur le coupent. Sans
+valeur : **coupé en production** (et en test), ouvert en développement (`loadConfig`, `libs/api/core`). Radar coupé :
+- jobs `radar-discover` / `radar-check` non planifiés et sans effet s'ils tournent encore : **aucun appel** RugCheck
+  ni DexScreener (collecteur indisponible) ; la purge continue ;
+- `GET radar` → 404 `RADAR_DISABLED` (message neutre), vérifié **avant** la session et le plan (`RadarEnabledGuard`,
+  puis `RadarAccessService.requireAccess`) : aucun instantané servi, un Pro ne lit jamais « fait partie du plan Pro » ;
+- `GET radar/access` → `enabled: false`, `allowed: false` ;
+- droit `radar` retiré des droits effectifs des 4 origines (Gratuit, essai, abonnement, Pro offert) par
+  `withRadarAvailability` dans `planPolicyLimits` : `GET billing/plans` et `GET billing/subscription` le suivent ;
+  aucun prix ne change ;
+- la landing (même variable, au build) retire la ligne et la FAQ du radar.
+
+Condition d'activation de D3 (accord écrit de RugCheck **ou** CGU lues compatibles, consignés dans docs/OPS-LOG.md) :
+**remplie** d'après docs/OPS-LOG.md du 2026-11-29. L'activation reste une décision de l'utilisateur :
+`RADAR_ENABLED=1` dans `infra/.env` du VPS (API et landing), puis la variable GitHub `RAIJIN_RADAR_ENABLED=1` pour
+la landing construite en CI (docs/DEPLOY.md A17). Toute réponse externe reste **hostile** (ARCHITECTURE §9.8) :
 Zod tolérant (`lenientArray`), textes nettoyés (`sanitizeUntrustedText`), URLs reconstruites côté serveur à partir
 du mint/de la paire validés (jamais copiées d'une réponse), aucune image affichée (les champs `icon`, `header`,
 `openGraph`, `links`, `description` de DexScreener sont **ignorés**).
@@ -121,7 +141,7 @@ Aucune action utilisateur ne déclenche d'appel externe : la route ne fait que l
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `RADAR_ENABLED` | `0` en test, `1` ailleurs | Coupe-circuit manuel (route en `paused`, jobs non planifiés) |
+| `RADAR_ENABLED` | vide : coupé en production et en test, ouvert en développement ; seule `1` ouvre | Drapeau D3 (§2) : coupé → jobs non planifiés, `GET radar` 404 `RADAR_DISABLED`, droit `radar` retiré |
 | `RADAR_DISCOVER_SECONDS` | 120 | 2 appels DexScreener par passe (≈ 1/min, limite 60/min) |
 | `RADAR_CHECK_SECONDS` | 60 | Passe de contrôle |
 | `RADAR_CHECKS_PER_TICK` | 4 | RugCheck au plus 4/min pour le radar |
@@ -138,11 +158,11 @@ Volume maximal : 60 nouvelles entrées/h × 3 contrôles = 180 rapports RugCheck
 
 ## 7. Contrat d'API (`/api/v1`, contrats `radar/`)
 
-- `GET radar/access` (session facultative) → `RadarAccessResponse` { `allowed`, `windowHours`, `refreshMinutes` }.
+- `GET radar/access` (session facultative) → `RadarAccessResponse` { `enabled`, `allowed`, `windowHours`, `refreshMinutes` } (`allowed` toujours `false` si `enabled` est `false`).
 - `GET radar?cursor&limit&verdict` (session obligatoire ; `radarListQuerySchema` strict, **aucun paramètre de tri**)
   → `RadarListResponse` { `items` (≤ 50, triés `discoveredAt` desc puis `mint`), `nextCursor`, `meta` { `status`
   ok | degraded | paused, `refreshedAt`, `nextRefreshAt`, `windowHours`, `refreshMinutes`, `sources[]` } }.
-  Gratuit → 403 `RADAR_PLAN_REQUIRED`. Throttler par utilisateur (60/min) ; en-tête `Cache-Control: private, no-store` (aucune donnée Pro gardée par le navigateur ; rafraîchissement piloté par `meta.nextRefreshAt`).
+  Radar coupé → 404 `RADAR_DISABLED` (avant tout autre contrôle) ; Gratuit → 403 `RADAR_PLAN_REQUIRED`. Throttler par utilisateur (60/min) ; en-tête `Cache-Control: private, no-store` (aucune donnée Pro gardée par le navigateur ; rafraîchissement piloté par `meta.nextRefreshAt`).
 - Droits : `resolvePlanPolicy` (Pro, essai Pro actif, cadeau admin) relu à chaque requête ; aucune règle dupliquée.
 - Le radar ne consomme aucun quota d'analyse ; le clic vers `/analyse/<mint>` consomme le quota normal.
 
@@ -158,7 +178,7 @@ Volume maximal : 60 nouvelles entrées/h × 3 contrôles = 180 rapports RugCheck
    `Retry-After`), entrées marquées `pending: source_unavailable`, `meta.status: degraded`.
 4. **Plafonds** : entrées par heure, contrôles par passe, fenêtre 24 h, 3 contrôles par token au total.
 5. **Dégradé propre** : source en panne → dernier instantané servi (`degraded`), jamais d'erreur 5xx pour une
-   source externe ; Redis absent → lecture Postgres ; `RADAR_ENABLED=0` → `paused`.
+   source externe ; Redis absent → lecture Postgres ; radar coupé (`RADAR_ENABLED` différent de `1`) → 404 `RADAR_DISABLED` (§2, décision D3).
 6. **Observabilité** : `JobRun.details` { découverts, ignorés (plafond), contrôlés, en attente, codes d'erreur }, page
    Santé de l'admin (statut des jobs radar), alerte admin si aucun rafraîchissement réussi depuis 30 min.
 

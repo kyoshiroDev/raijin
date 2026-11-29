@@ -43,26 +43,33 @@ function portInUse(port: number, host: string): Promise<boolean> {
 }
 
 /**
- * Lance `dist/apps/api/main.js` (construit par `api:build`) et attend qu'il écoute. Le processus est
- * possédé par Jest (global-setup → global-teardown) : son arrêt ne dépend plus d'une tâche continue Nx
+ * Lance `dist/apps/api/main.js` (construit par `api:build`) et attend qu'il écoute. `extraEnv` complète
+ * `E2E_API_ENV` (ex. seconde instance radar coupé, `radar-disabled.e2e.spec.ts`) ; journal dans
+ * `dist/api-e2e/<logName>`. Le processus est possédé par Jest (global-setup → global-teardown) : son arrêt ne dépend plus d'une tâche continue Nx
  * (« continuous but exited with code 0 », l'arrêt propre de Nest sortant avec le code 0).
  */
-export async function startApi(workspaceRoot: string, port: number, host: string): Promise<ChildProcess> {
+export async function startApi(
+  workspaceRoot: string,
+  port: number,
+  host: string,
+  extraEnv: Readonly<Record<string, string>> = {},
+  logName = 'api.log',
+): Promise<ChildProcess> {
   if (await portInUse(port, host)) {
     throw new Error(`Le port ${port} est déjà utilisé : arrête l'API qui l'occupe avant de lancer les tests e2e.`);
   }
   const logDir = join(workspaceRoot, 'dist', 'api-e2e');
   mkdirSync(logDir, { recursive: true });
-  const log = createWriteStream(join(logDir, 'api.log'));
+  const log = createWriteStream(join(logDir, logName));
   const child = spawn(process.execPath, [join(workspaceRoot, 'dist', 'apps', 'api', 'main.js')], {
     cwd: workspaceRoot,
-    env: { ...process.env, ...E2E_API_ENV, API_PORT: String(port) },
+    env: { ...process.env, ...E2E_API_ENV, ...extraEnv, API_PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout?.pipe(log);
   child.stderr?.pipe(log);
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('L’API ne démarre pas (voir dist/api-e2e/api.log).')), START_TIMEOUT_MS);
+    const timer = setTimeout(() => reject(new Error(`L’API ne démarre pas (voir dist/api-e2e/${logName}).`)), START_TIMEOUT_MS);
     const onData = (chunk: Buffer) => {
       if (chunk.toString('utf8').includes(READY)) {
         clearTimeout(timer);
@@ -73,7 +80,7 @@ export async function startApi(workspaceRoot: string, port: number, host: string
     child.stdout?.on('data', onData);
     child.once('exit', (code) => {
       clearTimeout(timer);
-      reject(new Error(`L’API s’est arrêtée au démarrage (code ${code ?? 'signal'}, voir dist/api-e2e/api.log).`));
+      reject(new Error(`L’API s’est arrêtée au démarrage (code ${code ?? 'signal'}, voir dist/api-e2e/${logName}).`));
     });
   });
   return child;

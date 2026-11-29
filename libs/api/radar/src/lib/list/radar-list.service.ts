@@ -82,8 +82,10 @@ export class RadarListService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
+  /** Réponse de `GET radar/access` : radar coupé (`enabled: false`) → `allowed` toujours `false` (invariant du contrat). */
   access(allowed: boolean): RadarAccessResponse {
-    return radarAccessResponseSchema.parse({ allowed, windowHours: this.config.radar.windowHours, refreshMinutes: this.config.radar.refreshMinutes });
+    const { enabled, windowHours, refreshMinutes } = this.config.radar;
+    return radarAccessResponseSchema.parse({ enabled, allowed: enabled && allowed, windowHours, refreshMinutes });
   }
 
   async list(query: RadarListQuery): Promise<RadarListResponse> {
@@ -125,7 +127,8 @@ export class RadarListService {
   }
 
   /**
-   * - `paused` : `RADAR_ENABLED=0` (dernières données servies telles quelles, plus de rafraîchissement annoncé) ;
+   * - `paused` : radar coupé (`RADAR_ENABLED` différent de `1`). Défense en profondeur seulement : `GET radar` répond
+   *   alors 404 `RADAR_DISABLED` avant d'arriver ici (décision D3), aucun instantané n'est servi ;
    * - `degraded` : une source en difficulté (échecs récents ou pause du coupe-circuit), ou aucun rafraîchissement
    *   réussi depuis 30 min (ou jamais) ;
    * - `ok` sinon. `nextRefreshAt` : dernier rafraîchissement + `RADAR_REFRESH_MINUTES` (au plus tôt la prochaine passe).

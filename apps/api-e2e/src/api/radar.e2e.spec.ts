@@ -181,7 +181,7 @@ describe('Radar (e2e)', () => {
     expect(access.status).toBe(200);
     expect(access.headers['cache-control']).toBe('no-store');
     expect(radarAccessResponseSchema.safeParse(access.data).success).toBe(true);
-    expect(access.data).toMatchObject({ allowed: false });
+    expect(access.data).toMatchObject({ enabled: true, allowed: false });
     expect(Object.keys(access.data).sort()).toEqual(['allowed', 'refreshMinutes', 'windowHours']);
 
     const list = await anonymous.get('/radar');
@@ -239,7 +239,7 @@ describe('Radar (e2e)', () => {
     expect(first.headers['cache-control']).toBe('private, no-store');
     const parsed = radarListResponseSchema.safeParse(first.data);
     expect(parsed.success ? null : parsed.error.issues).toBeNull();
-    expect(['ok', 'degraded', 'paused']).toContain(first.data.meta.status);
+    expect(['ok', 'degraded']).toContain(first.data.meta.status);
 
     const all = await readAll(client);
     const mints = all.map((item) => item.mint);

@@ -8,6 +8,7 @@ import {
   type PlanSource,
   type TrialDetails,
   type TrialStatus,
+  withRadarAvailability,
 } from '@raijin/shared-contracts';
 import type { AppConfig } from '../config/app-config';
 
@@ -85,34 +86,49 @@ function freeTelegramAlertDelaySeconds(config: AppConfig): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : BOT_FREE_ALERT_DELAY_SECONDS;
 }
 
+/**
+ * Droits par origine du plan. Le radar suit le catalogue ET le drapeau du serveur (`config.radar.enabled`, décision
+ * D3) via `withRadarAvailability`, seule règle de combinaison : `GET billing/plans`, la session et les gardes suivent.
+ */
 export function planPolicyLimits(config: AppConfig): PlanPolicyLimits {
-  const subscription: Entitlements = {
-    analysesPerDay: null,
-    maxActiveWatches: config.watch.proLimit,
-    pushAlerts: true,
-    walletScansPerDay: config.wallet.dailyLimitPro,
-    alertHistoryDays: config.watch.proAlertHistoryDays,
-    radar: PUBLIC_PLAN_CATALOG.pro.entitlements.radar,
-  };
-  return {
-    anonAnalysesPerDay: config.analysis.anonDailyLimit,
-    free: {
-      analysesPerDay: config.analysis.freeDailyLimit,
-      maxActiveWatches: config.watch.freeLimit,
-      pushAlerts: false,
-      walletScansPerDay: 0,
-      alertHistoryDays: config.watch.freeAlertHistoryDays,
-      radar: PUBLIC_PLAN_CATALOG.free.entitlements.radar,
-    },
-    trial: {
-      analysesPerDay: config.analysis.trialDailyLimit,
+  const radarOpen = config.radar.enabled;
+  const subscription: Entitlements = withRadarAvailability(
+    {
+      analysesPerDay: null,
       maxActiveWatches: config.watch.proLimit,
       pushAlerts: true,
-      walletScansPerDay: config.wallet.dailyLimitTrial,
+      walletScansPerDay: config.wallet.dailyLimitPro,
       alertHistoryDays: config.watch.proAlertHistoryDays,
-      radar: PUBLIC_PLAN_CATALOG.trial.entitlements.radar,
+      radar: PUBLIC_PLAN_CATALOG.pro.entitlements.radar,
     },
+    radarOpen,
+  );
+  return {
+    anonAnalysesPerDay: config.analysis.anonDailyLimit,
+    free: withRadarAvailability(
+      {
+        analysesPerDay: config.analysis.freeDailyLimit,
+        maxActiveWatches: config.watch.freeLimit,
+        pushAlerts: false,
+        walletScansPerDay: 0,
+        alertHistoryDays: config.watch.freeAlertHistoryDays,
+        radar: PUBLIC_PLAN_CATALOG.free.entitlements.radar,
+      },
+      radarOpen,
+    ),
+    trial: withRadarAvailability(
+      {
+        analysesPerDay: config.analysis.trialDailyLimit,
+        maxActiveWatches: config.watch.proLimit,
+        pushAlerts: true,
+        walletScansPerDay: config.wallet.dailyLimitTrial,
+        alertHistoryDays: config.watch.proAlertHistoryDays,
+        radar: PUBLIC_PLAN_CATALOG.trial.entitlements.radar,
+      },
+      radarOpen,
+    ),
     subscription,
+    // Pro offert : mêmes droits que l'abonnement (drapeau du radar déjà appliqué).
     gift: subscription,
     telegramAlertDelaySeconds: { free: freeTelegramAlertDelaySeconds(config), trial: 0, subscription: 0, gift: 0 },
   };

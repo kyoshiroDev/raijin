@@ -14,7 +14,8 @@ import {
 
 const NOW = new Date('2026-11-22T10:00:00.000Z');
 const HOUR = 3_600_000;
-const limits = planPolicyLimits(testConfig());
+// Radar ouvert (`RADAR_ENABLED=1`) : droits du catalogue ; le radar coupé est couvert plus bas (décision D3).
+const limits = planPolicyLimits(testConfig({ RADAR_ENABLED: '1' }));
 
 function row(overrides: Partial<TrialRow> = {}): TrialRow {
   return {
@@ -210,6 +211,20 @@ describe('hasRadarAccess (radar v1.1, décisions O1 et O4)', () => {
 
   it('visiteur anonyme : non', () => {
     expect(hasRadarAccess(null)).toBe(false);
+  });
+
+  it('radar coupé (décision D3) : droit retiré des 4 jeux de droits, rien d’autre ne change', () => {
+    const off = planPolicyLimits(testConfig({ RADAR_ENABLED: '0' }));
+    for (const source of ['free', 'trial', 'subscription', 'gift'] as const) {
+      expect(off[source]).toEqual({ ...limits[source], radar: false });
+      expect(entitlementsSchema.parse(off[source])).toEqual(off[source]);
+    }
+    expect(off.telegramAlertDelaySeconds).toEqual(limits.telegramAlertDelaySeconds);
+    expect(hasRadarAccess(resolvePlanPolicy(row({ plan: 'PRO' }), off, NOW))).toBe(false);
+    expect(hasRadarAccess(resolvePlanPolicy(row({ trialStatus: 'ACTIVE', trialEndsAt: new Date(NOW.getTime() + HOUR) }), off, NOW))).toBe(false);
+    expect(hasRadarAccess(resolvePlanPolicy(row({ proGrantedUntil: new Date(NOW.getTime() + HOUR) }), off, NOW))).toBe(false);
+    // Sans valeur en test : coupé (défaut sûr).
+    expect(planPolicyLimits(testConfig()).subscription.radar).toBe(false);
   });
 
   it('le droit vient du catalogue public (une seule source)', () => {
