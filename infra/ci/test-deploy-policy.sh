@@ -575,7 +575,8 @@ SH
 chmod +x "$fake/docker"
 bb="$work/bb"
 mkdir -p "$bb"
-( export PATH="$fake:$PATH" GITHUB_ACTIONS=true RUNNER_TEMP="$bb" SHA="$(git rev-parse HEAD)" RADAR_ENABLED=1 RADAR_PUBLIC=0
+bb_sha="$(git rev-parse HEAD)"
+( export PATH="$fake:$PATH" GITHUB_ACTIONS=true RUNNER_TEMP="$bb" SHA="$bb_sha" RADAR_ENABLED=1 RADAR_PUBLIC=0
   "$infra/ci/build-bundle.sh" prod ) >"$work/out" 2>&1 || ko "build-bundle.sh (docker factice) en échec : $(tail -n 3 "$work/out" | tr '\n' ' ')"
 [[ "$(cat "$bb/radar-build-arg" 2>/dev/null)" == 0 ]] && ok "build-bundle : argument de build RADAR_ENABLED=0 malgré l'environnement à 1" \
   || ko "build-bundle : argument de build « $(cat "$bb/radar-build-arg" 2>/dev/null) » au lieu de 0"
