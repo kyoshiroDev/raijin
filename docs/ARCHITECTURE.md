@@ -183,7 +183,7 @@ annulation des exécutions obsolètes. E2E Playwright et Lighthouse uniquement s
 (Lighthouse aussi en lancement manuel), artefacts de captures envoyés seulement en cas d'échec.
 
 - **Job `e2e`** (PR vers `main` uniquement, après le job principal) : conteneurs de service
-  Postgres 17 (`postgres:17.12-alpine`), Redis (`redis:8.10.3-alpine`) et Mailpit
+  Postgres 17 (`postgres:17.12-alpine`), Redis (`redis:8.12.0-alpine`) et Mailpit
   (`axllent/mailpit:v1.34.0`), épinglés par tag précis **et** digest, avec healthchecks, sur les
   mêmes ports hôte que `docker-compose.dev.yml` (5433, 6380, 1026, 8026) : la configuration de
   développement de l'API et des suites s'applique sans adaptation. Variables non secrètes
