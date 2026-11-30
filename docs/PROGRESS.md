@@ -7,6 +7,8 @@
   2. Copie le token **dans ton `.env.prod` uniquement** (`TELEGRAM_BOT_TOKEN`) ; refais la même chose pour un 2e bot de dev (ex. `RaijinShieldDevBot`) dans `.env.dev`.
   3. BotFather → `/setuserpic` → envoie `libs/brand/icons/mark-512.png`.
   4. Dis « bot créé » : je génère les autres secrets du bot et je branche le bouton de la landing.
+- **PROD EN LIGNE (2026-11-30 22:23)** : `bc5c356` approuvé sur le VPS (après ajout de `RESEND_API_KEY` par l'utilisateur ; 1er essai refusé faute de cette clé). Vérifié de l'extérieur : raijinshield.com 200, www → 301, app 200, API health 200, certificats Let's Encrypt valides (prod et dev), HSTS + CSP, routes internes 404 marquées (casse comprise), webhook Stripe non signé → 400, radar coupé (404 `RADAR_DISABLED`, `radar:false` dans les plans, absent des tarifs). Banc non déployé. À régler : endpoints Stripe (voir ci-dessous), bot, B2, UptimeRobot, Sentry, Search Console, TVA, médiateur.
+- **Stripe (mails des 27-30/11)** : erreurs TLS = domaines pas encore en ligne ; certificats maintenant valides. Endpoint de **mode test** vers api.raijinshield.com à supprimer (la prod utilise les clés réelles) ; endpoint de mode test api-dev à garder avec son `whsec_` dans `/srv/raijin/dev/env/.env.api` (`STRIPE_WEBHOOK_SECRET`) ; endpoint du **mode réel** vers api.raijinshield.com avec son secret dans la prod.
 - **Dev en ligne et correctif Traefik v2.11 (2026-11-29/30)** : le Traefik partagé du VPS est en v2.11 (PathRegexp non pris en charge) → routeurs `-internal-deny-v2`, marqueur `X-Raijin-Refus`, politique durcie, `release.sh` exige le 404 marqué sur une vraie route du bot, CI images en matrice Traefik v3.6 + v2.11 (verte, run sur `de6db0d`). Dev déployé (`cee7f09`) : API 200, site et landing 401, routes internes 404. Audit (I1, M1-M3) puis réaudit : aucun critique ni important. Mineurs reportés : m1 doc %2F (v2.11 décode, v3.6 non), m2 `deploy_policy.py` redéfinition du middleware de refus, m3 filtrage de `TRAEFIK_IMAGE` dans vps-setup.sh, m4 `pnpm audit` 3 modérées transitives de dev. **Prod** : PR #6 fusionnée (`3520bd0`, déposée sur le VPS mais à NE PAS approuver : routeurs v3 seulement) ; nouvelle PR dev → main avec le correctif, puis réinstallation des scripts figés (`vps-install.sh`), puis `raijin-approve` par l'utilisateur.
 - **VPS installé (2026-11-29)** : `vps-install.sh --check` → 75 éléments en place, 0 reste (deploy-dev/deploy-prod, scripts figés identiques, secrets générés sur le VPS, Traefik `websecure`/`letsencrypt` sur `mtc_network` (option B, Traefik non modifié), AllowUsers dans `sshd_config.d/10-allowusers.conf`, `git ls-remote` OK) ; secrets et variable GitHub `DEPLOY_SSH_KEY_DEV`, `DEPOT_SSH_KEY_PROD`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`, deploy key en lecture seule, workflows en lecture seule. Reste : `DEPLOY_DEV_AUTO=1` (accord de l'utilisateur), puis fusion PR #6 et réinstallation des scripts depuis main (C8).
 - ~~Docker local bloqué~~ : réglé (2026-11-28, Docker Desktop redémarré).
@@ -16,7 +18,7 @@
 
 - ~~`.env.example`~~ : fait (créé par toi, commité `2289dc9`).
 
-## Statut : v1.0 dans main (PR #1) ; v1.1 (radar + bot) VALIDÉE (tour 6), PR #6 prête à fusionner par l'utilisateur ; mise en ligne en attente de ses actions
+## Statut : v1.1.1 dans main (PR #6 et #9) ; dev et PROD EN LIGNE depuis le 2026-11-30
 
 ## Compréhension et plan (10 lignes)
 1. Raijin Shield : SaaS anti-rug pour memecoins Solana ; on colle un mint, on obtient Sain / Prudence / Danger, sourcé et déterministe.
