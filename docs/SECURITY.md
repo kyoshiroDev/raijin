@@ -345,8 +345,11 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
     `Authorization: Bearer <BOT_SERVICE_TOKEN>` comparé à temps constant (404 si le jeton n'est pas configuré, 401 sans
     jeton ou avec un faux, 429 après 20 échecs par minute et par IP, 403 si un en-tête de proxy est présent), et Traefik
     ne sert jamais ces chemins (routeurs `internal-deny` à priorité 900, regex insensible à la casse
-    `(?i)^/api/v1/internal/`, réécriture vers une route inexistante → 404 ; contrôlé par `infra/ci/check-stack.sh`,
-    casse comprise). Un conteneur du dev (option B) qui appelle directement la prod sur ce préfixe n'a pas le jeton de
+    `(?i)^/api/v1/internal/` pour Traefik v3, doublés des routeurs `internal-deny-v2`
+    ``PathPrefix(`/{p:(?i:api/v1/internal/)}`)`` pour Traefik v2.11, celui du VPS, docs/DEPLOY.md C8 ; réécriture vers
+    une route inexistante → 404 marqué `X-Raijin-Refus: internal` ; formes insensibles à la casse réservées par la porte à
+    ces routeurs, réécriture en premier middleware ; contrôlé par `infra/ci/check-stack.sh` sous les deux versions, avec
+    un jeton de service factice défini, casse, `%69`, `%2F`, `//` et `/../` compris). Un conteneur du dev (option B) qui appelle directement la prod sur ce préfixe n'a pas le jeton de
     la prod (valeurs distinctes par environnement) : 401/404 (`infra/ci/check-stack-dev.sh`). Toute nouvelle route
     sous ce préfixe doit porter ce garde ; sans en-tête valide, `X-Forwarded-*`, `X-Real-IP` et `Forwarded` sont supprimés, donc **`trust proxy` ne
     s'applique qu'aux requêtes venues de Traefik** (rate limiting, verrouillage, plafond de l'espace admin, empreinte

@@ -102,9 +102,14 @@ MAX_SHM = 256 * 1024 ** 2
 # environnement) : refusées avant tout rendu.
 COMPOSE_FILES = ('docker-compose.yml', 'docker-compose.env-dev.yml')
 FILE_KEYS = ('include', 'extends', 'label_file', 'env_file')
-# Chemins : Path/PathPrefix littéraux, ou PathRegexp limité à un préfixe littéral insensible à la casse
-# (`(?i)^/chemin/`, minuscules, sans aucun autre métacaractère : équivaut à un PathPrefix sans casse, routeurs de refus).
-RULE_RE = re.compile(r'^Host\(`([a-z0-9.-]+)`\)((?:\s*&&\s*(?:(?:Path|PathPrefix)\(`/[A-Za-z0-9_./-]*`\)|PathRegexp\(`\(\?i\)\^/[a-z0-9_/-]*`\)))*)$')
+# Chemins : Path/PathPrefix littéraux, ou préfixe littéral insensible à la casse (routeurs de refus) sous deux formes :
+# - Traefik v3 : PathRegexp(`(?i)^/chemin/`), minuscules, sans aucun autre métacaractère ;
+# - Traefik v2.11 (Traefik partagé du VPS, sans PathRegexp) : PathPrefix(`/{p:(?i:chemin/)}`), regexp nommée « p »
+#   seule, minuscules, sans autre métacaractère ni groupe (inerte en v3, où PathPrefix est littéral).
+# Équivalent d'un PathPrefix sans casse dans les deux cas.
+RULE_RE = re.compile(r'^Host\(`([a-z0-9.-]+)`\)((?:\s*&&\s*(?:(?:Path|PathPrefix)\(`/[A-Za-z0-9_./-]*`\)|PathRegexp\(`\(\?i\)\^/[a-z0-9_/-]*`\)|PathPrefix\(`/\{p:\(\?i:[a-z0-9_-][a-z0-9_/-]*\)\}`\)))*)$')
+# Middleware de refus des routes internes : réécriture vers une route inexistante de l'API (404), rien d'autre.
+DENY_MIDDLEWARE = {'replacepathregex.regex': '^.*', 'replacepathregex.replacement': '/api/v1/internal-refuse'}
 DEV_HOST_RE = re.compile(r'^(dev|[a-z0-9-]+-dev)\.[a-z0-9.-]+$')
 # RAIJIN_DEV_EDGE (docs/DEPLOY.md C2) : option B (défaut) ou option A.
 DEV_EDGES = ('traefik-shared', 'dedicated')
@@ -590,9 +595,11 @@ def check_labels(svc, labels, a):
             elif rest == 'rule':
                 rm = RULE_RE.fullmatch(v)
                 if not rm:
-                    fail(f'{svc} : règle du routeur {obj} refusée (forme stricte Host(`nom`) [&& Path|PathPrefix(`/…`) | PathRegexp(`(?i)^/…`)]…, sans || ni !)')
+                    fail(f'{svc} : règle du routeur {obj} refusée (forme stricte Host(`nom`) [&& Path|PathPrefix(`/…`) | PathRegexp(`(?i)^/…`) | PathPrefix(`/{{p:(?i:…)}}`)]…, sans || ni !)')
                 elif rm.group(1) not in a.hosts:
                     fail(f'{svc} : routeur {obj} : nom de domaine hors de l\'environnement')
+                if rm and '(?i' in v:
+                    a.ci_routers.add((svc, obj))
             elif rest == 'priority':
                 if not re.fullmatch(r'\d{1,4}', v) or int(v) > MAX_PRIORITY:
                     fail(f'{svc} : routeur {obj} : priority entière ≤ {MAX_PRIORITY} exigée')
@@ -616,6 +623,8 @@ def check_labels(svc, labels, a):
                         fail(f'{svc} : routeur {obj} : middleware refusé (autre fournisseur ou autre projet)')
         elif kind == 'middlewares':
             mtype, _, opt = rest.partition('.')
+            if obj == f'{a.name}-internal-deny':
+                a.deny_mw[rest] = v
             allowed = MIDDLEWARE_OPTIONS.get(mtype)
             if allowed is None:
                 fail(f'{svc} : middleware {obj} : type {mtype[:40]} refusé')
@@ -662,6 +671,7 @@ def cmd_compose(argv):
     p.add_argument('--traefik-network', default='')
     a = p.parse_args(argv)
     a.edge_mws, a.edge_routers, a.edge_env = set(), {}, {}
+    a.ci_routers, a.deny_mw = set(), {}
     a.root = os.path.realpath(a.root)
     a.hosts = {h.strip().lower() for h in a.hosts.split(',') if h.strip()}
     name = a.name
@@ -814,6 +824,19 @@ def cmd_compose(argv):
         if name == 'raijin-dev' and secret:
             fail(f'{svc} : EDGE_SHARED_SECRET interdit dans le dev (secret de la prod, docs/SECURITY.md §17)')
         a.edge_env[svc] = bool(EDGE_SECRET_RE.fullmatch(secret))
+    # Préfixes insensibles à la casse (PathRegexp v3, PathPrefix à regexp nommée v2.11) : réservés aux routeurs de refus
+    # des routes internes (nom en -internal-deny ou -internal-deny-v2), dont le premier middleware est la réécriture
+    # <nom>-internal-deny vers /api/v1/internal-refuse (docs/DEPLOY.md C8, docs/SECURITY.md §17).
+    deny_ok = a.deny_mw == DENY_MIDDLEWARE
+    for (svc, router) in sorted(a.ci_routers):
+        if not (router.endswith('-internal-deny') or router.endswith('-internal-deny-v2')):
+            fail(f'{svc} : routeur {router} : préfixe insensible à la casse réservé aux routeurs -internal-deny(-v2)')
+            continue
+        mws = a.edge_routers.get((svc, router), {}).get('mws', [])
+        if not mws or mws[0] != f'{name}-internal-deny':
+            fail(f'{svc} : routeur {router} : premier middleware {name}-internal-deny exigé')
+        elif not deny_ok:
+            fail(f'{svc} : middleware {name}-internal-deny : réécriture ^.* → /api/v1/internal-refuse exigée, sans autre option')
     if name == 'raijin':
         targets = {f'{name}-{t}' for t in EDGE_TARGETS}
         for (svc, router), r in sorted(a.edge_routers.items()):

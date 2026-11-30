@@ -656,7 +656,7 @@ jobs:
           if-no-files-found: ignore
 
   images:
-    name: images Docker de production (PR vers main ou lancement manuel)
+    name: images Docker de production, Traefik ${{ matrix.traefik.version }} (PR vers main ou lancement manuel)
     # Construit les images de infra/docker/Dockerfile (docker compose build) SANS les pousser, teste sauvegarde et
     # restauration (infra/ci/test-restore.sh), démarre la pile par infra/deploy.sh --skip-build derrière un Traefik factice (réseau traefik-ci,
     # certificat par défaut, certresolver inexistant), puis vérifie healthchecks, routage, règles nginx et en-têtes
@@ -674,8 +674,19 @@ jobs:
     needs: verifier
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    # Deux Traefik factices : v3.6 et v2.11, celle du Traefik partagé du VPS. Une règle ou une option propre à v3
+    # (ex. PathRegexp, inconnue de v2.11) fait échouer la pile v2.11 au lieu de passer inaperçue jusqu'au VPS.
+    strategy:
+      fail-fast: false
+      matrix:
+        traefik:
+          - version: v3.6
+            image: traefik:v3.6@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
+          - version: v2.11
+            image: traefik:v2.11@sha256:0fd3d6997038331779393a8ca68cd9e7977a7808ae58978608e1be9870b83bf1
     env:
       TRAEFIK_CI_PORT: '8443'
+      TRAEFIK_CI_IMAGE: ${{ matrix.traefik.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -727,7 +738,7 @@ jobs:
           docker network create traefik-ci
           docker run -d --name traefik-ci --network traefik-ci -p "127.0.0.1:${TRAEFIK_CI_PORT}:443" \
             -v /var/run/docker.sock:/var/run/docker.sock:ro \
-            traefik:v3.6@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d \
+            "$TRAEFIK_CI_IMAGE" \
             --providers.docker=true --providers.docker.exposedbydefault=false --providers.docker.network=traefik-ci \
             --entrypoints.websecure.address=:443 --log.level=WARN
 

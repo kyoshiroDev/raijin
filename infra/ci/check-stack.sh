@@ -50,11 +50,12 @@ common=('strict-transport-security: max-age=63072000; includeSubDomains; preload
   'x-frame-options: DENY' '!^server:')
 
 echo "== Landing"
+# Encodage selon le Traefik : v2.11 → zstd (gzhttp de klauspost, zstd par défaut), v3.6 → gzip ; br admis pour v3.
 check raijinshield.com / 200 "${common[@]}" \
   "content-security-policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self';" \
   "form-action 'self' https://app.raijinshield.com" 'referrer-policy: strict-origin-when-cross-origin' \
   'permissions-policy: camera=\(\)' 'cross-origin-opener-policy: same-origin' 'cache-control: public, max-age=0' \
-  'content-encoding: gzip'
+  'content-encoding: (gzip|br|zstd)'
 check raijinshield.com /tarifs 200 'content-type: text/html'
 check raijinshield.com '/tarifs.html?utm_source=ci' 301 'location: /tarifs\?utm_source=ci'
 check raijinshield.com /tarifs/ 301 'location: /tarifs$'
@@ -96,13 +97,56 @@ if grep -q '"enabled":false' "$tmp/body" && grep -q '"allowed":false' "$tmp/body
 check raijinshield.com /tarifs 200
 if grep -qi 'radar' "$tmp/body"; then ko "landing /tarifs : le radar est mentionné alors qu'il est coupé"; else ok "landing /tarifs sans radar"; fi
 # Routes de service du bot (/api/v1/internal/*) : jamais servies par Traefik, sur les deux noms, quelles que soient la
-# casse et la méthode, jeton de service compris (routeur de refus → 404 d'une route inexistante de l'API).
+# casse, l'encodage et la méthode, jeton de service compris. Chemins visés : des routes qui EXISTENT
+# (GET accounts/:id/watches, POST scans) ; une route inexistante (ex. GET internal/bot/links : seuls POST links et
+# DELETE links/:id existent) répondrait 404 « route inconnue » avant tout garde et ne prouverait rien.
+# BOT_SERVICE_TOKEN est défini (infra/ci/fake-env.sh) : une requête qui passerait Traefik recevrait 401/403 du garde,
+# jamais 404. Preuve exigée : 404 portant le marqueur X-Raijin-Refus du routeur de refus (-internal-deny en v3,
+# -internal-deny-v2 en v2.11), ou 400 de Traefik lui-même (chemin rejeté, réponse non JSON).
+bot_route=/api/v1/internal/bot/accounts/1/watches
+# Témoin d'abord : garde de l'API actif (jeton défini), en direct dans le conteneur, sans jeton → 401 sur cette route.
+code="$(docker exec raijin-api node -e "fetch('http://127.0.0.1:3000$bot_route',{signal:AbortSignal.timeout(4000)}).then(r=>{console.log(r.status)},()=>console.log(0))" 2>/dev/null || echo 0)"
+guard_ok=0
+if [[ "$code" == 401 ]]; then
+  guard_ok=1; ok "raijin-api $bot_route en direct sans jeton : 401 (jeton de service défini, garde actif)"
+else
+  ko "raijin-api $bot_route en direct sans jeton : $code au lieu de 401 (jeton de service absent ou route renommée : les 404 ci-dessous ne prouveraient rien)"
+fi
+# deny_check <hôte> <chemin brut> [options curl…] : chemin envoyé tel quel (--path-as-is, aucun nettoyage par curl).
+# ENCODED_SLASH=1 (seule variante /api%2Fv1/…) : Traefik v3.6 laisse passer %2F sans le décoder, donc aucun routeur
+# /api/v1/internal/ ne s'applique. Ce n'est pas une exposition si le chemin n'atteint AUCUNE route interne, prouvé
+# positivement : sur api., 404 JSON NOT_FOUND de l'API alors que le garde (témoin 401 ci-dessus) aurait répondu 401 ;
+# sur app., 200 text/html non JSON (index de l'app). Tout 401/403 ou JSON de route du bot reste un échec.
+deny_check() {
+  local host="$1" path="$2" code
+  shift 2
+  code="$(curl -sk --path-as-is --max-time 30 --resolve "$host:$PORT:127.0.0.1" "$@" \
+    -o "$tmp/body" -D "$tmp/headers" -w '%{http_code}' "https://$host:$PORT$path" || echo 000)"
+  tr -d '\r' <"$tmp/headers" >"$tmp/h"
+  if [[ "$code" == 404 ]] && grep -qiE '^x-raijin-refus: internal$' "$tmp/h"; then
+    ok "$host$path → 404 du routeur de refus (marqué)"
+  elif [[ "$code" == 400 ]] && ! grep -qiE '^content-type: application/json' "$tmp/h"; then
+    ok "$host$path → 400 de Traefik (chemin rejeté avant tout routeur)"
+  elif [[ "${ENCODED_SLASH:-0}" == 1 && "$host" == api.* && "$code" == 404 && "$guard_ok" == 1 ]] \
+    && grep -qiE '^content-type: application/json' "$tmp/h" && grep -q '"code":"NOT_FOUND"' "$tmp/body"; then
+    ok "$host$path → 404 NOT_FOUND de l'API (%2F non décodé : aucune route interne atteinte, le garde aurait répondu 401)"
+  elif [[ "${ENCODED_SLASH:-0}" == 1 && "$host" == app.* && "$code" == 200 ]] \
+    && grep -qiE '^content-type: text/html' "$tmp/h" && ! grep -qiE '^content-type: application/json' "$tmp/h" \
+    && ! head -c 1 "$tmp/body" | grep -q '[{[]'; then
+    ok "$host$path → 200 text/html de l'app (%2F non décodé : index servi, aucune route interne atteinte)"
+  else
+    ko "$host$path : $code sans refus de Traefik (marqueur X-Raijin-Refus absent ; corps : $(head -c 120 "$tmp/body" | tr -c '[:print:]' ' '))"
+  fi
+}
 for host in api.raijinshield.com app.raijinshield.com; do
-  check "$host" /api/v1/internal/bot/links 404
-  # Casse : Express route sans casse, le routeur de refus aussi (PathRegexp `(?i)^/api/v1/internal/`).
-  check "$host" /api/v1/INTERNAL/bot/links 404
-  check "$host" /API/V1/Internal/Bot/links 404
-  METHOD=POST HDR='Authorization: Bearer jeton-factice-ci-0123456789abcdef0123456789' check "$host" /api/v1/internal/bot/scans 404
+  for path in /api/v1/internal/bot/accounts/1/watches /api/v1/INTERNAL/bot/accounts/1/watches \
+    /API/V1/Internal/Bot/accounts/1/watches /API/V1/INTERNAL/BOT/ACCOUNTS/1/WATCHES /api/v1/%69nternal/bot/accounts/1/watches \
+    //api/v1/internal/bot/accounts/1/watches /api/v1//internal/bot/accounts/1/watches /api/v1/x/../internal/bot/accounts/1/watches; do
+    deny_check "$host" "$path"
+  done
+  ENCODED_SLASH=1 deny_check "$host" /api%2Fv1/internal/bot/accounts/1/watches
+  deny_check "$host" /api/v1/internal/bot/scans -X POST -H 'Content-Type: application/json' --data '{}' \
+    -H 'Authorization: Bearer jeton-factice-ci-0123456789abcdef0123456789'
 done
 
 echo "== Redis (ACL par application)"

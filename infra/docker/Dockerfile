@@ -21,7 +21,7 @@
 # .github/dependabot.yml) puisse proposer leurs mises à jour.
 
 # ---------------------------------------------------------------------------------------------------
-FROM node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8 AS base
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     CI=true \
@@ -103,7 +103,7 @@ RUN --mount=type=cache,id=raijin-pnpm-store,target=/pnpm/store \
  && rm -f main.js cli.js
 
 # ---------------------------------------------------------------------------------------------------
-FROM node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8 AS api
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS api
 ENV NODE_ENV=production \
     API_PORT=3000 \
     WEB_INDEX_HTML_PATH=/app/web/index.html
@@ -137,7 +137,7 @@ RUN node -e "const p=require('/tmp/root-package.json');const v=(p.devDependencie
  && ls node_modules/@prisma/engines | grep -q '^schema-engine-' \
  && npm cache clean --force
 
-FROM node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8 AS migrate-runtime
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS migrate-runtime
 ENV NODE_ENV=production \
     CHECKPOINT_DISABLE=1 \
     PRISMA_HIDE_UPDATE_MESSAGE=1 \
@@ -164,7 +164,7 @@ USER node
 CMD ["/app/node_modules/.bin/prisma", "migrate", "deploy"]
 
 # ---------------------------------------------------------------------------------------------------
-FROM nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de AS nginx-base
+FROM nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae AS nginx-base
 # Configuration principale non root (pid et fichiers temporaires dans /tmp, port 8080, pas de version).
 COPY infra/nginx/nginx.conf /etc/nginx/nginx.conf
 RUN rm -f /etc/nginx/conf.d/default.conf
@@ -210,7 +210,7 @@ RUN --mount=type=cache,id=raijin-pnpm-store,target=/pnpm/store \
  && node /usr/local/bin/check-externals.cjs /app/dist/apps/raijin-banc-de-test-api $(ls ./*.js | sed 's|^\./||') \
  && rm -f ./*.js
 
-FROM node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8 AS bench-api
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS bench-api
 ENV NODE_ENV=production \
     API_PORT=3000
 WORKDIR /app
@@ -246,7 +246,7 @@ RUN --mount=type=cache,id=raijin-pnpm-store,target=/pnpm/store \
  && node /usr/local/bin/check-externals.cjs /app/dist/apps/bot main.js \
  && rm -f main.js
 
-FROM node:24.14.0-bookworm-slim@sha256:d8e448a56fc63242f70026718378bd4b00f8c82e78d20eefb199224a4d8e33d8 AS bot
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS bot
 ENV NODE_ENV=production \
     BOT_PORT=3300
 WORKDIR /app
