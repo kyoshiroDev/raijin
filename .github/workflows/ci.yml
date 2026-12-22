@@ -353,111 +353,6 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
-  # e2e du banc (phase 8 bis) : job à part, mêmes déclencheurs que `e2e`, sans toucher aux 5 lots de Raijin.
-  # API du banc compilée sur une base jetable raijin_bench_e2e (migrations du banc), front de production servi
-  # localement, propriétaire créé par la CLI réelle puis supprimé, aucun appel réseau sortant (block-network.cjs),
-  # Redis inutile (jobs coupés, compteurs en mémoire). Identifiants factices, non secrets.
-  e2e-banc:
-    name: e2e banc (PR vers main ou lancement manuel)
-    if: >-
-      !cancelled() && (
-        (github.event_name == 'workflow_dispatch' && inputs.suite == 'e2e') ||
-        (github.event_name == 'pull_request' && github.base_ref == 'main' && needs.verifier.result == 'success')
-      )
-    needs: verifier
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
-        env:
-          POSTGRES_USER: raijin
-          POSTGRES_PASSWORD: changeme-factice
-          POSTGRES_DB: raijin_bench_e2e
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U raijin -d raijin_bench_e2e"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-    env:
-      BENCH_DATABASE_URL: postgresql://raijin:changeme-factice@localhost:5433/raijin_bench_e2e?schema=public
-      BENCH_E2E_DATABASE_URL: postgresql://raijin:changeme-factice@localhost:5433/raijin_bench_e2e?schema=public
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: tree:0
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
-
-      - name: Suite e2e du banc affectée
-        id: affected
-        run: |
-          projects="$(pnpm -s nx show projects --affected -t e2e --json)"
-          run=false
-          if grep -q '"raijin-banc-de-test-e2e"' <<<"$projects"; then run=true; fi
-          echo "e2e du banc à lancer : $run"
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Nx
-        if: steps.affected.outputs.run == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .nx/cache
-          key: nx-e2e-banc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: |
-            nx-e2e-banc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
-
-      - name: Version de Playwright
-        if: steps.affected.outputs.run == 'true'
-        id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache des navigateurs Playwright
-        if: steps.affected.outputs.run == 'true'
-        id: playwright-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-
-      - name: Chromium (téléchargement + dépendances système)
-        if: steps.affected.outputs.run == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Chromium (dépendances système seules, navigateur en cache)
-        if: steps.affected.outputs.run == 'true' && steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps chromium
-
-      - name: Migrations du banc (raijin_bench_e2e)
-        if: steps.affected.outputs.run == 'true'
-        run: pnpm nx run bench-prisma:migrate-deploy
-
-      # Les builds raijin-banc-de-test-api et raijin-banc-de-test sont des dépendances Nx de la cible e2e.
-      - name: e2e du banc
-        if: steps.affected.outputs.run == 'true'
-        run: pnpm nx run raijin-banc-de-test-e2e:e2e --parallel=2
-
-      - name: Rapport Playwright du banc (uniquement en cas d'échec)
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-banc-rapport
-          path: dist/.playwright/apps/raijin-banc-de-test-e2e/playwright-report/**
-          retention-days: 7
-          if-no-files-found: ignore
-
   e2e-rapport:
     name: Rapport e2e fusionné (uniquement en cas d'échec)
     needs: e2e
@@ -660,8 +555,7 @@ jobs:
     # Construit les images de infra/docker/Dockerfile (docker compose build) SANS les pousser, teste sauvegarde et
     # restauration (infra/ci/test-restore.sh), démarre la pile par infra/deploy.sh --skip-build derrière un Traefik factice (réseau traefik-ci,
     # certificat par défaut, certresolver inexistant), puis vérifie healthchecks, routage, règles nginx et en-têtes
-    # (infra/ci/check-stack.sh, ACL Redis comprise). Avec le banc (apps/raijin-banc-de-test-api présent) : images
-    # bench-api, bench-web et bench-migrate, démarrage par deploy.sh --bench et contrôles du banc. Avec le bot (apps/bot) :
+    # (infra/ci/check-stack.sh, ACL Redis comprise). Avec le bot (apps/bot) :
     # image bot, démarrage par deploy.sh --bot en mode désactivé (aucun token), webhook 401 et routes internes 404 par le
     # Traefik factice, puis application complète hors réseau (infra/ci/check-bot-offline.sh). Puis environnement
     # dev côte à côte, livré par infra/deploy-gate.sh (infra/ci/test-dev-env.sh, check-stack-dev.sh). Trivy en
@@ -697,12 +591,6 @@ jobs:
         id: targets
         run: |
           list="raijin-api raijin-web raijin-landing raijin-migrate"
-          bench=0
-          # Banc (profil bench, phase 8 bis) : API, front et migrations de raijin_bench, dès que son API existe.
-          if [ -d apps/raijin-banc-de-test-api ]; then
-            list="$list raijin-bench-api raijin-bench-web raijin-bench-migrate"
-            bench=1
-          fi
           bot=0
           # Bot Telegram (profil bot) : image et service raijin-bot, dès que l'app existe.
           if [ -d apps/bot ]; then
@@ -710,7 +598,6 @@ jobs:
             bot=1
           fi
           echo "list=$list" >> "$GITHUB_OUTPUT"
-          echo "bench=$bench" >> "$GITHUB_OUTPUT"
           echo "bot=$bot" >> "$GITHUB_OUTPUT"
           echo "Services : $list"
 
@@ -724,14 +611,11 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           docker compose --project-name raijin --env-file infra/.env -f infra/docker-compose.yml \
-            --profile tools --profile bench --profile bot build $TARGETS
+            --profile tools --profile bot build $TARGETS
           docker images 'raijin/*'
 
       - name: Test sauvegarde / restauration (Postgres jetable)
         run: infra/ci/test-restore.sh
-
-      - name: Test bench-migrate (2 Postgres jetables, faux Supabase, jamais Supabase réel)
-        run: infra/ci/test-bench-migrate.sh
 
       - name: Traefik factice
         run: |
@@ -742,20 +626,16 @@ jobs:
             --providers.docker=true --providers.docker.exposedbydefault=false --providers.docker.network=traefik-ci \
             --entrypoints.websecure.address=:443 --log.level=WARN
 
-      # Avec le banc : migrations raijin_bench (raijin-bench-migrate, utilisateur raijin_bench) et démarrage du profil bench.
       - name: Démarrage par infra/deploy.sh (sans build ni contrôle extérieur)
         env:
-          BENCH: ${{ steps.targets.outputs.bench }}
           BOT: ${{ steps.targets.outputs.bot }}
         run: |
           opts=(--skip-build --yes --no-external-check)
-          [ "$BENCH" = 1 ] && opts+=(--bench)
           [ "$BOT" = 1 ] && opts+=(--bot)
           infra/deploy.sh "${opts[@]}"
 
-      # Inclut l'ACL Redis par application et, avec le banc : basicAuth (401), 401 applicatif, noindex, robots.txt,
-      # routage /api/ → raijin-bench-api, routeur SSE sans compression.
-      - name: Contrôles (healthchecks, routage, nginx, en-têtes, ACL Redis, banc, bot)
+      # Inclut l'ACL Redis par application.
+      - name: Contrôles (healthchecks, routage, nginx, en-têtes, ACL Redis, bot)
         run: |
           sleep 5
           infra/ci/check-stack.sh
@@ -784,7 +664,7 @@ jobs:
         run: |
           {
             echo "### Trivy (rapport, non bloquant)"
-            for img in raijin/api:latest raijin/web:latest raijin/landing:latest raijin/bench-api:latest raijin/bench-web:latest raijin/bot:latest; do
+            for img in raijin/api:latest raijin/web:latest raijin/landing:latest raijin/bot:latest; do
               docker image inspect "$img" >/dev/null 2>&1 || continue
               echo ""
               echo "#### $img"
@@ -800,10 +680,10 @@ jobs:
       - name: Journaux de la pile (en cas d'échec)
         if: failure()
         run: |
-          docker compose --project-name raijin --env-file infra/.env -f infra/docker-compose.yml --profile bench --profile bot ps -a || true
+          docker compose --project-name raijin --env-file infra/.env -f infra/docker-compose.yml --profile bot ps -a || true
           docker ps -a --filter name=raijin-dev- || true
           cat "$RUNNER_TEMP"/raijin-deploy/dev/logs/*.log 2>/dev/null | tail -n 200 || true
-          for c in raijin-api raijin-web raijin-landing raijin-bench-api raijin-bench-web raijin-bot raijin-postgres raijin-redis \
+          for c in raijin-api raijin-web raijin-landing raijin-bot raijin-postgres raijin-redis \
                    raijin-dev-api raijin-dev-web raijin-dev-landing raijin-dev-mailpit raijin-dev-bot raijin-dev-postgres raijin-dev-redis traefik-ci; do
             echo "::group::$c"; docker logs --tail 150 "$c" 2>&1 || true; echo "::endgroup::"
           done

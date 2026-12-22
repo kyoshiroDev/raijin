@@ -37,14 +37,10 @@ Ne pas relancer de recherche de paramètres sur ces données. Toute nouvelle id�
 
 « Autres DEX » dans l'écran Signaux (97,6 % de ×2) : essentiellement FluxBeam (682 détections). Aucune ne passe le filtre ci-dessus.
 
-## Arrêter l'ancien scanner (action de l'utilisateur)
-Supabase, projet « Raijin » (`jntknbxdpetvcmoejncm`), SQL Editor. Coupe collecte, alertes, portefeuilles, laboratoire et
-purges ; aucune donnée n'est supprimée.
-```sql
-select cron.alter_job(job_id := jobid, active := false) from cron.job where jobname like 'raijin-%';
-select jobname, active from cron.job order by jobname; -- tout doit être à false
-```
-Retour arrière : la même commande avec `active := true`.
+## Ancien scanner : arrêté et supprimé (2026-12-22)
+À la demande de l'utilisateur, sur le projet Supabase « Raijin » (`jntknbxdpetvcmoejncm`) : les 10 tâches `raijin-%` sont
+désactivées (`cron.alter_job`, purges comprises) et les 7 Edge Functions supprimées. **La base est conservée** : ne pas supprimer
+ce projet. Le dossier `raijin-old` est supprimé et `raijin.vercel.app` ne répond plus. Code : `legacy/`.
 
 ## Ce que ces données peuvent apporter à Raijin Shield (à étudier)
 Beaucoup de ces tokens ont une liquidité élevée et un faible coût de revente au moment du scan, puis meurent. À mesurer : le verdict

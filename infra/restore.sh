@@ -7,7 +7,7 @@
 #       supprimée ; --keep pour la garder), contrôle le contenu (tables, migrations Prisma, comptes) et
 #       affiche un résumé. Ne touche à aucune autre base. À faire chaque mois (docs/DEPLOY.md A10).
 #
-#   infra/restore.sh --into raijin|raijin_bench FICHIER.dump
+#   infra/restore.sh --into raijin FICHIER.dump
 #       Restauration RÉELLE, après confirmation tapée au clavier. Sans rien supprimer :
 #         1. contrôle du fichier (sha256 s'il existe, pg_restore --list) ;
 #         2. arrêt de l'API concernée (docker compose stop, jamais down) ;
@@ -48,8 +48,6 @@ done
 [[ -r "$file" ]] || die "fichier illisible : $file"
 require_cmd docker
 require_pg_container
-
-owner_of() { case "$1" in raijin) echo raijin ;; raijin_bench) echo raijin_bench ;; *) return 1 ;; esac; }
 
 verify_file() {
   if [[ -r "$file.sha256" ]]; then
@@ -113,9 +111,9 @@ fi
 # ---------------------------------------------------------------------------------------------------
 # Restauration réelle
 # ---------------------------------------------------------------------------------------------------
-owner="$(owner_of "$target")" || die "--into accepte seulement raijin ou raijin_bench."
+[[ "$target" == raijin ]] || die "--into accepte seulement raijin."
+owner=raijin
 service=raijin-api
-[[ "$target" == raijin_bench ]] && service=raijin-bench-api
 stamp="$(date -u '+%Y%m%d%H%M%S')"
 # Tests seulement (infra/ci/test-restore.sh) : suffixe imposé pour provoquer un renommage refusé.
 if [[ -n "${RAIJIN_RESTORE_STAMP:-}" ]]; then

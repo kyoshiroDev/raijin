@@ -6,7 +6,7 @@
 //   --check        n'écrit rien : affiche seulement les variables obligatoires encore vides (noms seulement)
 //   --example      régénère aussi .env.example depuis le modèle (valeurs factices)
 //   --split <dir>  (utilisé par infra/vps-install.sh) découpe .env.dev / .env.prod en fichiers du serveur :
-//                  <dir>/dev/.env, <dir>/dev/.env.api, <dir>/prod/.env, .env.api, .env.bench-api
+//                  <dir>/dev/.env, <dir>/dev/.env.api, <dir>/prod/.env, .env.api
 //   --root <dir>   dossier du dépôt (défaut : dossier courant)
 //   Sauvegardes : <fichier>.bak-<date>, les 3 plus récentes par fichier (les plus anciennes écrasées puis supprimées).
 //
@@ -257,11 +257,14 @@ export function warningsFor(kind, existing, chosen) {
       'STRIPE_SECRET_KEY : clé « live » hors production, refusée par l’API et par le déploiement du dev.',
     );
   }
-  for (const name of ['DEV_BASIC_AUTH_USERS', 'BENCH_BASIC_AUTH_USERS']) {
-    const raw = (chosen.get(name) ?? '').trim();
-    if (raw.includes('$') && !(raw.startsWith("'") && raw.endsWith("'")))
-      w.push(`${name} : à mettre ENTRE APOSTROPHES (le hash contient des $).`);
-  }
+  const basicAuth = (chosen.get('DEV_BASIC_AUTH_USERS') ?? '').trim();
+  if (
+    basicAuth.includes('$') &&
+    !(basicAuth.startsWith("'") && basicAuth.endsWith("'"))
+  )
+    w.push(
+      'DEV_BASIC_AUTH_USERS : à mettre ENTRE APOSTROPHES (le hash contient des $).',
+    );
   const vp = isEmptyRaw(chosen.get('VAPID_PUBLIC_KEY'));
   const vk = isEmptyRaw(chosen.get('VAPID_PRIVATE_KEY'));
   if (chosen.has('VAPID_PUBLIC_KEY') && vp !== vk)
@@ -351,11 +354,9 @@ function gitIgnored(root, name) {
 // ------------------------------------------------------------------------------------------------ découpage
 /** Fichiers du serveur à partir de .env.dev / .env.prod (valeurs non vides, connues, non imposées). */
 export function splitForServer(kind, parsed) {
-  const files = { compose: [], api: [], bench: [] };
+  const files = { compose: [], api: [] };
   const skipped = [];
   if (!parsed) return { files, skipped };
-  const owner = parsed.values.get('BENCH_OWNER_EMAIL');
-  const benchOn = kind === 'prod' && owner && !isEmptyRaw(owner.raw);
   for (const name of parsed.order) {
     const e = parsed.values.get(name);
     const v = SCHEMA.get(name);
@@ -372,17 +373,13 @@ export function splitForServer(kind, parsed) {
       skipped.push(`${name} (valeur sur plusieurs lignes)`);
       continue;
     }
-    for (const t of v.vps) {
-      if (t === 'bench' && !benchOn) continue;
-      files[t].push(`${name}=${e.raw}`);
-    }
+    for (const t of v.vps) files[t].push(`${name}=${e.raw}`);
   }
   return { files, skipped };
 }
 const SERVER_FILE = {
   compose: '.env',
   api: '.env.api',
-  bench: '.env.bench-api',
 };
 
 // ------------------------------------------------------------------------------------------------ programme

@@ -11,7 +11,7 @@ fois, en lisant ce qu'elle affiche avant de passer à la suivante.
   une fois la partie A comprise.
 
 Rappels :
-- les secrets ne vont **que** dans `infra/.env` et `infra/.env.api` (et `infra/.env.bench-api` pour le banc) sur le
+- les secrets ne vont **que** dans `infra/.env` et `infra/.env.api` sur le
   serveur (jamais dans Git, jamais dans un ticket ou un chat) ;
 - c'est toi qui lances les commandes sur le VPS : aucun agent ne s'y connecte ;
 - chaque variable est décrite dans `docs/ENV.md` (le bloc « Production (VPS) » pour `infra/.env`) ;
@@ -30,10 +30,9 @@ Internet ──443──► Traefik (déjà là, MTC) ──► raijin-landing  
                                          ├──► raijin-web      (nginx)  app.raijinshield.com
                                          ├──► raijin-api      (Node)   api.raijinshield.com
                                          │                             + app.raijinshield.com/api/*  et  /t/*
-                                         ├──► raijin-bench-*  (8 bis)  banc.raijinshield.com (mot de passe Traefik)
                                          └──► raijin-bot      (Node)   api.raijinshield.com/telegram/webhook (A16)
                      réseau interne « raijin-internal » (sans accès extérieur) :
-                     raijin-postgres (bases raijin + raijin_bench) · raijin-redis · raijin-bot → raijin-api
+                     raijin-postgres (base raijin) · raijin-redis · raijin-bot → raijin-api
 ```
 
 - Tout est dans `infra/` : `docker-compose.yml` (projet Compose `raijin`), `docker/Dockerfile` (images),
@@ -74,7 +73,7 @@ git --version && curl --version | head -1
   par exemple <https://help.ubuntu.com/community/SwapFaq>). `infra/deploy.sh` mesure la RAM disponible et te demande
   confirmation si elle est trop basse.
 - Ton utilisateur doit pouvoir lancer `docker` sans `sudo` (groupe `docker`) : `groups` doit afficher `docker`.
-- Outils des sauvegardes et du mot de passe du banc : `sudo apt install rclone apache2-utils`.
+- Outils des sauvegardes et du mot de passe du dev : `sudo apt install rclone apache2-utils`.
 
 ## A2. Repérer le Traefik existant (lecture seule)
 
@@ -117,11 +116,10 @@ pour l'IPv6, s'il en a une).
 | A | `www` | `<IP du VPS>` | prod | redirection 301 vers `raijinshield.com` |
 | A | `app` | `<IP du VPS>` | prod | application |
 | A | `api` | `<IP du VPS>` | prod | API (webhook Stripe, images OG) et webhook du bot Telegram (`/telegram/webhook`, A16) |
-| A | `banc` | `<IP du VPS>` | prod | banc de test (phase 8 bis) |
 | A | `dev` | `<IP du VPS>` | dev | application dev `dev.raijinshield.com` (mot de passe, partie C) |
 | A | `api-dev` | `<IP du VPS>` | dev | API dev (webhook Stripe **test**, santé, images OG) |
 | A | `landing-dev` | `<IP du VPS>` | dev | landing dev (mot de passe) |
-| AAAA | les mêmes 8 | IPv6 du VPS | | **seulement** si le VPS a une IPv6 et que Traefik écoute en IPv6 |
+| AAAA | les mêmes 7 | IPv6 du VPS | | **seulement** si le VPS a une IPv6 et que Traefik écoute en IPv6 |
 
 Pas de `www` pour le dev, ni d'enregistrement générique (`*`) : chaque nom a son certificat Let's Encrypt, demandé
 par Traefik à la première visite. Les noms du dev sont « à plat » (`api-dev`, pas `api.dev`) : ni certificat
@@ -134,7 +132,7 @@ l'API en même origine (`https://dev.raijinshield.com/api/v1`), donc aucun cooki
 - Optionnel, recommandé : un enregistrement **CAA** sur la racine, `0 issue "letsencrypt.org"` (seul Let's Encrypt
   peut alors émettre un certificat pour le domaine).
 - Vérifie la propagation (quelques minutes à quelques heures) : `dig +short A app.raijinshield.com` doit afficher
-  l'IP du VPS ; fais de même pour `raijinshield.com`, `www`, `api`, `banc`, `dev`, `api-dev` et `landing-dev`.
+  l'IP du VPS ; fais de même pour `raijinshield.com`, `www`, `api`, `dev`, `api-dev` et `landing-dev`.
 - Le certificat HTTPS de chaque nom est demandé par Traefik **à la première visite**, une fois le DNS propagé.
 
 ## A4. Récupérer le code sur le VPS
@@ -164,8 +162,7 @@ chmod 600 infra/.env infra/.env.api
 
 | Variable | Fichier | Commande |
 |---|---|---|
-| `POSTGRES_SUPERUSER_PASSWORD`, `RAIJIN_DB_PASSWORD`, `BENCH_DB_PASSWORD`, `REDIS_PASSWORD` (utilisateur Redis `raijin-api`) | `infra/.env` | `openssl rand -hex 32` (une valeur différente chacune) |
-| `REDIS_BENCH_PASSWORD` (utilisateur Redis `raijin-bench`, banc seulement, A14) | `infra/.env` | `openssl rand -hex 32` (différent de `REDIS_PASSWORD`) |
+| `POSTGRES_SUPERUSER_PASSWORD`, `RAIJIN_DB_PASSWORD`, `REDIS_PASSWORD` (utilisateur Redis `raijin-api`) | `infra/.env` | `openssl rand -hex 32` (une valeur différente chacune) |
 | `JWT_ACCESS_SECRET`, `IP_HASH_SECRET` | `infra/.env.api` | `openssl rand -base64 48` |
 | `COOKIE_SECRET`, `TOTP_ENCRYPTION_KEY` | `infra/.env.api` | `openssl rand -base64 32` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `infra/.env.api` | section A6 |
@@ -292,8 +289,8 @@ Puis, dans le navigateur : la landing, l'inscription sur l'app, l'e-mail de conf
    ```
    Équivalent cron si tu préfères (`crontab -e`) : `15 4 * * * /opt/raijin/infra/backup.sh >> /var/backups/raijin/backup.log 2>&1`.
 
-Ce que fait `infra/backup.sh` : `pg_dump` (format compressé) de `raijin` et de `raijin_bench` (si elle existe),
-contrôle de chaque fichier, empreinte sha256, rotation des fichiers locaux de plus de 7 jours, copie sur B2, et
+Ce que fait `infra/backup.sh` : `pg_dump` (format compressé) de `raijin`,
+contrôle du fichier, empreinte sha256, rotation des fichiers locaux de plus de 7 jours, copie sur B2, et
 **alerte** (e-mail + push) en cas d'échec. Les fichiers contiennent des données personnelles (e-mails) : le dossier
 est en `700` et la copie distante est chiffrée.
 
@@ -398,82 +395,28 @@ priver MTC de mémoire. Vérifie en conditions réelles avec `docker stats --no-
 | `raijin-web` | 48 Mo | 5 à 10 Mo | 0,25 |
 | `raijin-landing` | 48 Mo | 5 à 10 Mo | 0,25 |
 | **Total Raijin** | **≈ 1,4 Go** | **≈ 300 à 600 Mo** | |
-| `raijin-bench-api` (8 bis) | 384 Mo | 150 à 250 Mo | 0,75 |
-| `raijin-bench-web` (8 bis) | 48 Mo | 5 à 10 Mo | 0,25 |
-| **Total avec le banc** | **≈ 1,8 Go** | **≈ 450 à 850 Mo** | |
 | `raijin-bot` (A16) | 256 Mo (tas Node 160 Mo) | 60 à 120 Mo (15 Mo désactivé) | 0,5 |
-| **Total avec le banc et le bot** | **≈ 2,1 Go** | **≈ 520 à 970 Mo** | |
+| **Total avec le bot** | **≈ 1,7 Go** | **≈ 360 à 720 Mo** | |
 | build (`deploy.sh`, temporaire) | — | 2 à 2,5 Go pendant 10 à 20 min | |
 
 Disque : ≈ 3 Go pour les images et le cache de build, plus les sauvegardes (7 jours) et la base.
 
-## A14. Banc de test (`banc.raijinshield.com`, phase 8 bis)
+## A14. Banc de test : retiré (2026-12-22)
 
-Profil Compose `bench` : `raijin-bench-api` (API du banc), `raijin-bench-web` (front), et `raijin-bench-migrate`
-(profil `tools`, migrations de `raijin_bench` avec l'utilisateur `raijin_bench`, sans droit sur `raijin`). Double
-verrou : mot de passe Traefik (basicAuth) devant tout le domaine, puis compte unique du banc (mot de passe + TOTP).
-Jamais indexé (`X-Robots-Tag: noindex, nofollow`, `robots.txt` `Disallow: /`). Procédure de bascule et de retour
-arrière : `docs/BENCH.md`.
+Le banc n'existe plus dans le dépôt (docs/BENCH.md) ; il n'a jamais été déployé. Sur un VPS installé avant ce retrait, rien
+n'est supprimé et rien n'est bloquant :
 
-1. **DNS** : enregistrement `A` `banc` → IPv4 du VPS (A3).
-2. **Mot de passe Traefik** (sur le VPS, paquet `apache2-utils`, A1) :
-   ```bash
-   htpasswd -nBC 12 kyoshiro      # tape le mot de passe deux fois ; bcrypt de coût 12
-   ```
-   Copie la ligne `kyoshiro:$2y$12$…` **entre apostrophes** dans `infra/.env` : `BENCH_BASIC_AUTH_USERS='kyoshiro:$2y$12$…'`.
-3. **Utilisateur Redis du banc** : `openssl rand -hex 32` → `REDIS_BENCH_PASSWORD` dans `infra/.env` (différent de
-   `REDIS_PASSWORD`). Redis applique une ACL par application : l'API Raijin (`raijin-api`) ne voit que `raijin:*`, le
-   banc (`raijin-bench`) que `raijin-bench:*`, l'utilisateur `default` est désactivé.
-4. **Variables de l'API du banc** :
-   ```bash
-   cd /opt/raijin
-   nano infra/.env.bench-api      # copie le bloc « Banc » de docs/ENV.md (socle, Helius, collecte T7), puis remplace les valeurs
-   chmod 600 infra/.env.bench-api
-   ```
-   | Variable (`infra/.env.bench-api`) | Où la trouver / commande |
-   |---|---|
-   | `BENCH_MODE` | `shadow` jusqu'à la bascule (`docs/BENCH.md`), puis `primary` |
-   | `BENCH_OWNER_EMAIL` | ton adresse (compte unique du banc) |
-   | `BENCH_SESSION_SECRET` | `openssl rand -base64 48` |
-   | `BENCH_TOTP_ENCRYPTION_KEY` | `openssl rand -base64 32` |
-   | `BENCH_VAPID_PUBLIC_KEY`, `BENCH_VAPID_PRIVATE_KEY` | `pnpm exec web-push generate-vapid-keys --json` (paire **propre au banc**, A6) |
-   | `BENCH_HELIUS_API_KEY` | <https://dashboard.helius.dev/api-keys> (clé « raijin-banc-de-test », distincte de celle de Raijin) |
-   | `BENCH_JUP_API_KEY` (+ `BENCH_JUP_API_BASE`) | <https://portal.jup.ag> (clé propre au banc) ; vide = `lite-api.jup.ag` sans clé |
-   | `BENCH_MIN_MARKET_CAP`, `BENCH_MIN_LIQUIDITY` | filtres du scan en USD (défauts de l'ancien banc : 50000 et 10000) |
-   | `BENCH_SCAN_KEYWORDS` | mots-clés DexScreener séparés par des virgules (<https://docs.dexscreener.com/api/reference>) ; vide = aucun |
-   | `BENCH_VERDICTS_PER_RUN` | verdicts mesurés par passage (défaut 6, max 20 ; ≈ 14 crédits Helius chacun) |
-   | `BENCH_MAIL_TRANSPORT` | `none` (défaut), `resend` ou `smtp` ; aucun e-mail en mode `shadow` |
-   | `BENCH_RESEND_API_KEY` (si `resend`) | <https://resend.com/api-keys> (clé propre au banc, « Sending access » seul) |
-   | `BENCH_SMTP_URL` (si `smtp`) | `smtps://utilisateur:motdepasse@hôte:465` de ton fournisseur SMTP |
-   | `BENCH_MAIL_FROM`, `BENCH_ALERT_EMAIL` | expéditeur sur un domaine vérifié (<https://resend.com/domains>) ; destinataire (vide = `BENCH_OWNER_EMAIL`) |
+- variables `BENCH_*` et `REDIS_BENCH_PASSWORD` de `env/.env`, fichier `env/.env.bench-api` : ignorés ;
+- base et rôle Postgres `raijin_bench` : ni modifiés, ni sauvegardés, ni restaurés (base créée vide à l'installation) ;
+  les anciennes sauvegardes `raijin_bench_*.dump` suivent la rotation habituelle ;
+- premier déploiement après le retrait : `raijin-postgres` et `raijin-redis` sont **recréés** (une variable en moins ;
+  données gardées dans leurs volumes, quelques secondes d'interruption) et l'utilisateur Redis `raijin-bench` disparaît ;
+- retour arrière vers une version livrée avec le banc : possible tant que `BENCH_DB_PASSWORD` reste dans `env/.env` pour
+  `infra/deploy.sh` ; `release.sh recover` utilise la configuration déjà résolue. Les scripts figés gardent pour cela les
+  noms d'images `bench-*` (`lib/deploy_policy.py`, `docker-priv.sh`).
 
-   Imposées par le compose (inutile de les écrire) : `BENCH_DATABASE_URL`, `BENCH_REDIS_URL`, `BENCH_ALLOWED_ORIGINS`,
-   `BULLMQ_PREFIX`, `TRUST_PROXY`, `COOKIE_SECURE`, `NODE_ENV`, `API_PORT`.
-5. **Déploiement** :
-   ```bash
-   infra/deploy.sh --bench
-   ```
-   En plus du déploiement habituel : vérifie `infra/.env.bench-api`, `BENCH_BASIC_AUTH_USERS` et `REDIS_BENCH_PASSWORD`,
-   construit `raijin-bench-api`, `raijin-bench-web` et `raijin-bench-migrate`, sauvegarde les deux bases si elles
-   contiennent déjà des migrations, applique les migrations de `raijin_bench`, démarre le banc puis contrôle que
-   `https://banc.raijinshield.com/` et `/api/health` répondent **401 sans mot de passe**. Les déploiements suivants
-   (mises à jour, `--rollback`) se font aussi avec `--bench`, sinon le banc garde ses anciennes images.
-6. **Vérifications** :
-   ```bash
-   rj ps                                                            # raijin-bench-api et raijin-bench-web « healthy »
-   curl -sI https://banc.raijinshield.com/ | head -1                # 401 (basicAuth)
-   curl -s -u kyoshiro https://banc.raijinshield.com/api/health     # {"status":"ok"} (mot de passe Traefik demandé)
-   curl -s -u kyoshiro https://banc.raijinshield.com/robots.txt     # Disallow: /
-   ```
-   Puis le compte du banc, par la CLI de l'image (`create-owner` la première fois ; ensuite `set-password` pour changer
-   le mot de passe, `reset-2fa` pour un nouveau TOTP ; détails dans `docs/BENCH.md`) :
-   ```bash
-   docker exec -it raijin-bench-api node dist/apps/raijin-banc-de-test-api/cli.js create-owner
-   ```
-
-Sauvegardes : `infra/backup.sh` sauvegarde `raijin_bench` avec `raijin` (A9) ; restauration :
-`infra/restore.sh --into raijin_bench FICHIER.dump` (A10). Migration de l'historique Supabase : `infra/bench-migrate.sh`
-(`docs/BENCH.md`).
+Mets à jour les scripts figés (C8). L'enregistrement DNS `banc` (OVH) et la clé Helius « raijin-banc-de-test » ne servent
+plus : à retirer par toi quand tu veux.
 
 ## A15. Limites connues (audit de la phase 8, à traiter plus tard)
 
@@ -485,9 +428,8 @@ Sauvegardes : `infra/backup.sh` sauvegarde `raijin_bench` avec `raijin` (A9) ; r
   par Traefik et forger `X-Forwarded-For` (contournement des limites par IP, pas d'accès aux comptes). Piste : limiter
   la confiance de l'API au sous-réseau de Traefik (`trust proxy` sur une liste d'adresses au lieu d'un nombre), ou un
   réseau dédié Traefik ↔ Raijin si la configuration de Traefik le permet. Décision à prendre avant l'ouverture publique.
-- **Redis partagé par l'API et le banc** : traité en phase 8 bis par des **ACL Redis** par application (`raijin-api`
-  limité à `raijin:*`, `raijin-bench` à `raijin-bench:*`, `default` désactivé, commandes d'administration refusées ;
-  A14). Contrôlé à chaque run du job CI `images` (`infra/ci/check-stack.sh`).
+- **Redis partagé par l'API et le bot** : **ACL Redis** par application (`raijin-api` limité à `raijin:*`, `raijin-bot`
+  à `raijin-bot:*`, `default` désactivé, commandes d'administration refusées). Contrôlé à chaque run du job CI `images` (`infra/ci/check-stack.sh`).
 - **Trivy** n'est qu'un rapport dans la CI : il deviendra **bloquant sur les vulnérabilités CRITICAL corrigeables**
   après la v1.
 
@@ -534,7 +476,7 @@ passe Postgres ni celui de l'API).
 
    | Variable | Fichier | Commande / source |
    |---|---|---|
-   | `REDIS_BOT_PASSWORD` | `infra/.env` | `openssl rand -hex 32` (différent de `REDIS_PASSWORD` et `REDIS_BENCH_PASSWORD`) |
+   | `REDIS_BOT_PASSWORD` | `infra/.env` | `openssl rand -hex 32` (différent de `REDIS_PASSWORD`) |
    | `TELEGRAM_BOT_TOKEN` | `infra/.env` | BotFather (étape 1) |
    | `TELEGRAM_WEBHOOK_SECRET` | `infra/.env` | `openssl rand -hex 32` |
    | `BOT_SERVICE_TOKEN` | `infra/.env` **et** `infra/.env.api` (même valeur) | `openssl rand -hex 32` |
@@ -549,7 +491,7 @@ passe Postgres ni celui de l'API).
    Imposées par le compose (inutile de les écrire) : `NODE_ENV`, `BOT_PORT`, `BOT_TRANSPORT=webhook`,
    `TELEGRAM_API_ROOT` (officielle), `BOT_WEBHOOK_URL`, `RAIJIN_API_INTERNAL_URL`, `BOT_REDIS_URL`, `BOT_BULLMQ_PREFIX`,
    `APP_URL`, `API_URL`, `LANDING_URL`.
-3. **Déploiement manuel** (partie A) : `infra/deploy.sh --bot` (combinable avec `--bench` ; dev : `--env dev --bot`,
+3. **Déploiement manuel** (partie A) : `infra/deploy.sh --bot` (dev : `--env dev --bot`,
    fichiers `infra/.env.dev` et `infra/.env.dev.api`). Le script vérifie la section « Bot Telegram » (mot de passe
    Redis, secret du webhook, longueur des secrets, même `BOT_SERVICE_TOKEN` que l'API, sans jamais les afficher),
    construit `raijin-bot`, le démarre, puis contrôle `GET /telegram/webhook` → 405, `POST` sans secret → 401 et
@@ -889,7 +831,7 @@ La procédure manuelle ci-dessous (C0 à C10) reste la référence.
 | | dev | prod |
 |---|---|---|
 | Déclencheur | push sur `dev`, **après CI verte** : déploiement **automatique** si la variable GitHub `DEPLOY_DEV_AUTO` vaut `1` (absente = désactivé, C5) | push sur `main` (fusion de la PR `dev → main`, faite par toi), **après CI verte** : archive **déposée** sur le VPS, puis **activée par toi** (une commande, C6) |
-| Noms | `dev.raijinshield.com` (app), `api-dev.raijinshield.com`, `landing-dev.raijinshield.com` | `app.`, `api.`, `raijinshield.com` + `www`, `banc.` |
+| Noms | `dev.raijinshield.com` (app), `api-dev.raijinshield.com`, `landing-dev.raijinshield.com` | `app.`, `api.`, `raijinshield.com` + `www` |
 | Projet Compose | `raijin-dev` (conteneurs, images, routeurs, réseaux, volumes `raijin-dev-…`) | `raijin` (inchangé) |
 | Réseau d'entrée | `RAIJIN_DEV_EDGE` (C2) : option B `traefik-shared` (défaut) = celui de Traefik, comme la prod ; option A `dedicated` = `raijin-dev-edge` rejoint par Traefik | celui de Traefik (A2) |
 | Postgres / Redis | propres au dev (`raijin-dev-postgres`, `raijin-dev-redis`, volumes `raijin-dev-pgdata` / `-redisdata`) | ceux de la partie A |
@@ -1018,22 +960,22 @@ sudo sshd -T | grep -iE '^(acceptenv|permituserenvironment|allowusers|allowgroup
 
 **Réseau d'entrée du dev** (`RAIJIN_DEV_EDGE` dans `/srv/raijin/dev/env/.env`) : **option B retenue** (choix du
 relecteur final, consigné dans `docs/PROGRESS.md`). Le conteneur Traefik a été créé par MyTradingCoach, et PROMPT §7
-interdit de toucher à MTC. Condition de l'option B : Traefik pose vers `raijin-api` et `raijin-bench-api` de la
+interdit de toucher à MTC. Condition de l'option B : Traefik pose vers `raijin-api` de la
 **prod** l'en-tête `X-Raijin-Edge` = `EDGE_SHARED_SECRET` (64 hex, généré par `infra/vps-setup.sh` dans
-`/srv/raijin/prod/env/.env`, droits 600, jamais affiché ni dans le dépôt) ; l'API et le banc répondent **403** à toute
-requête sans cet en-tête valide (sauf la santé) et ignorent alors `X-Forwarded-*` : un conteneur du dev (ou de MTC)
-qui les appelle en direct, sans Traefik, est refusé. Dans le dev, la valeur reste vide (Traefik retire l'en-tête) ;
-la porte refuse le secret côté dev, et refuse la prod si un routeur vers l'API ou le banc n'a pas l'en-tête ou si
+`/srv/raijin/prod/env/.env`, droits 600, jamais affiché ni dans le dépôt) ; l'API répond **403** à toute
+requête sans cet en-tête valide (sauf la santé) et ignore alors `X-Forwarded-*` : un conteneur du dev (ou de MTC)
+qui l'appelle en direct, sans Traefik, est refusé. Dans le dev, la valeur reste vide (Traefik retire l'en-tête) ;
+la porte refuse le secret côté dev, et refuse la prod si un routeur vers l'API n'a pas l'en-tête ou si
 le secret manque (`deploy_policy.py`, `infra/deploy.sh`) :
 
 | | Option B : `RAIJIN_DEV_EDGE=traefik-shared` (**défaut**) | Option A : `RAIJIN_DEV_EDGE=dedicated` |
 |---|---|---|
 | Principe | les conteneurs exposés du dev (`raijin-dev-api`, `-web`, `-landing` ; jamais Mailpit, Postgres ni Redis) rejoignent le **même réseau Traefik externe que la prod** (`TRAEFIK_NETWORK` = valeur de A2) | réseau `raijin-dev-edge` propre au dev, que Traefik rejoint en plus des siens |
 | Conteneur Traefik de MTC | **jamais modifié** (aucune commande sur lui) | modifié à chaud : `docker network connect raijin-dev-edge <traefik>` (sans toucher à ses fichiers) |
-| Ce que le dev peut joindre directement | l'API, l'app, la landing et le banc de la prod **et** les conteneurs de MTC / XMR Trader présents sur ce réseau (sans passer par Traefik) | rien d'autre que Traefik |
+| Ce que le dev peut joindre directement | l'API, l'app et la landing de la prod **et** les conteneurs de MTC / XMR Trader présents sur ce réseau (sans passer par Traefik) | rien d'autre que Traefik |
 | Ce qui reste isolé | Postgres et Redis de la prod (réseau interne `raijin-internal`, jamais sur le réseau d'entrée : refusé par la porte), secrets de la prod (`deploy-dev` ne lit rien de `/srv/raijin/prod`), volumes, noms, routeurs Traefik (`Host(`…-dev…`)` seulement) | idem |
 | Fragilité | aucune : rien à refaire si Traefik est recréé | si Traefik est **recréé** (mise à jour de MTC), la connexion disparaît : le dev répond 404/502 jusqu'à ce que tu relances `docker network connect` |
-| Risque | appel direct de l'API ou du banc de la prod **sans Traefik** : **403** (en-tête `X-Raijin-Edge` absent, `X-Forwarded-For` ignoré). Reste : le dev peut joindre en direct les conteneurs de MTC / XMR Trader présents sur ce réseau, et l'app / la landing de la prod (fichiers statiques publics) ; risque **déjà accepté pour la prod**, qui partage ce réseau avec MTC | toucher un conteneur qui n'est pas à Raijin (décision de l'utilisateur à consigner dans `docs/PROGRESS.md`) |
+| Risque | appel direct de l'API de la prod **sans Traefik** : **403** (en-tête `X-Raijin-Edge` absent, `X-Forwarded-For` ignoré). Reste : le dev peut joindre en direct les conteneurs de MTC / XMR Trader présents sur ce réseau, et l'app / la landing de la prod (fichiers statiques publics) ; risque **déjà accepté pour la prod**, qui partage ce réseau avec MTC | toucher un conteneur qui n'est pas à Raijin (décision de l'utilisateur à consigner dans `docs/PROGRESS.md`) |
 
 Option B (défaut, rien à faire sur Traefik) : dans `/srv/raijin/dev/env/.env`,
 
@@ -1067,7 +1009,7 @@ En option A, le déploiement du dev échoue proprement (contrôle de routage) ta
 Revenir de A à B : remets `RAIJIN_DEV_EDGE=traefik-shared` et `TRAEFIK_NETWORK=<réseau de A2>`, redéploie le dev ;
 `docker network disconnect raijin-dev-edge <traefik>` reste à faire par toi (aucun script ne le fait). Tests : option B
 en CI de bout en bout (`infra/ci/test-dev-env.sh`, `check-stack-dev.sh` : Traefik inchangé, Postgres / Redis de la
-prod injoignables, appel direct du dev vers `raijin-api` et `raijin-bench-api` de la prod → 403, même chemin via
+prod injoignables, appel direct du dev vers `raijin-api` de la prod → 403, même chemin via
 Traefik accepté), options A et B, l'en-tête `X-Raijin-Edge` et leurs refus dans `infra/ci/test-deploy-policy.sh`,
 garde de l'option A dans `infra/ci/test-vps-setup.sh`.
 
@@ -1104,7 +1046,6 @@ Un dossier par environnement, lisible par son seul utilisateur (`deploy-dev` ou 
 # Production : reprends les fichiers de la partie A s'ils existent déjà
 sudo install -o deploy-prod -g deploy-prod -m 600 /opt/raijin/infra/.env          /srv/raijin/prod/env/.env
 sudo install -o deploy-prod -g deploy-prod -m 600 /opt/raijin/infra/.env.api      /srv/raijin/prod/env/.env.api
-sudo install -o deploy-prod -g deploy-prod -m 600 /opt/raijin/infra/.env.bench-api /srv/raijin/prod/env/.env.bench-api   # si le banc tourne
 # (sinon : crée-les avec « sudo -u deploy-prod nano /srv/raijin/prod/env/.env », modèle docs/ENV.md « Production (VPS) »)
 
 # Dev : nouveaux fichiers, valeurs propres au dev (modèle docs/ENV.md « Dev (VPS) » ; RAIJIN_DEV_EDGE et
@@ -1127,7 +1068,6 @@ DEPLOY_GITHUB_REPOSITORY=<ton-compte>/raijin
 DEPLOY_GIT_REMOTE=git@github.com:<ton-compte>/raijin.git
 ```
 
-- Le banc n'est déployé que si `/srv/raijin/prod/env/.env.bench-api` existe.
 - Le bot Telegram n'est démarré que si `REDIS_BOT_PASSWORD` est renseigné dans `/srv/raijin/<env>/env/.env` (section
   « Bot Telegram », A16) **et** que son image est livrée (variable GitHub `RAIJIN_BOT_IMAGE=1`, après C8).
 - Sauvegardes en prod : elles tournent en **root** (accès à Docker), `BACKUP_DIR` reste à root
@@ -1150,7 +1090,7 @@ DEPLOY_GIT_REMOTE=git@github.com:<ton-compte>/raijin.git
 ### Mot de passe du dev (basicAuth)
 
 ```bash
-htpasswd -nBC 12 kyoshiro        # paquet apache2-utils ; tape un mot de passe DIFFÉRENT de celui du banc
+htpasswd -nBC 12 kyoshiro        # paquet apache2-utils ; tape un mot de passe propre au dev
 ```
 
 Copie la ligne **entre apostrophes** dans `DEV_BASIC_AUTH_USERS` de `/srv/raijin/dev/env/.env` (**un seul**

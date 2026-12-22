@@ -53,6 +53,8 @@ import sys
 import tarfile
 import time
 
+# bench-* : le banc est retiré du dépôt, mais les versions livrées avant ce retrait (retour arrière par release.sh
+# recover) les citent encore ; même raison pour EDGE_TARGETS et ALLOWED_ENV_FILES plus bas.
 PROJECT_IMAGES = ('api', 'web', 'landing', 'migrate', 'bench-api', 'bench-web', 'bench-migrate', 'bot')
 THIRD_PARTY = re.compile(r'^(postgres|redis|axllent/mailpit):[\w.-]+@sha256:[0-9a-f]{64}$')
 MAX_BUNDLE_FILE = 4 * 1024 ** 3
@@ -550,7 +552,7 @@ def prefixed(value, name):
     return v.startswith(name + '-') and (name == 'raijin-dev' or not v.startswith('raijin-dev-'))
 
 
-# En-tête X-Raijin-Edge (docs/SECURITY.md §17, option B du dev) : posé par Traefik vers l'API et le banc de la PROD, valeur
+# En-tête X-Raijin-Edge (docs/SECURITY.md §17, option B du dev) : posé par Traefik vers l'API de la PROD, valeur
 # EDGE_SHARED_SECRET (64 hex, générée sur le VPS). Prod : obligatoire et valide sur chaque routeur vers ces services ;
 # dev : toujours vide (Traefik retire l'en-tête), jamais le secret de la prod. Aucune valeur dans les messages.
 EDGE_OPT = 'customrequestheaders.x-raijin-edge'

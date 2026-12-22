@@ -76,7 +76,7 @@ check_perm /srv/raijin/prod/env/.env.api "deploy-prod deploy-prod 600"
 [[ ! -e /var/lib/raijin-deploy/traefik-network ]] || fail "réseau de référence écrit sans Traefik connu"
 grep -q 'Réseau du Traefik de référence' /tmp/apply1.log || fail "bloc du réseau de référence absent"
 for e in dev prod; do
-  for k in POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD BENCH_DB_PASSWORD REDIS_PASSWORD; do
+  for k in POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD REDIS_PASSWORD; do
     v="$(val "/srv/raijin/$e/env/.env" "$k")"
     [[ "$v" =~ ^[0-9a-f]{64}$ ]] || fail "$e $k non généré"
     grep -qF "$v" /tmp/apply1.log && fail "$e $k affiché"
@@ -135,7 +135,6 @@ jwt_before="$(val /srv/raijin/dev/env/.env.api JWT_ACCESS_SECRET)"
 printf 'HELIUS_API_KEY=pc-helius-SENTINEL\nJWT_ACCESS_SECRET=pc-jwt-SENTINEL\nHELIUS_DAILY_CREDIT_BUDGET=4000\n' >envs/dev/.env.api
 printf 'APP_DOMAIN=autre-dev.raijinshield.com\nRAIJIN_DEV_EDGE=dedicated\n' >envs/dev/.env
 printf 'WATCHDOG_ALERT_EMAIL=pc-SENTINEL@exemple.invalid\nBACKUP_RETENTION_DAYS=14\n' >envs/prod/.env
-printf 'BENCH_OWNER_EMAIL=banc-SENTINEL@exemple.invalid\nBENCH_MODE=shadow\n' >envs/prod/.env.bench-api
 chmod 600 envs/*/.env*
 bash infra/vps-setup.sh --apply --yes-safe --keys keys --envs envs --repo test-owner/raijin </dev/null >/tmp/apply3.log 2>&1 || { cat /tmp/apply3.log; fail "--apply --envs"; }
 grep -q SENTINEL /tmp/apply3.log && fail "valeur du PC affichée"
@@ -151,8 +150,6 @@ check_perm /srv/raijin/dev/env/.env.api "deploy-dev deploy-dev 600"
 [[ "$(val /srv/raijin/prod/env/.env WATCHDOG_ALERT_EMAIL)" == pc-SENTINEL@exemple.invalid ]] || fail "WATCHDOG_ALERT_EMAIL non complétée"
 [[ "$(val /srv/raijin/prod/env/.env BACKUP_RETENTION_DAYS)" == 7 ]] || fail "BACKUP_RETENTION_DAYS remplacé sans confirmation"
 check_perm /srv/raijin/prod/env/.env "deploy-prod deploy-prod 600"
-check_perm /srv/raijin/prod/env/.env.bench-api "deploy-prod deploy-prod 600"
-[[ "$(val /srv/raijin/prod/env/.env.bench-api BENCH_OWNER_EMAIL)" == banc-SENTINEL@exemple.invalid ]] || fail ".env.bench-api du PC"
 sums >/tmp/s3
 bash infra/vps-setup.sh --apply --yes-safe --keys keys --envs envs --repo test-owner/raijin </dev/null >/tmp/apply4.log 2>&1 || { cat /tmp/apply4.log; fail "2e --apply --envs"; }
 sums >/tmp/s4

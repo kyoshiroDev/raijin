@@ -34,7 +34,7 @@ build_env="$RUNNER_TEMP/build.env"
   echo "LANDING_DOMAIN=$landing"
   echo "APP_DOMAIN=$app"
   echo "API_DOMAIN=$api"
-  for v in POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD BENCH_DB_PASSWORD REDIS_PASSWORD; do echo "$v=$placeholder"; done
+  for v in POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD REDIS_PASSWORD; do echo "$v=$placeholder"; done
   echo "GA4_MEASUREMENT_ID=$ga4"
   echo "GOOGLE_SITE_VERIFICATION=$verification"
   echo "RADAR_ENABLED=$radar"
@@ -42,11 +42,6 @@ build_env="$RUNNER_TEMP/build.env"
 
 targets=(raijin-api raijin-web raijin-landing raijin-migrate)
 images=(api web landing migrate)
-# Banc : production seulement, dès que son API existe.
-if [[ "$env" == prod && -d apps/raijin-banc-de-test-api ]]; then
-  targets+=(raijin-bench-api raijin-bench-web raijin-bench-migrate)
-  images+=(bench-api bench-web bench-migrate)
-fi
 # Bot Telegram : seulement sur demande explicite (voir l'en-tête).
 if [[ "${BOT_IMAGE:-0}" == 1 && -d apps/bot ]]; then
   targets+=(raijin-bot)
@@ -58,7 +53,7 @@ echo "Environnement $env, commit $SHA, images : ${images[*]}, radar de la landin
 # label com.raijinshield.radar) divergerait alors du témoin infra/BUILD_INFO écrit plus bas.
 DOCKER_BUILDKIT=1 RAIJIN_NAME="$name" RAIJIN_TAG="$SHA" RADAR_ENABLED="$radar" \
   docker compose --project-name "$name" --env-file "$build_env" -f infra/docker-compose.yml \
-  --profile tools --profile bench --profile bot build "${targets[@]}"
+  --profile tools --profile bot build "${targets[@]}"
 docker images "$name/*"
 
 dir="$RUNNER_TEMP/livraison"

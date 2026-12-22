@@ -24,7 +24,7 @@ export interface SolanaDataConfig {
   readonly jupiterBaseUrl: string;
   readonly rugcheckBaseUrl: string;
   readonly limits: Readonly<Record<UpstreamId, SourceLimits>>;
-  /** Crédits Helius par jour UTC (API 22 000, banc 10 000). */
+  /** Crédits Helius par jour UTC (API : 22 000). */
   readonly heliusDailyCreditBudget: number;
   /**
    * Plafond journalier de la voie `watch` (passes de suivi), compté dans le budget global

@@ -21,14 +21,12 @@
 #   infra/.env      → interpolation de ce fichier : domaines, Traefik, mots de passe Postgres/Redis, basicAuth,
 #                     variables publiques du build de la landing (docs/ENV.md, bloc « Production (VPS) »).
 #   infra/.env.api  → variables applicatives de raijin-api (docs/ENV.md, blocs applicatifs).
-#   infra/.env.bench-api → variables applicatives de raijin-bench-api (docs/ENV.md, bloc « Banc »).
 # Les valeurs qui doivent être justes en production sont IMPOSÉES ci-dessous (environment l'emporte sur
 # env_file) : NODE_ENV, API_PORT, DATABASE_URL, REDIS_URL, TRUST_PROXY, COOKIE_SECURE, URLs, CORS, RADAR_ENABLED.
 # Radar (décision D3, docs/DEPLOY.md A17) : UNE variable, RADAR_ENABLED de infra/.env, lue par l'API (environment) ET
 # par le build de la landing (argument de build du même nom) ; seule la valeur 1 l'ouvre, absente = 0 (coupé).
 #
-# Profils : (aucun) = Raijin ; « bench » = banc de test (phase 8 bis) ; « bot » = bot Telegram (raijin-bot) ;
-# « tools » = migrations Prisma (raijin-migrate, raijin-bench-migrate).
+# Profils : (aucun) = Raijin ; « bot » = bot Telegram (raijin-bot) ; « tools » = migrations Prisma (raijin-migrate).
 # Mots de passe Postgres/Redis : hexadécimaux (openssl rand -hex 32), insérés tels quels dans des URL.
 # =====================================================================================================
 name: raijin
@@ -52,7 +50,7 @@ x-build: &build
 
 services:
   # ---------------------------------------------------------------------------------------------------
-  # Base de données : bases « raijin » et « raijin_bench », un utilisateur chacune, aucun droit croisé
+  # Base de données : base « raijin », utilisateur « raijin » non superutilisateur
   # (infra/postgres/init/10-raijin-databases.sh). Superutilisateur « postgres » réservé à l'administration
   # (sauvegardes, restauration). Réseau interne seulement : jamais exposé.
   # ---------------------------------------------------------------------------------------------------
@@ -66,7 +64,6 @@ services:
       POSTGRES_DB: postgres
       POSTGRES_INITDB_ARGS: '--auth-host=scram-sha-256 --encoding=UTF8 --locale=C.UTF-8'
       RAIJIN_DB_PASSWORD: ${RAIJIN_DB_PASSWORD:?RAIJIN_DB_PASSWORD manquant (infra/.env)}
-      BENCH_DB_PASSWORD: ${BENCH_DB_PASSWORD:?BENCH_DB_PASSWORD manquant (infra/.env)}
     # Réglages pour ~512 Mo : la RAM du VPS est partagée avec MTC.
     command:
       - postgres
@@ -108,7 +105,6 @@ services:
   # ACL par application (docs/ARCHITECTURE.md §17.5, M6) : fichier ACL écrit en mémoire au démarrage depuis les
   # variables (jamais sur la ligne de commande) :
   #   raijin-api    (REDIS_PASSWORD)        clés et canaux raijin:*        (API Raijin : keyPrefix + BullMQ « raijin »)
-  #   raijin-bench  (REDIS_BENCH_PASSWORD)  clés et canaux raijin-bench:*  (banc ; désactivé si la variable est vide)
   #   raijin-bot    (REDIS_BOT_PASSWORD)    clés et canaux raijin-bot:*    (bot Telegram : anti-spam, verrous, file
   #                                                                         BullMQ « raijin-bot » ; désactivé si vide)
   #   default       désactivé (aucune connexion anonyme)
@@ -126,28 +122,19 @@ services:
       - |
         set -eu
         umask 077
-        bench="$${REDIS_BENCH_PASSWORD:-}"
         bot="$${REDIS_BOT_PASSWORD:-}"
-        for v in "$$REDIS_PASSWORD" "$${bench:-x}" "$${bot:-x}"; do
+        for v in "$$REDIS_PASSWORD" "$${bot:-x}"; do
           case "$$v" in
             ''|*[!A-Za-z0-9_-]*) echo 'raijin-redis : mot de passe Redis invalide (openssl rand -hex 32)' >&2; exit 1 ;;
           esac
         done
-        if [ "$$bench" = "$$REDIS_PASSWORD" ]; then
-          echo 'raijin-redis : REDIS_BENCH_PASSWORD doit différer de REDIS_PASSWORD' >&2; exit 1
-        fi
-        if [ "$$bot" = "$$REDIS_PASSWORD" ] || { [ -n "$$bot" ] && [ "$$bot" = "$$bench" ]; }; then
-          echo 'raijin-redis : REDIS_BOT_PASSWORD doit différer de REDIS_PASSWORD et de REDIS_BENCH_PASSWORD' >&2; exit 1
+        if [ "$$bot" = "$$REDIS_PASSWORD" ]; then
+          echo 'raijin-redis : REDIS_BOT_PASSWORD doit différer de REDIS_PASSWORD' >&2; exit 1
         fi
         rules='+@all -@dangerous -@admin +info -scan -randomkey -script|flush -script|kill -function'
         {
           echo 'user default off resetpass resetkeys resetchannels -@all'
           printf 'user raijin-api on resetpass >%s resetkeys ~raijin:* resetchannels &raijin:* %s\n' "$$REDIS_PASSWORD" "$$rules"
-          if [ -n "$$bench" ]; then
-            printf 'user raijin-bench on resetpass >%s resetkeys ~raijin-bench:* resetchannels &raijin-bench:* %s\n' "$$bench" "$$rules"
-          else
-            echo 'user raijin-bench off resetpass resetkeys resetchannels -@all'
-          fi
           if [ -n "$$bot" ]; then
             printf 'user raijin-bot on resetpass >%s resetkeys ~raijin-bot:* resetchannels &raijin-bot:* %s\n' "$$bot" "$$rules"
           else
@@ -157,15 +144,13 @@ services:
         case "$${REDIS_MAXMEMORY%mb}" in
           ''|0*|*[!0-9]*) echo 'raijin-redis : REDIS_MAXMEMORY invalide (ex. 200mb)' >&2; exit 1 ;;
         esac
-        unset REDIS_PASSWORD REDIS_BENCH_PASSWORD REDIS_BOT_PASSWORD bench bot
+        unset REDIS_PASSWORD REDIS_BOT_PASSWORD bot
         exec redis-server --aclfile /tmp/users.acl \
           --appendonly yes --appendfsync everysec --save '' \
           --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy noeviction \
           --protected-mode yes
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD manquant (infra/.env)}
-      # Vide tant que le banc n'est pas déployé (utilisateur raijin-bench désactivé) ; exigé par deploy.sh --bench.
-      REDIS_BENCH_PASSWORD: ${REDIS_BENCH_PASSWORD:-}
       # Vide tant que le bot Telegram n'est pas déployé (utilisateur raijin-bot désactivé) ; exigé par deploy.sh --bot.
       REDIS_BOT_PASSWORD: ${REDIS_BOT_PASSWORD:-}
       # Plafond des données (200mb en production ; réduit pour l'environnement dev, docker-compose.env-dev.yml).
@@ -206,35 +191,6 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://raijin:${RAIJIN_DB_PASSWORD}@raijin-postgres:5432/raijin?schema=public
-    read_only: true
-    tmpfs:
-      - /tmp:size=64m
-    networks:
-      - raijin-internal
-    depends_on:
-      raijin-postgres:
-        condition: service_healthy
-    mem_limit: 512m
-    memswap_limit: 512m
-    cpus: 1.0
-    pids_limit: 100
-    <<: *hardening
-    logging: *logging
-
-  # ---------------------------------------------------------------------------------------------------
-  # Migrations Prisma du banc (profil « tools ») : base raijin_bench, utilisateur raijin_bench (aucun droit sur
-  # raijin). Lancé par deploy.sh --bench AVANT de démarrer la nouvelle API du banc :
-  #   docker compose … --profile tools run --rm raijin-bench-migrate
-  # ---------------------------------------------------------------------------------------------------
-  raijin-bench-migrate:
-    profiles: ['tools']
-    image: ${RAIJIN_NAME:-raijin}/bench-migrate:${RAIJIN_TAG:-latest}
-    build:
-      <<: *build
-      target: bench-migrate
-    environment:
-      NODE_ENV: production
-      BENCH_DATABASE_URL: postgresql://raijin_bench:${BENCH_DB_PASSWORD}@raijin-postgres:5432/raijin_bench?schema=public
     read_only: true
     tmpfs:
       - /tmp:size=64m
@@ -399,7 +355,7 @@ services:
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-api-headers.headers.customResponseHeaders.X-Robots-Tag=noindex, nofollow
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-api-headers.headers.customResponseHeaders.Server=
       # X-Raijin-Edge (option B du dev, docs/SECURITY.md §17) : secret EDGE_SHARED_SECRET du .env de la PROD (64 hex, généré par
-      #   infra/vps-setup.sh) ; vide en dev = en-tête retiré par Traefik. L'API et le banc refusent (403) toute requête sans cet
+      #   infra/vps-setup.sh) ; vide en dev = en-tête retiré par Traefik. L'API refuse (403) toute requête sans cet
       #   en-tête valide, sauf la santé : un conteneur voisin du réseau de Traefik (dev, MTC) ne peut pas les joindre en direct.
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-api-headers.headers.customRequestHeaders.X-Raijin-Edge=${EDGE_SHARED_SECRET:-}
       # En-têtes de /t (document HTML de l'app ; la CSP vient de l'API, sharePageCsp)
@@ -618,143 +574,6 @@ services:
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-headers.headers.frameDeny=true
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-headers.headers.customResponseHeaders.X-Robots-Tag=noindex, nofollow
       - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bot-headers.headers.customResponseHeaders.Server=
-
-  # ===================================================================================================
-  # Banc de test (profil « bench », phase 8 bis) : banc.raijinshield.com, double verrou (PROMPT.md §4.8) :
-  # basicAuth Traefik en amont (hash dans BENCH_BASIC_AUTH_USERS) + auth propre de l'API du banc (compte unique,
-  # mot de passe + TOTP, docs/ARCHITECTURE.md §17.7). Démarré seulement par infra/deploy.sh --bench.
-  #
-  # API du banc : variables applicatives dans infra/.env.bench-api (modèle : docs/ENV.md, « Banc ») ; celles qui
-  # doivent être justes sont IMPOSÉES ci-dessous (environment l'emporte sur env_file ; noms lus par bench-core,
-  # libs/bench/core/src/lib/config/bench-config.ts). Postgres : utilisateur raijin_bench (base raijin_bench seule,
-  # vérifié par bench-core) ; Redis : utilisateur ACL raijin-bench (clés raijin-bench:* seules).
-  # ===================================================================================================
-  raijin-bench-api:
-    profiles: ['bench']
-    image: ${RAIJIN_NAME:-raijin}/bench-api:${RAIJIN_TAG:-latest}
-    build:
-      <<: *build
-      target: bench-api
-    container_name: ${RAIJIN_NAME:-raijin}-bench-api
-    restart: unless-stopped
-    env_file:
-      # Facultatif pour Compose (docker compose config / build en CI) ; infra/deploy.sh --bench refuse de continuer
-      # s'il est absent, et l'API du banc refuse de démarrer sans ses secrets.
-      - path: ${RAIJIN_BENCH_API_ENV_FILE:-.env.bench-api}
-        required: false
-    environment:
-      NODE_ENV: production
-      API_PORT: '3000'
-      NODE_OPTIONS: --max-old-space-size=320
-      # Origine du front du banc (contrôle Origin / CSRF de bench-core) : même origine que l'API (/api/).
-      BENCH_ALLOWED_ORIGINS: https://${BENCH_DOMAIN:-banc.raijinshield.com}
-      BENCH_DATABASE_URL: postgresql://raijin_bench:${BENCH_DB_PASSWORD}@raijin-postgres:5432/raijin_bench?schema=public
-      BENCH_REDIS_URL: redis://raijin-bench:${REDIS_BENCH_PASSWORD:-}@raijin-redis:6379
-      # BullMQ du banc → clés raijin-bench:<file>:* (autorisées par l'ACL raijin-bench ; bench-core refuse une autre valeur).
-      BULLMQ_PREFIX: raijin-bench
-      # Un seul proxy (Traefik) devant l'API du banc.
-      TRUST_PROXY: '1'
-      # Secret de l'en-tête X-Raijin-Edge posé par Traefik (vide en dev : contrôle inactif, docs/SECURITY.md §17)
-      EDGE_SHARED_SECRET: ${EDGE_SHARED_SECRET:-}
-      COOKIE_SECURE: 'true'
-    read_only: true
-    tmpfs:
-      - /tmp:size=32m
-    networks:
-      - raijin-internal
-      - traefik
-    depends_on:
-      raijin-postgres:
-        condition: service_healthy
-      raijin-redis:
-        condition: service_healthy
-    stop_grace_period: 30s
-    mem_limit: 384m
-    memswap_limit: 384m
-    cpus: 0.75
-    pids_limit: 200
-    <<: *hardening
-    logging: *logging
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=${TRAEFIK_NETWORK}
-      - traefik.http.services.${RAIJIN_NAME:-raijin}-bench-api.loadbalancer.server.port=3000
-      - traefik.http.services.${RAIJIN_NAME:-raijin}-bench-api.loadbalancer.healthcheck.path=/api/health
-      - traefik.http.services.${RAIJIN_NAME:-raijin}-bench-api.loadbalancer.healthcheck.interval=30s
-      # banc.raijinshield.com/api/* (priorité au-dessus du routeur du front)
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-api.rule=Host(`${BENCH_DOMAIN:-banc.raijinshield.com}`) && PathPrefix(`/api/`)
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-api.priority=100
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-api.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-api.tls=true
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-api.tls.certresolver=${TRAEFIK_CERTRESOLVER}
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-api.service=${RAIJIN_NAME:-raijin}-bench-api
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-api.middlewares=${RAIJIN_NAME:-raijin}-bench-auth,${RAIJIN_NAME:-raijin}-bench-api-ratelimit,${RAIJIN_NAME:-raijin}-bench-api-headers,${RAIJIN_NAME:-raijin}-bench-api-compress
-      # SSE (GET /api/events, §17.4) : routeur dédié SANS compression (un flux compressé est mis en tampon) ; Traefik
-      # ne met pas les réponses en tampon (aucun middleware buffering) et vide text/event-stream à chaque écriture.
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-events.rule=Host(`${BENCH_DOMAIN:-banc.raijinshield.com}`) && Path(`/api/events`)
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-events.priority=110
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-events.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-events.tls=true
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-events.tls.certresolver=${TRAEFIK_CERTRESOLVER}
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-events.service=${RAIJIN_NAME:-raijin}-bench-api
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-events.middlewares=${RAIJIN_NAME:-raijin}-bench-auth,${RAIJIN_NAME:-raijin}-bench-api-ratelimit,${RAIJIN_NAME:-raijin}-bench-api-headers
-      # basicAuth (en-tête Authorization retiré avant l'API : elle ne voit que son propre cookie de session)
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-auth.basicauth.users=${BENCH_BASIC_AUTH_USERS:-}
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-auth.basicauth.removeheader=true
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-auth.basicauth.realm=Raijin-banc-de-test
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-ratelimit.ratelimit.average=10
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-ratelimit.ratelimit.period=1s
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-ratelimit.ratelimit.burst=40
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-headers.headers.stsSeconds=63072000
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-headers.headers.stsIncludeSubdomains=true
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-headers.headers.contentTypeNosniff=true
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-headers.headers.frameDeny=true
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-headers.headers.customResponseHeaders.X-Robots-Tag=noindex, nofollow
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-headers.headers.customResponseHeaders.Server=
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-headers.headers.customRequestHeaders.X-Raijin-Edge=${EDGE_SHARED_SECRET:-}
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-compress.compress=true
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-api-compress.compress.excludedcontenttypes=text/event-stream
-
-  raijin-bench-web:
-    profiles: ['bench']
-    image: ${RAIJIN_NAME:-raijin}/bench-web:${RAIJIN_TAG:-latest}
-    build:
-      <<: *build
-      target: bench-web
-    container_name: ${RAIJIN_NAME:-raijin}-bench-web
-    restart: unless-stopped
-    read_only: true
-    tmpfs:
-      - /tmp:size=16m,uid=101
-    networks:
-      - traefik
-    mem_limit: 48m
-    memswap_limit: 48m
-    cpus: 0.25
-    pids_limit: 50
-    <<: *hardening
-    logging: *logging
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=${TRAEFIK_NETWORK}
-      - traefik.http.services.${RAIJIN_NAME:-raijin}-bench-web.loadbalancer.server.port=8080
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-web.rule=Host(`${BENCH_DOMAIN:-banc.raijinshield.com}`)
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-web.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-web.tls=true
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-web.tls.certresolver=${TRAEFIK_CERTRESOLVER}
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-web.service=${RAIJIN_NAME:-raijin}-bench-web
-      - traefik.http.routers.${RAIJIN_NAME:-raijin}-bench-web.middlewares=${RAIJIN_NAME:-raijin}-bench-auth,${RAIJIN_NAME:-raijin}-bench-web-headers,${RAIJIN_NAME:-raijin}-bench-web-compress
-      - "traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.contentSecurityPolicy=default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.stsSeconds=63072000
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.stsIncludeSubdomains=true
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.contentTypeNosniff=true
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.frameDeny=true
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.referrerPolicy=no-referrer
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.permissionsPolicy=camera=(), microphone=(), geolocation=(), payment=()
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.customResponseHeaders.X-Robots-Tag=noindex, nofollow
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.customResponseHeaders.Cross-Origin-Opener-Policy=same-origin
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-headers.headers.customResponseHeaders.Server=
-      - traefik.http.middlewares.${RAIJIN_NAME:-raijin}-bench-web-compress.compress=true
 
 networks:
   # Postgres et Redis : réseau interne Docker, sans accès extérieur ni port publié.

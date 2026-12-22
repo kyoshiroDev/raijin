@@ -20,9 +20,6 @@ apps/
   api-e2e/                   Tests e2e de l'API
   landing/                   Landing Astro (SEO, guides)
   bot/                       Bot Telegram (Nest + grammY : polling, webhook ou fake), sans logique métier
-  raijin-banc-de-test/       Front du banc de test (mesure des verdicts)
-  raijin-banc-de-test-api/   API du banc
-  raijin-banc-de-test-e2e/   Tests e2e du banc
 libs/
   brand/                     Tokens, logos, icônes, mascotte (BRAND.md)
   shared/                    contracts (schémas Zod, seule source des types front/back), risk-engine, util
@@ -30,10 +27,9 @@ libs/
   api/                       core, prisma, auth, users, analysis, solana, wallet, alerts, notifications, billing, trial, admin, analytics,
                              bot (routes internes du bot), radar (radar des nouveaux tokens, Pro)
   bot/                       feature (commandes grammY), data-access (client de l'API, Redis, envois), i18n, util
-  server/                    push, security (partagés par l'API et l'API du banc)
-  bench/                     contracts, core, collect, engine, prisma, quality, solana, trading, verdicts
+  server/                    push, security (briques Node sans métier, utilisées par l'API)
 infra/                       Docker, Compose, Nginx, systemd, sauvegardes, déploiement (lancés par toi, jamais par les agents)
-docs/                        Architecture, environnement, déploiement, banc, sécurité, API, états UI
+docs/                        Architecture, environnement, déploiement, sécurité, API, états UI
 ```
 
 Les apps ne contiennent pas de logique métier : tout vit dans les libs, avec des frontières vérifiées par
@@ -73,12 +69,7 @@ pnpm nx serve web
 # 5. Landing sur http://localhost:4321
 pnpm nx serve landing
 
-# 6. Banc de test (facultatif) : API du banc, puis front sur http://localhost:4300
-pnpm nx serve raijin-banc-de-test-api
-pnpm nx serve raijin-banc-de-test
-pnpm bench:create-owner        # compte propriétaire unique du banc (voir docs/BENCH.md)
-
-# 7. Bot Telegram (facultatif), voir la section suivante
+# 6. Bot Telegram (facultatif), voir la section suivante
 
 # Arrêter l'infra de dev
 pnpm nx run api:dev-infra-stop
@@ -128,7 +119,6 @@ pnpm nx graph                                   # graphe des projets et des dép
 pnpm nx test <projet>                 # tests unitaires (ex. shared-risk-engine, api-analysis, web-ui)
 pnpm nx e2e api-e2e                   # e2e de l'API (infra de dev démarrée)
 pnpm nx e2e web-e2e                   # e2e Playwright de l'app : parcours, responsive, axe, captures
-pnpm nx e2e raijin-banc-de-test-e2e   # e2e du banc
 node apps/web-e2e/scripts/lighthouse.mjs   # Lighthouse mobile (diagnostic local)
 ```
 
@@ -142,7 +132,6 @@ GitHub (`docs/ARCHITECTURE.md` §10.4).
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Structure Nx, frontières, conventions, perf mobile, choix par phase |
 | [`docs/ENV.md`](docs/ENV.md) | Toutes les variables d'environnement, avec où obtenir chaque clé |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | Déploiement sur le VPS (`infra/deploy.sh`), sauvegardes, restauration |
-| [`docs/BENCH.md`](docs/BENCH.md) | Banc de test : portage, migration de l'historique, mesure des verdicts |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Modèle de menace, mesures, audits de phase |
 | [`docs/API.md`](docs/API.md) | Référence de l'API `/api/v1` |
 | [`docs/BOT.md`](docs/BOT.md) | Bot Telegram : projets, routes internes, liaison, alertes, mode fake, déploiement |

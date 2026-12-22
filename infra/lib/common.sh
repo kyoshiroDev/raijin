@@ -25,10 +25,9 @@ RAIJIN_COMPOSE_DEV_FILE="$RAIJIN_COMPOSE_DIR/docker-compose.env-dev.yml"
 # dépôt cloné ; chemins imposés par deploy-gate.sh en déploiement continu (/srv/raijin/<env>/env/).
 RAIJIN_ENV_FILE="${RAIJIN_ENV_FILE:-$RAIJIN_INFRA/.env$raijin_env_suffix}"
 RAIJIN_API_ENV_FILE="${RAIJIN_API_ENV_FILE:-$RAIJIN_INFRA/.env$raijin_env_suffix.api}"
-RAIJIN_BENCH_API_ENV_FILE="${RAIJIN_BENCH_API_ENV_FILE:-$RAIJIN_INFRA/.env.bench-api}"
 RAIJIN_PG_CONTAINER="${RAIJIN_PG_CONTAINER:-$RAIJIN_NAME-postgres}"
 # Lus par l'interpolation de Compose (l'environnement l'emporte sur --env-file) et par les scripts appelés.
-export RAIJIN_ENV RAIJIN_NAME RAIJIN_ENV_FILE RAIJIN_API_ENV_FILE RAIJIN_BENCH_API_ENV_FILE
+export RAIJIN_ENV RAIJIN_NAME RAIJIN_ENV_FILE RAIJIN_API_ENV_FILE
 
 log() { printf '%s [%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${RAIJIN_SCRIPT:-raijin}" "$*"; }
 warn() { log "ATTENTION : $*" >&2; }

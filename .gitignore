@@ -16,7 +16,6 @@ coverage/
 
 # Client Prisma généré (cible api-prisma:prisma-generate)
 libs/api/prisma/src/generated/
-libs/bench/prisma/src/generated/
 
 # Captures temporaires
 docs/screenshots/**/*.tmp
@@ -57,9 +56,6 @@ __screenshots__/
 # Graphe Nx (régénéré par : pnpm nx graph --file=docs/graph.html)
 docs/graph.html
 docs/static/
-
-# Banc de test : configuration locale générée (valeurs réelles, jamais commitée)
-apps/raijin-banc-de-test/src/environments/environment.local.ts
 
 # Cache local de la CLI Supabase (jamais commité)
 supabase/.temp/

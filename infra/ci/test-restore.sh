@@ -4,7 +4,8 @@
 # Test de infra/backup.sh et infra/restore.sh sur un conteneur Postgres JETABLE « raijin-restore-test-<unique> »,
 # créé puis supprimé par ce script (--rm). Ne touche à aucun autre conteneur. Lancé par le job CI « images » ; en local :
 #   infra/ci/test-restore.sh            (Docker requis ; dossier de travail sous tmp/ du dépôt, ignoré par Git)
-# Scénarios : init (rôles non superutilisateurs, CONNECT croisé refusé, idempotence), sauvegarde, --check,
+# Scénarios : init (rôle non superutilisateur, idempotence, base et rôle « raijin_bench » restés d'une ancienne
+# installation : ni touchés, ni bloquants, ni sauvegardés), sauvegarde, --check,
 # --into réussi, --into refusé si une session est ouverte (--no-service), renommage refusé → base d'origine intacte,
 # restauration en échec → retour automatique, interruption entre le RENAME et « renamed=1 » (m1) avec ou sans
 # 2e interruption pendant le retour arrière (m2).
@@ -37,16 +38,20 @@ export RAIJIN_NO_ALERT=1 RAIJIN_PG_CONTAINER="$C" RAIJIN_ENV_FILE=/nonexistent R
 echo "== Démarrage de $C (jetable)"
 docker run -d --rm --name "$C" \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" -e POSTGRES_DB=postgres \
-  -e RAIJIN_DB_PASSWORD="$(openssl rand -hex 24)" -e BENCH_DB_PASSWORD="$(openssl rand -hex 24)" \
+  -e RAIJIN_DB_PASSWORD="$(openssl rand -hex 24)" \
   -v "$ROOT/infra/postgres/init:/docker-entrypoint-initdb.d:ro" "$IMAGE" >/dev/null
 for _ in $(seq 1 60); do docker exec "$C" pg_isready -U postgres -h 127.0.0.1 -q 2>/dev/null && break; sleep 1; done
 
 echo "== Init"
-[[ "$(psql_su -d postgres -c "SELECT string_agg(rolname||':'||rolsuper, ',' ORDER BY rolname) FROM pg_roles WHERE rolname LIKE 'raijin%';")" == "raijin:false,raijin_bench:false" ]] \
-  && ok "rôles raijin et raijin_bench non superutilisateurs" || ko "rôles"
-if docker exec -e PGPASSWORD=x "$C" psql -h 127.0.0.1 -U raijin -d raijin_bench -c 'select 1' >/dev/null 2>&1; then ko "raijin peut se connecter à raijin_bench"; else ok "connexion croisée refusée"; fi
-[[ "$(psql_su -d postgres -c "SELECT has_database_privilege('raijin','raijin_bench','CONNECT');")" == "f" ]] && ok "CONNECT croisé absent" || ko "CONNECT croisé"
+[[ "$(psql_su -d postgres -c "SELECT string_agg(rolname||':'||rolsuper, ',' ORDER BY rolname) FROM pg_roles WHERE rolname LIKE 'raijin%';")" == "raijin:false" ]] \
+  && ok "rôle raijin non superutilisateur, seul rôle créé" || ko "rôles"
+# Serveur installé avant le retrait du banc : base et rôle raijin_bench présents (droits de l'ancien script d'init).
+psql_su -d postgres -c "CREATE ROLE raijin_bench LOGIN NOSUPERUSER;"
+psql_su -d postgres -c "CREATE DATABASE raijin_bench OWNER raijin_bench TEMPLATE template0;"
+psql_su -d postgres -c "REVOKE ALL ON DATABASE raijin_bench FROM PUBLIC; GRANT CONNECT, TEMPORARY ON DATABASE raijin_bench TO raijin_bench;"
 docker exec "$C" sh /docker-entrypoint-initdb.d/10-raijin-databases.sh >/dev/null && ok "init idempotent" || ko "init relancé"
+[[ "$(psql_su -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = 'raijin_bench';")" == 1 ]] && ok "ancienne base raijin_bench non touchée" || ko "base raijin_bench modifiée"
+[[ "$(psql_su -d postgres -c "SELECT has_database_privilege('raijin','raijin_bench','CONNECT') OR has_database_privilege('raijin_bench','raijin','CONNECT');")" == "f" ]] && ok "CONNECT croisé absent" || ko "CONNECT croisé"
 
 echo "== Données de test"
 psql_su -d raijin -c "SET ROLE raijin; CREATE TABLE _prisma_migrations (id text PRIMARY KEY, migration_name text, finished_at timestamptz);
@@ -57,6 +62,7 @@ echo "== Sauvegarde"
 infra/backup.sh --no-offsite >/dev/null && ok "backup.sh" || ko "backup.sh"
 dump="$(ls -t "$BACKUP_DIR"/raijin_2*.dump | head -n 1)"
 [[ -s "$dump" && -s "$dump.sha256" ]] && ok "fichier + sha256" || ko "fichier de sauvegarde"
+[[ -z "$(find "$BACKUP_DIR" -name 'raijin_bench_*' -print -quit)" ]] && ok "raijin_bench ignorée par la sauvegarde" || ko "raijin_bench sauvegardée"
 
 echo "== --check"
 infra/restore.sh --check "$dump" >/dev/null && ok "restauration de test" || ko "restore --check"
@@ -101,8 +107,11 @@ RAIJIN_RESTORE_STAMP=ok infra/restore.sh --into raijin --yes --no-service "$dump
 [[ "$(psql_su -d raijin_avant_restauration_ok -c 'SELECT count(*) FROM rt_users;')" == 10 ]] && ok "ancienne base conservée (renommée)" || ko "ancienne base"
 
 echo "== --into en échec → retour automatique"
-bench_dump="$(ls -t "$BACKUP_DIR"/raijin_bench_2*.dump | head -n 1)"
-if RAIJIN_RESTORE_STAMP=ko infra/restore.sh --into raijin --yes --no-service "$bench_dump" >/dev/null 2>&1; then ko "restauration vide acceptée"; else ok "restauration vide refusée"; fi
+# Sauvegarde valide mais sans aucune table (base vide) : refusée par le contrôle du contenu.
+psql_su -d postgres -c 'CREATE DATABASE rt_vide TEMPLATE template0;'
+empty_dump="$WORK/vide.dump"
+docker exec "$C" pg_dump -U postgres -d rt_vide --format=custom >"$empty_dump"
+if RAIJIN_RESTORE_STAMP=ko infra/restore.sh --into raijin --yes --no-service "$empty_dump" >/dev/null 2>&1; then ko "restauration vide acceptée"; else ok "restauration vide refusée"; fi
 [[ "$(users_in_raijin)" == 25 ]] && ok "base remise en place (25 lignes)" || ko "base après retour : $(users_in_raijin)"
 
 if (( failures > 0 )); then echo "$failures échec(s)."; exit 1; fi

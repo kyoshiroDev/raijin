@@ -33,7 +33,6 @@ APP_DOMAIN=app.raijinshield.com
 API_DOMAIN=api.raijinshield.com
 POSTGRES_SUPERUSER_PASSWORD=$fill
 RAIJIN_DB_PASSWORD=$fill
-BENCH_DB_PASSWORD=$fill
 REDIS_PASSWORD=$fill
 EDGE_SHARED_SECRET=$(openssl rand -hex 32)
 EOF
@@ -45,20 +44,20 @@ printf "RAIJIN_NAME=raijin-dev\nRAIJIN_DEV_EDGE=traefik-shared\nDEV_BASIC_AUTH_U
 devenv() { sed -e "s/^TRAEFIK_NETWORK=.*/TRAEFIK_NETWORK=$2/" -e "s/^RAIJIN_DEV_EDGE=.*/RAIJIN_DEV_EDGE=$3/" "$work/dev.env" >"$work/$1.env"; }
 devenv deva raijin-dev-edge dedicated
 mkdir -p "$work/envdir/prod" "$work/envdir/dev"
-: >"$work/envdir/prod/.env.api"; : >"$work/envdir/prod/.env.bench-api"; : >"$work/envdir/dev/.env.api"
-prod_hosts=raijinshield.com,www.raijinshield.com,app.raijinshield.com,api.raijinshield.com,banc.raijinshield.com
+: >"$work/envdir/prod/.env.api"; : >"$work/envdir/dev/.env.api"
+prod_hosts=raijinshield.com,www.raijinshield.com,app.raijinshield.com,api.raijinshield.com
 dev_hosts=landing-dev.raijinshield.com,dev.raijinshield.com,api-dev.raijinshield.com
 
 # render <env> [--no-interpolate] [fichier supplémentaire…] : comme deploy-gate.sh (env -i, liste blanche).
 render() {
-  local env="$1" extra_flag=() files=(-f "$infra/docker-compose.yml") name=raijin profiles=(--profile tools --profile bot --profile bench)
+  local env="$1" extra_flag=() files=(-f "$infra/docker-compose.yml") name=raijin profiles=(--profile tools --profile bot)
   shift
   [[ "${1:-}" == --no-interpolate ]] && { extra_flag=(--no-interpolate); shift; }
   local envfile="$env"
   [[ "$env" == dev ]] && { files+=(-f "$infra/docker-compose.env-dev.yml"); name=raijin-dev; profiles=(--profile tools --profile bot); envfile="${DEV_ENVFILE:-dev}"; }
   for extra in "$@"; do files+=(-f "$extra"); done
   env -i PATH="$CLEAN_PATH" HOME="$HOME" RAIJIN_NAME="$name" RAIJIN_TAG="$sha" \
-    RAIJIN_API_ENV_FILE="$work/envdir/$env/.env.api" RAIJIN_BENCH_API_ENV_FILE="$work/envdir/$env/.env.bench-api" \
+    RAIJIN_API_ENV_FILE="$work/envdir/$env/.env.api" \
     docker compose -p "$name" --env-file "$work/$envfile.env" --project-directory "$infra" "${files[@]}" "${profiles[@]}" \
     config --format json "${extra_flag[@]}"
 }
@@ -153,6 +152,27 @@ assert lab[f'traefik.http.routers.{name}-bot-webhook.rule'] == f'Host(`{api}`) &
 assert 'auth' not in lab[f'traefik.http.routers.{name}-bot-webhook.middlewares']
 assert int(b['mem_limit']) <= 192 * 1024 ** 2
 PY2
+echo "== Serveur installé avant le retrait du banc"
+# Variables BENCH_* restées dans env/.env : ignorées, configuration identique acceptée.
+cp "$work/prod.env" "$work/prod.bak"
+printf 'BENCH_DOMAIN=banc.raijinshield.com\nBENCH_DB_PASSWORD=%s\nREDIS_BENCH_PASSWORD=%s\n' "$fill" "$fill" >>"$work/prod.env"
+accept prod
+cp "$work/prod.bak" "$work/prod.env"
+# Retour arrière (release.sh recover) vers une version livrée avec le banc : son nom n'est admis que s'il est donné.
+python3 - "$work/res.json" "$work/oldbench.json" "$sha" <<'PY3'
+import copy, json, sys
+c = json.load(open(sys.argv[1]))
+s = copy.deepcopy(c['services']['raijin-web'])
+s.update(image=f'raijin/bench-web:{sys.argv[3]}', container_name='raijin-bench-web')
+lab = s['labels'] if isinstance(s['labels'], dict) else dict(x.split('=', 1) for x in s['labels'])
+s['labels'] = {k.replace('raijin-web', 'raijin-bench-web'): v.replace('raijin-web', 'raijin-bench-web').replace('app.raijinshield.com', 'banc.raijinshield.com') for k, v in lab.items()}
+c['services']['raijin-bench-web'] = s
+json.dump(c, open(sys.argv[2], 'w'))
+PY3
+if policy_compose prod "$work/oldbench.json" "$prod_hosts,banc.raijinshield.com" >"$work/out" 2>&1; then ok "accepté : ancienne version avec le banc (recover)"
+else ko "ancienne version refusée : $(head -c 300 "$work/out")"; fi
+if policy_compose prod "$work/oldbench.json" >"$work/out" 2>&1; then ko "routeur du banc accepté dans une nouvelle livraison"
+else ok "refusé : routeur du banc dans une nouvelle livraison ($(head -n 1 "$work/out"))"; fi
 echo "== Réseau d'entrée du dev (RAIJIN_DEV_EDGE, docs/DEPLOY.md C2)"
 if judge dev; then ok "accepté : option B (traefik-shared, réseau du Traefik de la prod, Traefik non modifié)"; else ko "option B refusée à tort : $(head -c 400 "$work/out")"; fi
 if DEV_ENVFILE=deva DEV_NET=raijin-dev-edge DEV_EDGE_MODE=dedicated judge dev; then ok "accepté : option A (dedicated, raijin-dev-edge)"
@@ -183,7 +203,7 @@ reject "option B : Redis du dev sur le réseau du Traefik" dev "$(overlay redise
 reject "option B : réseau interne de la prod ajouté au dev" dev "$(overlay prodnet 'services: {raijin-api: {networks: [raijin-internal, traefik, prodint]}}
 networks: {prodint: {external: true, name: raijin-internal}}')"
 
-echo "== En-tête X-Raijin-Edge (docs/SECURITY.md §17 : API et banc de la prod injoignables en direct)"
+echo "== En-tête X-Raijin-Edge (docs/SECURITY.md §17 : API de la prod injoignable en direct)"
 grep -v '^EDGE_SHARED_SECRET=' "$work/prod.env" >"$work/noedge.env"
 cp "$work/noedge.env" "$work/badedge.env"; echo 'EDGE_SHARED_SECRET=trop-court' >>"$work/badedge.env"
 for e in noedge badedge; do
@@ -339,7 +359,7 @@ make('abs.tar', [f('/tmp/evil'), f('images.tar.gz')])
 make('extra.tar', [f('infra/docker-compose.yml'), f('images.tar.gz'), f('autre/fichier')])
 make('hardlink.tar', [f('infra/docker-compose.yml'), f('images.tar.gz'), link('infra/x', 'infra/docker-compose.yml', tarfile.LNKTYPE)])
 make('temoin.tar', [f('infra/docker-compose.yml', b'services: {}\n'), f('infra/BUILD_INFO', b'ENV=prod\nRADAR_ENABLED=0\n'), f('images.tar.gz')])
-make('dotenv.tar', [f('infra/docker-compose.yml'), f('infra/.env', b'COMPOSE_PROFILES=bench\n'), f('images.tar.gz')])
+make('dotenv.tar', [f('infra/docker-compose.yml'), f('infra/.env', b'COMPOSE_PROFILES=bot\n'), f('images.tar.gz')])
 PY
 bundle_case() {
   local want="$1" file="$2" label="$3" dest got
@@ -550,11 +570,11 @@ bot_case() {  # bot_case <0|1> <libellé> <lignes de infra/.env…>
   if grep -qF -e "$rb" -e "$rp" -e "$rn" -e "$st" -e "$wh" "$work/out"; then ko "bot_config_ok $label : valeur affichée"; fi
   if [[ "$got" == "$want" ]]; then ok "bot_config_ok $label : $got"; else ko "bot_config_ok $label : $got au lieu de $want ($(head -c 200 "$work/out"))"; fi
 }
-bot_case 0 "mode désactivé (sans token)" "REDIS_BOT_PASSWORD=$rb" "REDIS_BENCH_PASSWORD=$rn"
-bot_case 1 "REDIS_BOT_PASSWORD absent" "REDIS_BENCH_PASSWORD=$rn"
+bot_case 0 "mode désactivé (sans token)" "REDIS_BOT_PASSWORD=$rb"
+bot_case 0 "ancienne variable REDIS_BENCH_PASSWORD encore présente" "REDIS_BOT_PASSWORD=$rb" "REDIS_BENCH_PASSWORD=$rn"
+bot_case 1 "REDIS_BOT_PASSWORD absent"
 bot_case 1 "REDIS_BOT_PASSWORD trop court" "REDIS_BOT_PASSWORD=court"
 bot_case 1 "REDIS_BOT_PASSWORD égal à REDIS_PASSWORD" "REDIS_BOT_PASSWORD=$rp"
-bot_case 1 "REDIS_BOT_PASSWORD égal à REDIS_BENCH_PASSWORD" "REDIS_BOT_PASSWORD=$rn" "REDIS_BENCH_PASSWORD=$rn"
 bot_case 0 "token, secret de webhook et jeton de service conformes" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" \
   "TELEGRAM_WEBHOOK_SECRET=$wh" "BOT_SERVICE_TOKEN=$st"
 bot_case 1 "token sans TELEGRAM_WEBHOOK_SECRET" "REDIS_BOT_PASSWORD=$rb" "TELEGRAM_BOT_TOKEN=123:abc" "BOT_SERVICE_TOKEN=$st"

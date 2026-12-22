@@ -1,10 +1,10 @@
 # SECURITY — Raijin Shield
 
-Menaces, parades en place et risques résiduels pour Raijin (app, API, landing) et le Raijin-banc-de-test
+Menaces, parades en place et risques résiduels pour Raijin (app, API, landing, bot)
 (PROMPT.md §8). Chaque parade renvoie au fichier ou au mécanisme qui la porte et au test qui la vérifie ; une
 parade absente est écrite comme risque résiduel. Sources : code du dépôt au 2026-11-24 et audits du
 `security-reviewer` consignés dans `docs/PROGRESS.md` (sections « Sécurité » des phases 1 à 9). Détails de
-conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc), déploiement : `docs/DEPLOY.md`.
+conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 Redis), déploiement : `docs/DEPLOY.md`.
 
 ## Principes
 
@@ -13,8 +13,8 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
 - **Données externes hostiles** : noms, symboles, URLs de métadonnées et réponses des sources (Helius,
   DexScreener, GeckoTerminal, Jupiter, RugCheck) sont validés par Zod, nettoyés et échappés ; aucune image de
   token n'est stockée ni affichée en v1 (`libs/shared/contracts/src/lib/analysis/token.ts`).
-- **Secrets côté serveur seulement**, par variables d'environnement de `raijin-api` et `raijin-bench-api` ; le
-  front de l'app et celui du banc n'ont aucune clé (la clé publiable Stripe n'est pas utilisée).
+- **Secrets côté serveur seulement**, par variables d'environnement de `raijin-api` ; le
+  front de l'app n'a aucune clé (la clé publiable Stripe n'est pas utilisée).
 - **Un seul contrat** front/back (`libs/shared/contracts`) : la validation est la même des deux côtés.
 
 ## Menaces et parades
@@ -28,19 +28,19 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   - URLs externes en `https` absolu, hôte en liste blanche, sans identifiants ni port ni barre oblique inverse :
     `libs/shared/util/src/lib/external-url.ts` (`isAllowedHttpsUrl`), utilisé par
     `libs/web/feature-analyse/src/lib/analysis/check-display.ts` ; liens Phantom/Solflare du wallet en liste
-    blanche exacte ; banc : `apps/raijin-banc-de-test/src/app/shared/utils/safe-url.ts`.
-  - Rendu Angular échappé par défaut : aucun `innerHTML` ni `bypassSecurityTrust*` dans `apps/web`,
-    `libs/web` et `apps/raijin-banc-de-test` (vérifié par recherche). Landing : `set:html` réservé aux SVG
+    blanche exacte.
+  - Rendu Angular échappé par défaut : aucun `innerHTML` ni `bypassSecurityTrust*` dans `apps/web`
+    et `libs/web` (vérifié par recherche). Landing : `set:html` réservé aux SVG
     internes (`RaiMascot.astro`, `Icon.astro`), JSON-LD échappé.
   - Pages HTML produites par l'API : `escapeHtml` des balises OG de `/t/<mint>`
     (`libs/api/analysis/src/lib/share/share-page.service.ts`), image OG par satori (pas de HTML), e-mails
     échappés (`libs/api/notifications/src/lib/templates/*`).
   - CSP stricte posée par Traefik (`infra/docker-compose.yml`, labels `*-headers`) : `script-src 'self'` pour
-    l'app et le banc, `default-src 'none'` (Helmet) pour l'API, `object-src 'none'`, `frame-ancestors 'none'`.
+    l'app, `default-src 'none'` (Helmet) pour l'API, `object-src 'none'`, `frame-ancestors 'none'`.
 - **Tests** : `untrusted-text.spec.ts`, `external-url.spec.ts` (libs/shared/util), `share-page.service.spec.ts`
   (« nom et symbole hostiles : aucune balise injectée »), `check-display.spec.ts`, `analysis-result.spec.ts`,
   `apps/web-e2e/src/analysis.flow.spec.ts` ; job CI `images` (`infra/ci/check-stack.sh`) pour les en-têtes.
-- **Risque résiduel** : `style-src 'unsafe-inline'` sur l'app et le banc (styles de composants injectés par
+- **Risque résiduel** : `style-src 'unsafe-inline'` sur l'app (styles de composants injectés par
   Angular ; un nonce casserait le cache du service worker, décision phase 8). Une injection CSS reste donc
   possible si un échappement manquait ; `script-src` reste strict.
 
@@ -49,11 +49,9 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   `X-CSRF-Token`, gardé **en mémoire** côté front (pas de cookie lisible inter-sous-domaines) :
   `libs/api/core/src/lib/security/csrf.ts` (`CsrfGuard`, global), `libs/web/data-access` (intercepteur) ; cookies
   `SameSite=Lax` ; CORS limité à `CORS_ORIGINS` (HTTPS imposé en prod, `app-config.ts`). Webhook Stripe seul
-  exempté (`@SkipCsrf`, protégé par signature). Banc : CSRF `rjb_*` signé lié à la session
-  (`libs/bench/core/src/lib/auth/csrf.ts`). Jeton anonyme refusé avec une session (M2 phase 2).
+  exempté (`@SkipCsrf`, protégé par signature). Jeton anonyme refusé avec une session (M2 phase 2).
 - **Tests** : `libs/api/core/src/lib/security/security.spec.ts` (jeton lié à sa session, autre secret refusé),
-  `libs/web/data-access/src/lib/auth/csrf-token.spec.ts`, `apps/api-e2e/src/api/auth.e2e.spec.ts`,
-  `libs/bench/core/src/lib/auth/auth.e2e.spec.ts`.
+  `libs/web/data-access/src/lib/auth/csrf-token.spec.ts`, `apps/api-e2e/src/api/auth.e2e.spec.ts`.
 - **Risque résiduel** : le POST d'analyse anonyme exige aussi le jeton (dispense refusée en phase 3) ; aucun
   connu au-delà d'une XSS (qui pourrait lire le jeton en mémoire, voir menace 1).
 
@@ -75,7 +73,7 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   refresh **opaque haché** en base, rotation à chaque usage, réutilisation hors délai de grâce = révocation de
   toute la famille + audit (`libs/api/auth/src/lib/services/session.service.ts`) ; déconnexion globale au
   changement ou à la réinitialisation du mot de passe, abonnements push supprimés (`49c8904`) ; suspension
-  coupe les sessions ; sessions admin 30 min d'inactivité / 8 h max (`admin-session.ts`) ; banc 2 h / 12 h.
+  coupe les sessions ; sessions admin 30 min d'inactivité / 8 h max (`admin-session.ts`).
 - **Tests** : `session.service.spec.ts` (rotation, réutilisation, course, suspension, sid différent),
   `security.spec.ts` (attributs des cookies, nom répété, ancien nom), `auth.controller.spec.ts` (double cookie,
   sid différent, migration depuis `__Secure-rj_rt`), `auth.e2e.spec.ts`, `admin-security.e2e.spec.ts`.
@@ -88,8 +86,7 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   `libs/api/auth/src/lib/services/login-attempts.service.ts` ; réponse identique avant/après argon2 (I1 phase 2) ;
   inscription, renvoi, lien magique et mot de passe oublié répondent 202 neutre ; `@AuthThrottle` renforcé sur
   l'auth et la 2FA ; 2FA admin TOTP bloquée après 5 essais, compteur incrémenté avant vérification (I1 phase
-  6 bis) ; jetons e-mail hachés, à usage unique, invalidant les précédents (`auth-token.service.ts`) ; banc :
-  verrou par empreinte d'IP 5 / 15 min + global 50, aucune inscription ; e-mails d'authentification (inscription
+  6 bis) ; jetons e-mail hachés, à usage unique, invalidant les précédents (`auth-token.service.ts`) ; e-mails d'authentification (inscription
   d'une adresse existante, renvoi, lien magique, mot de passe oublié) plafonnés à 5 par paire adresse + IP et 20 par
   adresse, par heure (`allowAuthEmail`, audit 5) : une demande refusée par le plafond de sa paire n'entame pas le
   plafond global, si bien qu'une IP seule ne peut pas bloquer les envois à la victime.
@@ -109,8 +106,7 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   en prod) d'une IP regroupée en **/64 pour IPv6** (`libs/api/core/src/lib/security/ip-bucket.ts`, `ip-hash.ts`) ;
   budget de crédits Helius par voie (`analysis`, `watch`, `wallet`) en Lua (`redis-credit-budget.ts`), décompté
   à chaque tentative ; `getMint` (1 crédit) avant la collecte ; compte > 2 Mo arrêté tôt (N1 phase 3) ; cache
-  60/300 s, déduplication et verrou par mint ; file de débit et disjoncteur (`upstream-gate.ts`) ; banc : budget
-  propre 10 000 crédits/jour, préfixe Redis `raijin-bench:`, ACL Redis séparées.
+  60/300 s, déduplication et verrou par mint ; file de débit et disjoncteur (`upstream-gate.ts`).
 - **Tests** : `quota.service.spec.ts`, `redis-credit-budget.spec.ts`, `upstream-gate.spec.ts`,
   `throttler.spec.ts` (IPv6 /64), `apps/api-e2e/src/api/analysis.e2e.spec.ts`, `wallet.e2e.spec.ts`.
 - **Risque résiduel** : le budget Helius est un plafond **global** ; un attaquant disposant de nombreuses IPv4
@@ -130,13 +126,12 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
 ### 7. Injection SQL
 - **Parades** : Prisma paramétré partout (aucun `$queryRawUnsafe`/`$executeRawUnsafe` hors code généré) ; seul
   `Prisma.raw` : noms de table/colonne issus d'une liste de règles codée en dur
-  (`libs/api/alerts/src/lib/purge/purge.service.ts`) ; banc : client `BenchDb` compilé en SQL paramétré,
-  identifiants filtrés par `^[a-z_][a-z0-9_]{0,62}$` (`libs/bench/engine/src/db/bench-db.ts`) ; entrées
-  validées par Zod (`zod-validation.pipe.ts`) ; rôles Postgres séparés `raijin`/`raijin_bench`, CONNECT retiré
+  (`libs/api/alerts/src/lib/purge/purge.service.ts`) ; entrées
+  validées par Zod (`zod-validation.pipe.ts`) ; rôle Postgres `raijin` non superutilisateur, CONNECT retiré
   à PUBLIC (`infra/postgres/init`).
-- **Tests** : tests de `libs/bench/engine` et `libs/bench/prisma` (isolement raijin ↔ raijin_bench), tests des
+- **Tests** : tests des
   pipes et contrats Zod ; job CI `images`.
-- **Risque résiduel** : faible ; aucun test dédié aux charges d'injection sur `BenchDb`.
+- **Risque résiduel** : faible.
 
 ### 8. SSRF vers les sources externes
 - **Parades** : URLs de base des sources fixées par la configuration, jamais issues d'une donnée reçue ; appel
@@ -147,19 +142,16 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   landing redirige vers l'app au lieu d'appeler l'API.
 - **Tests** : `libs/api/solana/src/lib/core/http.spec.ts` (redirect error, délai, flux interrompu), tests de
   `libs/server/push`, `apps/api-e2e/src/api/watches.e2e.spec.ts`.
-- **Risque résiduel** : le code porté du banc (`libs/bench/engine`) passe par `runtimeFetch`
-  (`ported/runtime-fetch.ts`, enveloppé par `@raijin/bench-solana` pour le recul sur 429) et n'a pas le même
-  durcissement uniforme que `requestJson` (redirections, taille) ; URLs toujours codées en dur.
+- **Risque résiduel** : faible (URLs toujours fixées par la configuration).
 
 ### 9. Fuite de secrets
 - **Parades** : `.gitignore` (`.env`, `.env.*`, `!.env.example`, `.secrets/`) ; `.env.example` à valeurs
   factices ; configuration validée au démarrage, secrets absents, factices ou < longueur minimale **refusés en
-  prod** (`libs/api/core/src/lib/config/app-config.ts`, idem `libs/bench/core/src/lib/config`) ; journaux
+  prod** (`libs/api/core/src/lib/config/app-config.ts`) ; journaux
   expurgés (`libs/server/security/src/lib/redact.ts`, `safeErrorMessage`, mot de passe Redis masqué) ;
   erreurs `{code, message}` sans stack en prod (`api-exception.filter.ts`) ; Swagger en dev seulement ; secret
   TOTP chiffré AES-256-GCM (`secret-box.ts`), codes de secours HMAC ; mots de passe Postgres/Redis par fichiers,
-  pgpass en tmpfs (m3 phase 8 bis) ; sauvegardes chiffrées (rclone crypt, `infra/backup.sh`) ; URL Supabase
-  saisie masquée et jamais écrite (`infra/bench-migrate.sh`) ; CI sans secret GitHub (valeurs éphémères).
+  pgpass en tmpfs (m3 phase 8 bis) ; sauvegardes chiffrées (rclone crypt, `infra/backup.sh`) ; CI sans secret GitHub (valeurs éphémères).
 - **Scan de secrets en CI** : job `secrets` de `.github/workflows/ci.yml`, gitleaks v8.30.1 (image officielle
   épinglée par digest, sans réseau, sortie expurgée) sur les commits du push ou de la PR, historique complet si
   la base est inconnue ; bloquant. Exceptions : `.gitleaks.toml` (règles par défaut + adresses Solana publiques
@@ -192,17 +184,8 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
 - **Risque résiduel** : l'admin est servi par la même API publique (pas de restriction réseau ni d'IP) ; un
   admin qui partage son préfixe d'IP avec un client bruyant (NAT, même /64) peut recevoir des 404 pendant 60 s.
 
-### 11. Accès au banc (Raijin-banc-de-test)
-- **Parades** : `banc.raijinshield.com` derrière **basicAuth Traefik** (`raijin-bench-auth`, en-tête retiré),
-  puis compte propriétaire unique : argon2id + TOTP ou code de secours, sessions 2 h / 12 h, CSRF signé,
-  aucune inscription, CLI `create-owner`/`set-password`/`reset-2fa` (`libs/bench/core/src/lib/auth/*`) ; config
-  refusée en prod si secret absent ou factice ; débit Traefik 10 req/s ; `X-Robots-Tag: noindex` ; base
-  `raijin_bench` et ACL Redis séparées ; aucune clé dans le front du banc ; mode ombre (push, e-mail,
-  auto-paper coupés).
-- **Tests** : `libs/bench/core/src/lib/auth/auth.e2e.spec.ts`, `apps/raijin-banc-de-test-e2e` (24/24, 0 appel
-  réseau), job CI `images` (401 sans basicAuth, ACL Redis dans les deux sens, noindex).
-- **Risque résiduel** : la valeur `BENCH_BASIC_AUTH_USERS` est fournie par l'utilisateur ; vide, la première
-  barrière disparaît (le compte propriétaire reste exigé).
+### 11. Accès au banc de test — sans objet
+Banc retiré du dépôt le 2026-12-22, jamais déployé (docs/BENCH.md). Numéro gardé pour les renvois existants.
 
 ### 12. IP falsifiée derrière Traefik (`X-Forwarded-For`)
 - **Parades** : `TRUST_PROXY` **obligatoire en prod** et égal au nombre exact de proxys (1, Traefik seul : le
@@ -298,7 +281,7 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
     depuis tout conteneur relié à Traefik si celui-ci a `--api.insecure` (port 8080) ou une `--api` publiée par un
     routeur `api@internal` sans middleware, et écrite dans ses journaux avec `--log.level=DEBUG`/`TRACE` ou
     `--accesslog.fields.headers.defaultmode=keep` / `names.X-Raijin-Edge=keep`. Un conteneur du dev qui la lit
-    contournerait le 403 de `raijin-api` et du banc de la prod.
+    contournerait le 403 de `raijin-api` de la prod.
 - **Parades** :
   - **porte à commande forcée** : chaque clé de GitHub ne lance que `deploy-gate.sh <env>` (`restrict,command=`
     dans `authorized_keys`), copie **figée** dans `/opt/raijin-deploy` (root) : une livraison ne peut modifier ni
@@ -354,13 +337,12 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
     sous ce préfixe doit porter ce garde ; sans en-tête valide, `X-Forwarded-*`, `X-Real-IP` et `Forwarded` sont supprimés, donc **`trust proxy` ne
     s'applique qu'aux requêtes venues de Traefik** (rate limiting, verrouillage, plafond de l'espace admin, empreinte
     anonyme, audit) ; l'en-tête est retiré de la requête (jamais journalisé ni renvoyé). Variable absente en
-    production : démarrage autorisé avec avertissement (déploiement existant non cassé). Même règle pour
-    `raijin-bench-api` (docs/BENCH.md). Le partage `/t/<mint>` et les images OG passent par Traefik : servis.
+    production : démarrage autorisé avec avertissement (déploiement existant non cassé). Le partage `/t/<mint>` et les images OG passent par Traefik : servis.
     Côté infrastructure : middlewares `headers.customRequestHeaders.X-Raijin-Edge=${EDGE_SHARED_SECRET}` sur
-    `raijin-api-headers`, `raijin-share-headers` et `raijin-bench-api-headers` (`infra/docker-compose.yml`), valeur
+    `raijin-api-headers` et `raijin-share-headers` (`infra/docker-compose.yml`), valeur
     interpolée depuis `/srv/raijin/prod/env/.env` (généré par `infra/vps-setup.sh`, 600, jamais affiché ; masqué en
-    CI) ; `deploy_policy.py` exige en prod 64 hex sur l'en-tête **et** dans l'environnement des deux conteneurs, et
-    l'en-tête sur chaque routeur vers eux ; en dev, valeur vide obligatoire (Traefik retire l'en-tête) ;
+    CI) ; `deploy_policy.py` exige en prod 64 hex sur l'en-tête **et** dans l'environnement de `raijin-api`, et
+    l'en-tête sur chaque routeur vers elle ; en dev, valeur vide obligatoire (Traefik retire l'en-tête) ;
     `infra/deploy.sh` fait les mêmes contrôles. Aucun message ne cite la valeur ;
   - **Traefik qui exposerait l'en-tête** (condition (b) de l'option B, `docs/DEPLOY.md` C2) : contrôle en lecture
     seule `deploy_policy.py traefik-exposure` (arguments, variables `TRAEFIK_*` équivalentes, fichier de configuration
@@ -385,20 +367,20 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
   refusés ; prod sans `EDGE_SHARED_SECRET` valide, routeur sans l'en-tête, secret retiré du conteneur, secret dans le
   dev : refusés), `infra/ci/test-dev-env.sh` et `check-stack-dev.sh` (livraison par la porte, retour automatique,
   Traefik inchangé, Postgres / Redis de la prod injoignables depuis le dev ; appel direct depuis `raijin-dev-api` vers
-  `raijin-api` et `raijin-bench-api` de la prod → 403, avec ou sans faux en-tête ; même chemin via le Traefik factice
-  → 200 pour l'API, 401 sans session pour le banc, jamais 403), `infra/ci/test-vps-setup.sh` (secret généré, jamais
+  `raijin-api` de la prod → 403, avec ou sans faux en-tête ; même chemin via le Traefik factice
+  → 200), `infra/ci/test-vps-setup.sh` (secret généré, jamais
   affiché, absent du dev ; option A refusée sans confirmation).
 - **Risque résiduel de l'option B** : le dev partage le réseau du Traefik avec les conteneurs de MTC / XMR Trader et
   peut les joindre sans passer par Traefik (et réciproquement) : risque **déjà accepté pour la prod**, qui est sur le
-  même réseau ; l'API et le banc de la prod n'y sont plus joignables en direct (403).
+  même réseau ; l'API de la prod n'y est plus joignable en direct (403).
 - **Risque résiduel** : **tout push sur `dev` s'exécute sur le VPS** quand `DEPLOY_DEV_AUTO=1` (y compris ceux des
   agents), confiné aux noms, réseaux, volumes et ressources du dev ; l'interrupteur GitHub ne résiste pas à un
   workflow modifié sur une branche (secrets lisibles sous GitHub Free) : seul l'arrêt côté VPS le fait ; en
-  option B, le code du dev joint directement l'API, l'app, la landing et le banc de la prod ainsi que les
-  conteneurs de MTC présents sur le réseau Traefik (contournement de la basicAuth du banc et des limites Traefik),
-  mais, une fois `EDGE_SHARED_SECRET` posé, l'API et le banc lui répondent **403** (hors santé) et
+  option B, le code du dev joint directement l'API, l'app et la landing de la prod ainsi que les
+  conteneurs de MTC présents sur le réseau Traefik (contournement des limites Traefik),
+  mais, une fois `EDGE_SHARED_SECRET` posé, l'API lui répond **403** (hors santé) et
   `X-Forwarded-For` n'y est plus forgeable ; sans la variable (avertissement au démarrage), ces contournements
-  restent possibles, les contrôles propres de l'API et du banc (sessions, CSRF, rôles, quotas) s'appliquant toujours ; une faille de Docker ou du noyau permettrait de sortir du confinement.
+  restent possibles, les contrôles propres de l'API (sessions, CSRF, rôles, quotas) s'appliquant toujours ; une faille de Docker ou du noyau permettrait de sortir du confinement.
 
 ### 18. Bot Telegram (`apps/bot`, `libs/bot/*`, `libs/api/bot`)
 - **Menaces** : webhook forgé ; données de token hostiles (HTML, liens, emojis) ; liaison forcée (un attaquant fait
@@ -432,7 +414,7 @@ conception : `docs/ARCHITECTURE.md` (§8 auth, §9 Solana, §14 admin, §17 banc
 1. Pas de CDN ni de protection volumétrique ; API joignable depuis le réseau Traefik partagé (IP forgeable).
 2. Budget Helius global épuisable par un attaquant à nombreuses IP (dégradation de l'analyse pour tous).
 3. CI : audit bloquant seulement à partir de `high` en production ; pas d'analyse des images (Trivy).
-4. `style-src 'unsafe-inline'` sur l'app et le banc.
+4. `style-src 'unsafe-inline'` sur l'app.
 5. Webhooks et facturation jamais éprouvés contre le compte Stripe réel (« À brancher »).
 6. Déploiement continu : tout push sur `dev` s'exécute sur le VPS partagé quand `DEPLOY_DEV_AUTO=1` (menace 17).
 

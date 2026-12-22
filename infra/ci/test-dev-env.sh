@@ -96,7 +96,7 @@ echo "== Refus de la porte"
 expect_refused "clé dev, environnement prod" "deploy prod $sha1"
 expect_refused "commande arbitraire" "sh -c id"
 expect_refused "commit invalide" "deploy dev abc"
-expect_refused "argument en trop" "deploy dev $sha1 --bench"
+expect_refused "argument en trop" "deploy dev $sha1 --bot"
 expect_refused "dépôt prod avec la clé dev" "depose prod $sha1"
 # Clé « prod-depot » : jeton OIDC forgé → archive refusée, rien de déposé ni de démarré.
 mkdir -p "$RAIJIN_DEPLOY_BASE/prod/env"

@@ -6,7 +6,7 @@
 |---|---|---|
 | `.env` | **ta machine** (développement local : `pnpm nx serve …`) | nulle part |
 | `.env.dev` | **serveur dev** (dev.raijinshield.com) | sur le VPS, dans `/srv/raijin/dev/env/` |
-| `.env.prod` | **serveur prod** (app.raijinshield.com, le banc) | sur le VPS, dans `/srv/raijin/prod/env/` |
+| `.env.prod` | **serveur prod** (app.raijinshield.com) | sur le VPS, dans `/srv/raijin/prod/env/` |
 | `.env.example` | modèle commité, valeurs factices | — |
 
 Pour ranger ces fichiers (aucune valeur n'est affichée, seulement des noms) :
@@ -120,12 +120,12 @@ TOTP_ENCRYPTION_KEY=changeme-cle-totp-factice
 # ---------------------------------------------------------------------
 # Helius — https://dashboard.helius.dev/api-keys (copiée par toi, jamais affichée ni journalisée)
 HELIUS_API_KEY=
-# Helius — débit réservé à ce processus (plan Free : 10 req/s RPC et 2 req/s DAS partagés avec le banc,
-#   https://www.helius.dev/docs/billing/rate-limits). API Raijin 7 / 1,5 ; banc 3 / 0,5.
+# Helius — débit réservé à ce processus (plan Free : 10 req/s RPC et 2 req/s DAS,
+#   https://www.helius.dev/docs/billing/rate-limits). Valeurs conseillées : 7 / 1,5.
 HELIUS_RPC_RPS=7
 HELIUS_DAS_RPS=1.5
 # Helius — crédits par jour UTC (plan Free : 1 M/mois ; RPC 1 crédit, DAS 10,
-#   https://www.helius.dev/docs/billing/credits). API 22000, banc 10000. Au-delà : RPC public ou « indisponible ».
+#   https://www.helius.dev/docs/billing/credits). Valeur conseillée : 22000. Au-delà : RPC public ou « indisponible ».
 HELIUS_DAILY_CREDIT_BUDGET=22000
 # Solana — RPC public de repli sans clé (https://solana.com/docs/references/clusters, ~1 req/s ; refuse getTokenLargestAccounts)
 SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
@@ -277,7 +277,7 @@ PUSH_PROVIDER=webpush
 # ---------------------------------------------------------------------
 # Raijin — jobs programmés (réanalyse des suivis, envoi des alertes, purges). false dans les tests unitaires.
 JOBS_ENABLED=true
-# Raijin — préfixe des clés BullMQ dans Redis (le banc utilisera raijin-bench)
+# Raijin — préfixe des clés BullMQ dans Redis
 BULLMQ_PREFIX=raijin
 # Raijin — route de déclenchement manuel des jobs pour les tests e2e (POST /api/v1/internal/jobs/:name/run,
 #   POST /api/v1/internal/fixtures/:scenario avec ANALYSIS_FIXTURES=1, GET /api/v1/internal/push/outbox avec
@@ -540,15 +540,14 @@ SENTRY_ENVIRONMENT=development
 
 ## Production (VPS) — phase 8
 
-Sur le VPS, **deux** fichiers (trois avec le banc), dans `infra/` du dépôt cloné (ignorés par Git, droits `chmod 600`) ; procédure
+Sur le VPS, **deux** fichiers, dans `infra/` du dépôt cloné (ignorés par Git, droits `chmod 600`) ; procédure
 complète dans `docs/DEPLOY.md`, partie A. En déploiement continu (partie C), les mêmes fichiers sont dans
-`/srv/raijin/prod/env/` (`.env`, `.env.api`, `.env.bench-api`) :
+`/srv/raijin/prod/env/` (`.env`, `.env.api`) :
 
 | Fichier | Lu par | Contenu |
 |---|---|---|
-| `infra/.env` | `docker compose` (interpolation de `infra/docker-compose.yml`) et les scripts `infra/*.sh` | domaines, Traefik, mots de passe Postgres/Redis, basicAuth du banc, variables publiques du build de la landing, sauvegardes, veille, section « Bot Telegram » (secrets transmis au seul conteneur `raijin-bot`) |
+| `infra/.env` | `docker compose` (interpolation de `infra/docker-compose.yml`) et les scripts `infra/*.sh` | domaines, Traefik, mots de passe Postgres/Redis, variables publiques du build de la landing, sauvegardes, veille, section « Bot Telegram » (secrets transmis au seul conteneur `raijin-bot`) |
 | `infra/.env.api` | conteneur `raijin-api` (`env_file`) | variables applicatives : blocs ci-dessus (secrets JWT, cookies, Resend, Stripe, Helius, VAPID, Google…) |
-| `infra/.env.bench-api` | conteneur `raijin-bench-api` (`infra/deploy.sh --bench`) | variables du banc : bloc « Banc » ci-dessous |
 
 **En-tête secret de Traefik** (`EDGE_SHARED_SECRET`, docs/SECURITY.md §17, condition (a) de l'option B du réseau du
 dev) : **générée sur le VPS** pour la production (`openssl rand -hex 32`, jamais dans le dépôt ni dans GitHub), fournie
@@ -594,7 +593,6 @@ TRAEFIK_CERTRESOLVER=letsencrypt
 LANDING_DOMAIN=raijinshield.com
 APP_DOMAIN=app.raijinshield.com
 API_DOMAIN=api.raijinshield.com
-BENCH_DOMAIN=banc.raijinshield.com
 
 # ---------------------------------------------------------------------
 # Déploiement continu (fichier /srv/raijin/prod/env/.env seulement, docs/DEPLOY.md C3 et C5) : activation de la prod
@@ -606,24 +604,20 @@ DEPLOY_GIT_REMOTE=git@github.com:compte-factice/raijin.git
 # ---------------------------------------------------------------------
 # Postgres et Redis (réseau interne, jamais exposés). À générer : openssl rand -hex 32 (une valeur par variable)
 # Hexadécimal uniquement (insérés tels quels dans DATABASE_URL / REDIS_URL).
-# Changer RAIJIN_DB_PASSWORD / BENCH_DB_PASSWORD : appliqué au déploiement suivant (ALTER ROLE).
+# Changer RAIJIN_DB_PASSWORD : appliqué au déploiement suivant (ALTER ROLE).
 # POSTGRES_SUPERUSER_PASSWORD : fixé à la création du volume ; le changer ensuite n'a plus d'effet.
 # ---------------------------------------------------------------------
 POSTGRES_SUPERUSER_PASSWORD=changeme-factice-hex
 RAIJIN_DB_PASSWORD=changeme-factice-hex
-BENCH_DB_PASSWORD=changeme-factice-hex
 # Redis : ACL par application (docs/ARCHITECTURE.md §17.5), utilisateur « default » désactivé.
 #   REDIS_PASSWORD       → utilisateur raijin-api   (clés raijin:*, API Raijin et ses files BullMQ « raijin »)
-#   REDIS_BENCH_PASSWORD → utilisateur raijin-bench (clés raijin-bench:*, banc) ; vide = utilisateur désactivé.
-#     Obligatoire pour infra/deploy.sh --bench, différent de REDIS_PASSWORD. Changer l'un des deux : appliqué au
-#     déploiement suivant (raijin-redis redémarre, les données restent dans le volume).
+#     Le changer : appliqué au déploiement suivant (raijin-redis redémarre, les données restent dans le volume).
 REDIS_PASSWORD=changeme-factice-hex
-REDIS_BENCH_PASSWORD=
 #   REDIS_BOT_PASSWORD   → utilisateur raijin-bot (clés raijin-bot:*, bot Telegram, docs/BOT.md §10) ; vide = désactivé.
-#     Obligatoire pour infra/deploy.sh --bot, différent des deux autres. Injecté dans BOT_REDIS_URL par le compose.
+#     Obligatoire pour infra/deploy.sh --bot, différent de REDIS_PASSWORD. Injecté dans BOT_REDIS_URL par le compose.
 #     Déploiement continu : renseigné = raijin-bot démarré (si son image est livrée, docs/DEPLOY.md A16).
 REDIS_BOT_PASSWORD=
-# En-tête X-Raijin-Edge posé par Traefik vers raijin-api et raijin-bench-api (option B du dev, docs/SECURITY.md §17) :
+# En-tête X-Raijin-Edge posé par Traefik vers raijin-api (option B du dev, docs/SECURITY.md §17) :
 #   64 hex, généré par infra/vps-setup.sh (openssl rand -hex 32), PROD seulement (vide ou absent dans le dev, sinon refus).
 EDGE_SHARED_SECRET=changeme-factice-hex
 
@@ -656,12 +650,6 @@ BOT_ALERT_WORKER=
 GA4_MEASUREMENT_ID=
 # Search Console — valeur content de la balise HTML ; vide si la propriété est vérifiée par DNS
 GOOGLE_SITE_VERIFICATION=
-
-# ---------------------------------------------------------------------
-# Banc (phase 8 bis) : basicAuth Traefik en amont de banc.raijinshield.com
-# Hash bcrypt : htpasswd -nBC 12 kyoshiro (paquet apache2-utils, coût bcrypt 12). ENTRE APOSTROPHES (le hash contient des $).
-# ---------------------------------------------------------------------
-BENCH_BASIC_AUTH_USERS='kyoshiro:$2y$05$hash-bcrypt-factice'
 
 # ---------------------------------------------------------------------
 # Sauvegardes (infra/backup.sh, docs/DEPLOY.md A9)
@@ -719,14 +707,12 @@ API_DOMAIN=api-dev.raijinshield.com
 # Postgres et Redis DU DEV : openssl rand -hex 32, une valeur par variable, différentes de la prod
 POSTGRES_SUPERUSER_PASSWORD=changeme-factice-hex
 RAIJIN_DB_PASSWORD=changeme-factice-hex
-# Base raijin_bench créée par le script d'init commun (inutilisée en dev) : une valeur quand même
-BENCH_DB_PASSWORD=changeme-factice-hex
 REDIS_PASSWORD=changeme-factice-hex
 # Bot Telegram du dev (docs/DEPLOY.md A16) : utilisateur Redis raijin-bot du dev ; vide = bot non démarré
 REDIS_BOT_PASSWORD=
 # basicAuth Traefik devant tout le dev (app, landing, API) et mot de passe de Mailpit (MP_UI_AUTH) :
 # htpasswd -nBC 12 <utilisateur>, UN SEUL utilisateur
-# ENTRE APOSTROPHES (le hash contient des $). Mot de passe distinct de celui du banc.
+# ENTRE APOSTROPHES (le hash contient des $).
 DEV_BASIC_AUTH_USERS='kyoshiro:$2y$12$hash-bcrypt-factice'
 # GA4 et Search Console : jamais en dev (forcés à vide par deploy.sh et par le workflow de déploiement)
 ```
@@ -751,166 +737,3 @@ dev ; sans `REDIS_BOT_PASSWORD`, le bot du dev n'est pas démarré ; sans token,
 Imposées en plus par la surcouche dev : limites mémoire réduites (Postgres 256 Mo, Redis 96 Mo avec
 `REDIS_MAXMEMORY=48mb`, API 384 Mo, Mailpit 64 Mo), `X-Robots-Tag: noindex, nofollow` et `robots.txt`
 `Disallow: /` sur tous les noms du dev.
-
-## Banc (`infra/.env.bench-api`) — phase 8 bis
-
-Fichier lu par le seul conteneur `raijin-bench-api` (`chmod 600`, jamais commité). `infra/deploy.sh --bench` refuse
-de continuer s'il est absent, si `BENCH_OWNER_EMAIL` est vide ou si `BENCH_MODE` n'est pas `shadow` / `primary` ;
-l'API du banc refuse de démarrer si un secret manque ou est factice (message citant le nom, jamais la valeur).
-Le conteneur du banc ne reçoit aucune variable de Raijin (fichier distinct) ; ses secrets sont propres au banc.
-
-**Imposées par `infra/docker-compose.yml`** (inutile de les écrire ici, elles seraient ignorées) : `NODE_ENV=production`,
-`API_PORT=3000`, `BENCH_ALLOWED_ORIGINS=https://<BENCH_DOMAIN>`, `BENCH_DATABASE_URL` (utilisateur `raijin_bench`, base
-`raijin_bench`), `BENCH_REDIS_URL` (utilisateur ACL `raijin-bench`, mot de passe `REDIS_BENCH_PASSWORD` de `infra/.env`),
-`BULLMQ_PREFIX=raijin-bench` (clés `raijin-bench:<file>:*`), `TRUST_PROXY=1`, `COOKIE_SECURE=true`.
-Les migrations (`raijin-bench-migrate`, profil `tools`) reçoivent la même `BENCH_DATABASE_URL`.
-
-**En-tête secret de Traefik** (`EDGE_SHARED_SECRET`, docs/SECURITY.md §17, option B du réseau du dev) : même
-variable et même règle que l'API de Raijin, fournie au conteneur du banc par `infra/` (même valeur que celle que
-Traefik pose dans l'en-tête `X-Raijin-Edge`). Si elle est définie, toute requête sans en-tête valide reçoit un 403
-neutre (`{ code: "UNAUTHORIZED" }`), sauf `GET`/`HEAD /api/health` (sondes) ; sans en-tête valide, `X-Forwarded-*`
-est ignoré (IP de la socket, même avec `TRUST_PROXY=1`). Comparaison à temps constant sur l'empreinte SHA-256 ; la
-valeur n'est jamais journalisée ni renvoyée (l'en-tête est retiré de la requête après contrôle). Absente ou vide :
-contrôle désactivé ; en production, simple **avertissement** au démarrage. Définie en production : 32 à 256
-caractères ASCII visibles, non factice (`openssl rand -hex 32`), sinon refus de démarrer. La session et le TOTP du
-banc ne changent pas : l'en-tête ne remplace aucune authentification.
-
-### Socle : compte, sessions, mode, notifications (T6)
-
-```dotenv
-# ---------------------------------------------------------------------
-# Mode (docs/ARCHITECTURE.md §17.6) : shadow = collecte et jobs actifs, aucune notification ni position paper
-#   automatique (à garder jusqu'à la bascule, docs/BENCH.md) ; primary = après bascule.
-# ---------------------------------------------------------------------
-BENCH_MODE=shadow
-# Jobs programmés du banc (BullMQ). 0 seulement pour un diagnostic.
-BENCH_JOBS_ENABLED=1
-# Espace alloué à la base raijin_bench, en octets (alertes de taille à 80 % / 95 %, GET /api/status). Vide = 2 Gio
-#   (2147483648) ; de 64 Mio à 1 Tio. Place libre du disque du VPS : df -B1 /var/lib/docker
-BENCH_DB_ALLOCATED_BYTES=
-
-# ---------------------------------------------------------------------
-# Compte unique (pas d'inscription ni de réinitialisation par e-mail) : ton adresse, celle d'exemple est refusée.
-#   Mot de passe, TOTP et 10 codes de secours posés par la CLI du conteneur, jamais ici :
-#   docker compose -f infra/docker-compose.yml --profile bench exec raijin-bench-api node dist/apps/raijin-banc-de-test-api/cli.js create-owner
-#   (puis set-password pour changer le mot de passe, reset-2fa pour un nouveau TOTP ; alias enroll-totp, reset-totp).
-#   Changer cette adresse ferme les sessions ; relancer ensuite set-password pour la reporter sur le compte.
-# ---------------------------------------------------------------------
-BENCH_OWNER_EMAIL=toi@exemple.invalid
-
-# ---------------------------------------------------------------------
-# Secrets du banc, DISTINCTS de ceux de Raijin (un cookie Raijin vaut 401 côté banc). Une commande par valeur :
-# ---------------------------------------------------------------------
-# Signature des jetons de session __Host-rjb_session (HMAC en base), du CSRF __Host-rjb_csrf et des empreintes d'IP
-#   (32 caractères au moins) : openssl rand -base64 48   — le changer ferme toutes les sessions.
-BENCH_SESSION_SECRET=factice-a-remplacer
-# Chiffrement AES-256-GCM du secret TOTP (32 octets en base64) : openssl rand -base64 32
-#   Accepte aussi 64 caractères hexadécimaux (openssl rand -hex 32). La perdre = réenrôler le TOTP (CLI reset-2fa) ;
-#   les codes de secours en sont dérivés (HKDF, contexte propre au banc) et changent avec elle.
-BENCH_TOTP_ENCRYPTION_KEY=factice-a-remplacer
-
-# ---------------------------------------------------------------------
-# Notifications push du banc : paire VAPID PROPRE au banc (pas celle de Raijin) :
-#   pnpm exec web-push generate-vapid-keys --json   (sur ton PC, dans le dépôt ; docs/DEPLOY.md A6)
-#   publicKey → BENCH_VAPID_PUBLIC_KEY, privateKey → BENCH_VAPID_PRIVATE_KEY (la clé privée ne va nulle part ailleurs)
-# ---------------------------------------------------------------------
-BENCH_VAPID_PUBLIC_KEY=
-BENCH_VAPID_PRIVATE_KEY=
-BENCH_VAPID_SUBJECT=mailto:support@raijinshield.com
-```
-
-Clés VAPID vides : push indisponible (`GET /api/status` → `push: not_configured`), le sujet seul est ignoré. En mode
-`shadow`, aucun push ni e-mail ne part, même avec des clés (`BenchNotifier`).
-
-Fixés dans le code (pas de variable) : session 2 h d'inactivité et 12 h au plus ; verrouillage de la connexion après
-5 échecs pendant 15 min (`raijin-bench:auth:fail:owner`) ; 10 connexions/min et 240 requêtes/min par IP (Redis
-`raijin-bench:`) ; 8 flux SSE simultanés.
-
-**En dev** (`pnpm nx serve raijin-banc-de-test-api`, port 3300), sans aucune variable : base `raijin_bench_dev` du
-Postgres de `docker-compose.dev.yml` (5433, valeur factice de `libs/bench/prisma/prisma.config.ts`), Redis 6380 (clés
-sous `raijin-bench:`, `REDIS_URL=none` pour s'en passer : jobs coupés), `BENCH_OWNER_EMAIL=proprietaire@banc.invalid`,
-secrets de dev factices, cookies `rjb_*` sans `Secure`, origine `http://localhost:4300`. Compte de dev :
-`pnpm bench:create-owner` (même CLI). `BENCH_DATABASE_URL` / `DATABASE_URL` doivent viser une base `raijin_bench*`
-(`raijin_bench` seule en production) : la base de Raijin est refusée au démarrage.
-
-Noms lus par `bench-core` (`libs/bench/core/src/lib/config/bench-config.ts`) : toute variable ajoutée ou renommée
-(e-mails d'alerte de T7 compris) est reportée ici, dans `infra/ci/fake-env.sh` et dans `docs/DEPLOY.md` A14.
-
-### Helius et sources Solana (T4)
-
-Lues par `@raijin/bench-solana` (`loadBenchSolanaSettings`, `libs/bench/solana`). Seules les variables `BENCH_*`
-ci-dessous sont lues : la clé de Raijin (`HELIUS_API_KEY`) n'est jamais vue par le banc. Les valeurs ne peuvent que
-**baisser** les plafonds (au-delà : refus de démarrer, message citant le nom de la variable, jamais sa valeur).
-Débits vers DexScreener, GeckoTerminal, Jupiter, RugCheck et le RPC public : moitié de ceux de Raijin (même IP sur
-le VPS), fixés dans le code, avec arrêt sur 429 et recul exponentiel (30 s, 60 s… 15 min ; BENCH.md §9 P6).
-Compteurs et cache dans Redis sous `raijin-bench:` (`raijin-bench:helius:credits:<jour>`,
-`raijin-bench:helius:credits:wallet:<jour>`, `raijin-bench:solana:*`).
-
-```dotenv
-# ---------------------------------------------------------------------
-# Helius du banc — clé distincte de celle de Raijin : https://dashboard.helius.dev/api-keys
-#   (copiée par toi dans infra/.env.bench-api, jamais affichée ni journalisée). Vide = RPC public + « indisponible ».
-# ---------------------------------------------------------------------
-BENCH_HELIUS_API_KEY=factice-a-remplacer
-# Débits réservés au banc (plan Free : 10 req/s RPC et 2 req/s DAS partagés avec Raijin 7 / 1,5,
-#   https://www.helius.dev/docs/billing/rate-limits). Défauts et maximums : 3 et 0.5.
-BENCH_HELIUS_RPC_RPS=3
-BENCH_HELIUS_DAS_RPS=0.5
-# Crédits Helius par jour UTC (https://www.helius.dev/docs/billing/credits). Défaut et maximum : 10000
-#   (Raijin 22000 ; ~1 M/mois au total). Au-delà : plus d'appel Helius, contrôles « indisponible ».
-BENCH_HELIUS_DAILY_CREDIT_BUDGET=10000
-# Part journalière de wallet-study (étude des premiers acheteurs, getTransactionsForAddress, 10 crédits la page
-#   de 100 transactions : https://www.helius.dev/docs/rpc/gettransactionsforaddress), comprise dans le budget
-#   ci-dessus (les verdicts gardent le reste). Défaut 2000 ; 0 = étude désactivée. Si l'offre Helius ne propose pas
-#   la méthode, l'étude se désactive jusqu'au lendemain et GET /api/status l'indique (wallet_study.state).
-BENCH_WALLET_STUDY_DAILY_CREDITS=2000
-```
-
-### Collecte portée, verdicts et e-mails d'alerte (T7)
-
-Lues par `bench-core` (`legacyEnv`, `bench-config.ts`) et `bench-quality`. Les anciens secrets Edge `JUP_API_*`,
-`MIN_*`, `SCAN_KEYWORDS` deviennent des `BENCH_*` (le code porté garde ses noms, docs/BENCH.md §6) ; `JUP_API_KEY` de
-Raijin n'est jamais lue par le banc. Tout est facultatif : valeurs par défaut = comportement de l'ancien banc.
-
-```dotenv
-# ---------------------------------------------------------------------
-# Scan porté (ex-secrets de l'Edge Function scan-tokens / enrich-tokens / paper-engine)
-# ---------------------------------------------------------------------
-# Jupiter : vide = lite-api.jup.ag sans clé (débit public). Clé du banc (distincte de Raijin) : https://portal.jup.ag
-#   (hôtes Jupiter seulement, la clé ne part vers aucun autre hôte).
-BENCH_JUP_API_BASE=
-BENCH_JUP_API_KEY=
-# Filtres du scan (défauts de l'ancien banc : 50000 et 10000 USD).
-BENCH_MIN_MARKET_CAP=50000
-BENCH_MIN_LIQUIDITY=10000
-# Mots-clés de recherche DexScreener (séparés par des virgules, 40 caractères max chacun ; vide = aucune recherche par
-#   mot-clé, comme l’ancien banc sans SCAN_KEYWORDS). Doc : https://docs.dexscreener.com/api/reference
-BENCH_SCAN_KEYWORDS=
-
-# ---------------------------------------------------------------------
-# Mesure des verdicts (ARCHITECTURE §16) : verdicts du moteur publié enregistrés par passage de verdict-follow-up
-#   (toutes les 15 min). ≈ 14 crédits Helius par verdict, pris dans BENCH_HELIUS_DAILY_CREDIT_BUDGET. Défaut 6, max 20.
-#   Crédits : https://www.helius.dev/docs/billing/credits
-# ---------------------------------------------------------------------
-BENCH_VERDICTS_PER_RUN=6
-
-# ---------------------------------------------------------------------
-# E-mails d'alerte du banc (taille de base 80 % / 95 %) : désactivés par défaut. Aucun e-mail en mode shadow.
-#   none (défaut) | resend | smtp
-# ---------------------------------------------------------------------
-BENCH_MAIL_TRANSPORT=none
-# Expéditeur (domaine vérifié chez Resend : https://resend.com/domains).
-BENCH_MAIL_FROM=Raijin banc <banc@raijinshield.com>
-# Destinataire : vide = BENCH_OWNER_EMAIL.
-BENCH_ALERT_EMAIL=
-# resend : clé PROPRE au banc (droit « Sending access » seul) : https://resend.com/api-keys
-BENCH_RESEND_API_KEY=
-# smtp : smtp://utilisateur:motdepasse@hôte:587 ou smtps://…:465. En dev : smtp://localhost:1026 (Mailpit,
-#   interface http://localhost:8026, docker-compose.dev.yml).
-BENCH_SMTP_URL=
-```
-
-`BENCH_MAIL_TRANSPORT=resend` exige `BENCH_RESEND_API_KEY` (refus de démarrer sinon, valeur factice refusée en
-production) ; `smtp` exige `BENCH_SMTP_URL`. Le statut (`GET /api/status`) affiche `email: up` dès qu'un transport est
-configuré. Fixés dans le code : relève 24 h / 72 h / 7 j (tolérances 6 h / 12 h / 24 h), rétention (snapshots 30 j,
-verdicts 365 j, `job_runs` 30 j), purge à 03:15 UTC après les agrégats de 03:05.

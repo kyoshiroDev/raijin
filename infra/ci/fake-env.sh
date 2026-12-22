@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# CI uniquement (job « images » de .github/workflows/ci.yml) : génère infra/.env, infra/.env.api,
-# infra/.env.bench-api (section « Bot Telegram » de infra/.env SANS token : mode désactivé, aucun appel à Telegram) et l'environnement dev ($RUNNER_TEMP/raijin-deploy/dev/env/.env et .env.api) avec des
+# CI uniquement (job « images » de .github/workflows/ci.yml) : génère infra/.env, infra/.env.api
+# (section « Bot Telegram » de infra/.env SANS token : mode désactivé, aucun appel à Telegram) et l'environnement dev ($RUNNER_TEMP/raijin-deploy/dev/env/.env et .env.api) avec des
 # valeurs FACTICES tirées au hasard (jamais de vrai secret, aucun service externe). Les valeurs aléatoires sont
 # masquées dans les journaux GitHub ; les variables d'interpolation de Compose sont exportées dans $GITHUB_ENV
 # pour docker buildx bake. Ne jamais lancer sur le VPS.
@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 umask 077
 # Jamais d'écrasement : si un vrai fichier de variables existe, on s'arrête.
-for f in infra/.env infra/.env.api infra/.env.bench-api; do
+for f in infra/.env infra/.env.api; do
   [[ ! -e "$f" ]] || { echo "fake-env.sh : $f existe déjà, refus de l'écraser." >&2; exit 1; }
 done
 
@@ -24,12 +24,9 @@ declare -A compose_vars=(
   [LANDING_DOMAIN]=raijinshield.com
   [APP_DOMAIN]=app.raijinshield.com
   [API_DOMAIN]=api.raijinshield.com
-  [BENCH_DOMAIN]=banc.raijinshield.com
   [POSTGRES_SUPERUSER_PASSWORD]="$(rand_hex)"
   [RAIJIN_DB_PASSWORD]="$(rand_hex)"
-  [BENCH_DB_PASSWORD]="$(rand_hex)"
   [REDIS_PASSWORD]="$(rand_hex)"
-  [REDIS_BENCH_PASSWORD]="$(rand_hex)"
   [REDIS_BOT_PASSWORD]="$(rand_hex)"
   # Bot Telegram : aucun token (jamais de vrai bot en CI) → raijin-bot en mode désactivé derrière le Traefik factice ;
   # l'application complète (webhook, sans réseau) est testée par infra/ci/check-bot-offline.sh.
@@ -49,15 +46,6 @@ for key in "${!compose_vars[@]}"; do
   printf '%s=%s\n' "$key" "$value" >>infra/.env
   printf '%s=%s\n' "$key" "$value" >>"$GITHUB_ENV"
 done
-
-# basicAuth du banc : hash APR1 (openssl, sans paquet apache2-utils ; en production : bcrypt, docs/DEPLOY.md A14).
-# Entre apostrophes dans infra/.env (le hash contient des $) ; identifiants factices exportés pour check-stack.sh.
-bench_pass="$(rand_hex)"
-echo "::add-mask::$bench_pass"
-bench_users="ci:$(openssl passwd -apr1 "$bench_pass")"
-printf "BENCH_BASIC_AUTH_USERS='%s'\n" "$bench_users" >>infra/.env
-printf 'BENCH_BASIC_AUTH_USERS=%s\n' "$bench_users" >>"$GITHUB_ENV"
-printf 'BENCH_CI_BASIC_AUTH=%s\n' "ci:$bench_pass" >>"$GITHUB_ENV"
 
 # Jeton de service du bot (routes internes /api/v1/internal/bot/*) : défini, comme en production, pour que le garde
 # de l'API réponde 403/401 (et non 404) à une requête qui passerait Traefik ; le 404 vu par check-stack.sh prouve
@@ -83,30 +71,8 @@ JOBS_ENABLED=false
 HELIUS_API_KEY=
 EOF
 
-# API du banc : noms de docs/ENV.md, bloc « Banc » (jobs coupés, aucune clé Helius).
-bsession="$(rand_b64 48)" btotp="$(rand_b64 32)"
-for v in "$bsession" "$btotp"; do echo "::add-mask::$v"; done
-cat >infra/.env.bench-api <<BENCH
-BENCH_MODE=shadow
-BENCH_OWNER_EMAIL=ci@example.invalid
-BENCH_SESSION_SECRET=$bsession
-BENCH_TOTP_ENCRYPTION_KEY=$btotp
-BENCH_JOBS_ENABLED=0
-BENCH_HELIUS_API_KEY=
-BENCH_JUP_API_BASE=
-BENCH_JUP_API_KEY=
-BENCH_MIN_MARKET_CAP=50000
-BENCH_MIN_LIQUIDITY=10000
-BENCH_SCAN_KEYWORDS=
-BENCH_VERDICTS_PER_RUN=6
-BENCH_MAIL_TRANSPORT=none
-BENCH_MAIL_FROM=Raijin banc <banc@example.invalid>
-BENCH_ALERT_EMAIL=
-BENCH_RESEND_API_KEY=
-BENCH_SMTP_URL=
-BENCH
-chmod 600 infra/.env infra/.env.api infra/.env.bench-api
-echo "infra/.env, infra/.env.api et infra/.env.bench-api factices générés."
+chmod 600 infra/.env infra/.env.api
+echo "infra/.env et infra/.env.api factices générés."
 
 # Environnement dev (infra/ci/test-dev-env.sh) : disposition du déploiement continu, /srv/raijin/dev/env/ simulé
 # sous $RUNNER_TEMP/raijin-deploy. Mots de passe propres au dev (jamais ceux de la prod). Ces variables ne vont PAS
@@ -114,9 +80,9 @@ echo "infra/.env, infra/.env.api et infra/.env.bench-api factices générés."
 # passe Redis du dev y sont exportés (contrôles de check-stack-dev.sh).
 dev_env_dir="$RUNNER_TEMP/raijin-deploy/dev/env"
 mkdir -p "$dev_env_dir"
-dev_pass="$(rand_hex)" dev_redis="$(rand_hex)" dev_pg="$(rand_hex)" dev_db="$(rand_hex)" dev_bench_db="$(rand_hex)" dev_bot_redis="$(rand_hex)"
+dev_pass="$(rand_hex)" dev_redis="$(rand_hex)" dev_pg="$(rand_hex)" dev_db="$(rand_hex)" dev_bot_redis="$(rand_hex)"
 dev_bot_service="$(rand_hex)"
-for v in "$dev_pass" "$dev_redis" "$dev_pg" "$dev_db" "$dev_bench_db" "$dev_bot_redis" "$dev_bot_service"; do echo "::add-mask::$v"; done
+for v in "$dev_pass" "$dev_redis" "$dev_pg" "$dev_db" "$dev_bot_redis" "$dev_bot_service"; do echo "::add-mask::$v"; done
 {
   echo "RAIJIN_NAME=raijin-dev"
   # Réseau d'entrée du dev, option B (défaut, docs/DEPLOY.md C2) : le réseau du Traefik factice, comme la prod ;
@@ -130,7 +96,6 @@ for v in "$dev_pass" "$dev_redis" "$dev_pg" "$dev_db" "$dev_bench_db" "$dev_bot_
   echo "API_DOMAIN=api-dev.raijinshield.com"
   echo "POSTGRES_SUPERUSER_PASSWORD=$dev_pg"
   echo "RAIJIN_DB_PASSWORD=$dev_db"
-  echo "BENCH_DB_PASSWORD=$dev_bench_db"
   echo "REDIS_PASSWORD=$dev_redis"
   echo "REDIS_BOT_PASSWORD=$dev_bot_redis"
   echo "TELEGRAM_BOT_TOKEN="

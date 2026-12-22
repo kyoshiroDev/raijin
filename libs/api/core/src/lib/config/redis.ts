@@ -1,6 +1,6 @@
 /**
  * Préfixe de **toutes** les clés Redis de l'API Raijin (docs/ARCHITECTURE.md §17.5) : l'ACL `raijin-api` est
- * limitée à `~raijin:*`, celle du banc à `~raijin-bench:*`. Appliqué au niveau de la connexion (`keyPrefix`
+ * limitée à `~raijin:*`. Appliqué au niveau de la connexion (`keyPrefix`
  * d'ioredis : commandes, `MULTI`, pipelines et `KEYS[]` des scripts Lua), jamais à la main dans les clés.
  * BullMQ n'accepte pas `keyPrefix` : ses connexions gardent leur propre préfixe (`BULLMQ_PREFIX=raijin`).
  * Les motifs `KEYS`/`SCAN` ne sont pas préfixés par ioredis : l'API n'en utilise pas.

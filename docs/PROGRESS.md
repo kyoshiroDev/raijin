@@ -581,5 +581,11 @@
 - Modifications partielles non commitées laissées par l'agent du banc arrêté dans `libs/bench/*` : à mettre de côté (`git stash`) ou à abandonner, décision de l'utilisateur.
 - **Piste REJETÉE (2026-12-22, `docs/LIQUIDES-X3.md`)** : 77 % des « ×3 » sont des sauts d'au moins ×20 en une bougie, presque toujours sans échange ensuite. Même dans l'hypothèse la plus favorable : −4,7 % net par trade. Le prompt est annulé, rien n'est construit.
 - Code partiel du banc archivé dans la branche locale `archive/liquides-x3-banc` (`aef9160`), puis retiré du dossier `raijin`.
-- **À faire par l'utilisateur** : couper les tâches de l'ancien scanner (SQL dans `docs/LIQUIDES-X3.md`).
+- Ancien scanner arrêté et supprimé (tâches, fonctions, site, dossier `raijin-old`) ; **base Supabase conservée**.
 - Suite proposée : mesurer le verdict de Raijin Shield sur ces tokens liquides qui meurent.
+
+## Retrait du banc de test (2026-12-22, branche `chore/retrait-banc`, architect)
+
+- Supprimés : 3 apps `raijin-banc-de-test*`, `libs/bench/*`, `infra/bench-migrate.sh` et son test, `infra/nginx/bench-web.conf`, et leurs références (alias, ESLint, CI, Compose, Dockerfile, scripts, `tools/env`, docs). `legacy/` et l'historique sont gardés.
+- Aucune dépendance npm retirée (toutes utilisées ailleurs) ; aucune migration Prisma touchée.
+- VPS déjà installé : variables `BENCH_*`, base et rôle `raijin_bench` tolérés et jamais supprimés (docs/DEPLOY.md A14). Scripts figés à réinstaller (C8).

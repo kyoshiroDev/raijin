@@ -7,10 +7,8 @@
 #   infra/deploy.sh --env dev       idem pour l'environnement dev (projet raijin-dev, infra/.env.dev, .env.dev.api)
 #   infra/deploy.sh --skip-build    redémarre sur les images déjà construites (migrations comprises)
 #   infra/deploy.sh --rollback      revient aux images du déploiement précédent (sans build ni migration)
-#   infra/deploy.sh --bench         prod seulement : inclut le banc (profil « bench ») : images, migrations
-#                                   raijin_bench, démarrage (infra/.env.bench-api et REDIS_BENCH_PASSWORD requis, A14)
 #   infra/deploy.sh --bot           inclut le bot Telegram (profil « bot ») : image, démarrage de raijin-bot, contrôles
-#                                   (section « Bot Telegram » de infra/.env, REDIS_BOT_PASSWORD requis, A16) ; combinable
+#                                   (section « Bot Telegram » de infra/.env, REDIS_BOT_PASSWORD requis, A16)
 #   Options : --yes (pas de question), --no-external-check (pas de contrôle HTTPS depuis l'extérieur)
 #   Déploiement continu : ce script n'y sert pas (infra/deploy-gate.sh et infra/release.sh, docs/DEPLOY.md partie C).
 #
@@ -24,19 +22,18 @@ RAIJIN_SCRIPT=deploy
 external=1
 # Tests (infra/ci/test-dev-env.sh) : pas de contrôle par le DNS public (le contrôle de routage local reste fait).
 [[ "${RAIJIN_NO_EXTERNAL_CHECK:-0}" == 1 ]] && external=0
-skip_build=0 rollback=0 bench=0 bot=0 assume_yes=0 env=prod bad_arg=''
+skip_build=0 rollback=0 bot=0 assume_yes=0 env=prod bad_arg=''
 while (( $# > 0 )); do
   case "$1" in
     --skip-build) skip_build=1 ;;
     --rollback) rollback=1 ;;
-    --bench) bench=1 ;;
     --bot) bot=1 ;;
     --yes) assume_yes=1 ;;
     --no-external-check) external=0 ;;
     --env)
       (( $# >= 2 )) || { echo "deploy.sh : --env attend une valeur." >&2; exit 1; }
       env="$2"; shift ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) bad_arg="$1" ;;
   esac
   shift
@@ -48,7 +45,6 @@ RAIJIN_ENV="$env"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
 [[ -z "$bad_arg" ]] || die "option inconnue : $bad_arg"
-[[ "$env" == dev && "$bench" == 1 ]] && die "--bench : le banc n'existe qu'en production."
 
 trap "warn \"déploiement interrompu (ligne \$LINENO). Rien n'a été supprimé ; voir docs/DEPLOY.md A12 (retour arrière).\"" ERR
 
@@ -83,10 +79,10 @@ for f in "$RAIJIN_ENV_FILE" "$RAIJIN_API_ENV_FILE"; do
 done
 
 for key in TRAEFIK_NETWORK TRAEFIK_CERTRESOLVER LANDING_DOMAIN APP_DOMAIN API_DOMAIN \
-           POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD BENCH_DB_PASSWORD REDIS_PASSWORD; do
+           POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD REDIS_PASSWORD; do
   [[ -n "$(env_get "$RAIJIN_ENV_FILE" "$key")" ]] || die "$key est vide dans $RAIJIN_ENV_FILE."
 done
-for key in RAIJIN_DB_PASSWORD BENCH_DB_PASSWORD REDIS_PASSWORD; do
+for key in RAIJIN_DB_PASSWORD REDIS_PASSWORD; do
   # Insérés dans des URL de connexion : caractères sûrs uniquement (openssl rand -hex 32).
   [[ "$(env_get "$RAIJIN_ENV_FILE" "$key")" =~ ^[A-Za-z0-9_-]{24,}$ ]] \
     || die "$key doit faire au moins 24 caractères parmi A-Z a-z 0-9 _ - (génère-le avec : openssl rand -hex 32)."
@@ -97,7 +93,7 @@ done
 file_name="$(env_get "$RAIJIN_ENV_FILE" RAIJIN_NAME)"
 [[ -z "$file_name" || "$file_name" == "$RAIJIN_NAME" ]] \
   || die "RAIJIN_NAME=$file_name dans $RAIJIN_ENV_FILE, attendu $RAIJIN_NAME pour l'environnement $RAIJIN_ENV."
-# En-tête X-Raijin-Edge posé par Traefik vers l'API et le banc de la prod (docs/SECURITY.md §17) : secret de la prod
+# En-tête X-Raijin-Edge posé par Traefik vers l'API de la prod (docs/SECURITY.md §17) : secret de la prod
 # seulement (64 hex, généré par infra/vps-setup.sh) ; jamais dans le dev (Traefik y retire l'en-tête). Valeur jamais affichée.
 if [[ "$RAIJIN_ENV" == dev ]]; then
   [[ -z "$(env_get "$RAIJIN_ENV_FILE" EDGE_SHARED_SECRET)" ]] \
@@ -152,32 +148,14 @@ fi
 unset traefik_expo
 
 active_profiles=()
-if [[ "$bench" == 1 ]]; then
-  [[ -d apps/raijin-banc-de-test-api ]] || die "--bench : apps/raijin-banc-de-test-api introuvable dans ce dépôt."
-  [[ -n "$(env_get "$RAIJIN_ENV_FILE" BENCH_BASIC_AUTH_USERS)" ]] || die "--bench : BENCH_BASIC_AUTH_USERS est vide (docs/DEPLOY.md A14)."
-  [[ -r "$RAIJIN_BENCH_API_ENV_FILE" ]] || die "--bench : fichier $RAIJIN_BENCH_API_ENV_FILE absent (modèle : docs/ENV.md, bloc « Banc »)."
-  perms="$(stat -L -c '%a' "$RAIJIN_BENCH_API_ENV_FILE")"
-  [[ "$perms" == 600 || "$perms" == 400 ]] || warn "$RAIJIN_BENCH_API_ENV_FILE est lisible par d'autres comptes (droits $perms) : chmod 600 $RAIJIN_BENCH_API_ENV_FILE"
-  # Utilisateur Redis raijin-bench (ACL limitée à raijin-bench:*) : mot de passe propre, différent de celui de l'API.
-  [[ "$(env_get "$RAIJIN_ENV_FILE" REDIS_BENCH_PASSWORD)" =~ ^[A-Za-z0-9_-]{24,}$ ]] \
-    || die "--bench : REDIS_BENCH_PASSWORD doit faire au moins 24 caractères parmi A-Z a-z 0-9 _ - (openssl rand -hex 32)."
-  [[ "$(env_get "$RAIJIN_ENV_FILE" REDIS_BENCH_PASSWORD)" != "$(env_get "$RAIJIN_ENV_FILE" REDIS_PASSWORD)" ]] \
-    || die "--bench : REDIS_BENCH_PASSWORD doit être différent de REDIS_PASSWORD."
-  [[ -n "$(env_get "$RAIJIN_BENCH_API_ENV_FILE" BENCH_OWNER_EMAIL)" ]] || die "--bench : BENCH_OWNER_EMAIL est vide dans $RAIJIN_BENCH_API_ENV_FILE."
-  bench_mode="$(env_get "$RAIJIN_BENCH_API_ENV_FILE" BENCH_MODE)"
-  [[ "$bench_mode" == shadow || "$bench_mode" == primary ]] || die "--bench : BENCH_MODE doit valoir shadow ou primary dans $RAIJIN_BENCH_API_ENV_FILE."
-  log "banc : mode $bench_mode."
-  active_profiles+=(bench)
-fi
-
 if [[ "$bot" == 1 ]]; then
   [[ -d apps/bot ]] || die "--bot : apps/bot introuvable dans ce dépôt."
-  # Utilisateur Redis raijin-bot (ACL limitée à raijin-bot:*) : mot de passe propre, différent des deux autres.
+  # Utilisateur Redis raijin-bot (ACL limitée à raijin-bot:*) : mot de passe propre, différent de celui de l'API.
   bot_redis="$(env_get "$RAIJIN_ENV_FILE" REDIS_BOT_PASSWORD)"
   [[ "$bot_redis" =~ ^[A-Za-z0-9_-]{24,}$ ]] \
     || die "--bot : REDIS_BOT_PASSWORD doit faire au moins 24 caractères parmi A-Z a-z 0-9 _ - dans $RAIJIN_ENV_FILE (openssl rand -hex 32)."
-  [[ "$bot_redis" != "$(env_get "$RAIJIN_ENV_FILE" REDIS_PASSWORD)" && "$bot_redis" != "$(env_get "$RAIJIN_ENV_FILE" REDIS_BENCH_PASSWORD)" ]] \
-    || die "--bot : REDIS_BOT_PASSWORD doit être différent de REDIS_PASSWORD et de REDIS_BENCH_PASSWORD."
+  [[ "$bot_redis" != "$(env_get "$RAIJIN_ENV_FILE" REDIS_PASSWORD)" ]] \
+    || die "--bot : REDIS_BOT_PASSWORD doit être différent de REDIS_PASSWORD."
   unset bot_redis
   # Valeurs lues pour être COMPARÉES, jamais affichées.
   if [[ -z "$(env_get "$RAIJIN_ENV_FILE" TELEGRAM_BOT_TOKEN)" ]]; then
@@ -239,10 +217,8 @@ compose config -q || die "fichiers Compose invalides avec ces variables."
 
 services=(raijin-api raijin-web raijin-landing)
 [[ "$RAIJIN_ENV" == dev ]] && services+=(raijin-mailpit)
-[[ "$bench" == 1 ]] && services+=(raijin-bench-api raijin-bench-web)
 [[ "$bot" == 1 ]] && services+=(raijin-bot)
 images=(api web landing migrate)
-[[ "$bench" == 1 ]] && images+=(bench-api bench-web bench-migrate)
 [[ "$bot" == 1 ]] && images+=(bot)
 
 # --- Retour arrière ---------------------------------------------------------------------------------
@@ -293,11 +269,6 @@ if [[ "$skip_build" == 0 ]]; then
   done
   log "build de raijin-migrate…"
   compose --profile tools build raijin-migrate
-  if [[ "$bench" == 1 ]]; then
-    for svc in raijin-bench-api raijin-bench-web; do log "build de $svc…"; compose build "$svc"; done
-    log "build de raijin-bench-migrate…"
-    compose --profile tools build raijin-bench-migrate
-  fi
   if [[ "$bot" == 1 ]]; then log "build de raijin-bot…"; compose build raijin-bot; fi
   for img in "${images[@]}"; do
     docker image inspect "$RAIJIN_NAME/$img:latest" >/dev/null 2>&1 && docker image tag "$RAIJIN_NAME/$img:latest" "$RAIJIN_NAME/$img:$commit"
@@ -311,8 +282,7 @@ log "bases et utilisateurs (idempotent)…"
 docker exec -i "$RAIJIN_PG_CONTAINER" sh /docker-entrypoint-initdb.d/10-raijin-databases.sh
 
 has_migrations() { [[ "$(pg_sql -d "$1" -c "SELECT to_regclass('public._prisma_migrations') IS NOT NULL;" 2>/dev/null || echo f)" == "t" ]]; }
-if [[ "$RAIJIN_ENV" == prod ]] && { has_migrations raijin || { [[ "$bench" == 1 ]] && has_migrations raijin_bench; }; }; then
-  # backup.sh sauvegarde raijin ET raijin_bench (si elle existe).
+if [[ "$RAIJIN_ENV" == prod ]] && has_migrations raijin; then
   log "sauvegarde avant migration…"
   "$RAIJIN_INFRA/backup.sh" --no-offsite || die "sauvegarde avant migration en échec : migration annulée."
 elif [[ "$RAIJIN_ENV" == dev ]]; then
@@ -323,12 +293,6 @@ log "migrations Prisma (migrate deploy)…"
 docker image inspect "$RAIJIN_NAME/migrate:${RAIJIN_TAG:-latest}" >/dev/null 2>&1 \
   || die "image $RAIJIN_NAME/migrate absente : relance sans --skip-build."
 compose --profile tools run --rm raijin-migrate
-if [[ "$bench" == 1 ]]; then
-  log "migrations Prisma du banc (raijin_bench, utilisateur raijin_bench)…"
-  docker image inspect "$RAIJIN_NAME/bench-migrate:${RAIJIN_TAG:-latest}" >/dev/null 2>&1 \
-    || die "image $RAIJIN_NAME/bench-migrate absente : relance sans --skip-build."
-  compose --profile tools run --rm raijin-bench-migrate
-fi
 
 # --- 4. Démarrage -----------------------------------------------------------------------------------
 log "démarrage de ${services[*]}…"
@@ -414,15 +378,6 @@ if [[ "$external" == 1 ]]; then
     code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' --data '{}' \
       "https://$API_DOMAIN/telegram/webhook" 2>/dev/null || echo 000)"
     if [[ "$code" == 401 ]]; then log "OK   https://$API_DOMAIN/telegram/webhook → 401 sans secret"; else warn "https://$API_DOMAIN/telegram/webhook répond $code (401 attendu sans secret)"; failed=1; fi
-  fi
-  if [[ "$bench" == 1 ]]; then
-    # Double verrou : sans basicAuth, Traefik doit répondre 401 partout (front, API, robots.txt).
-    BENCH_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" BENCH_DOMAIN)"
-    BENCH_DOMAIN="${BENCH_DOMAIN:-banc.raijinshield.com}"
-    for url in "https://$BENCH_DOMAIN/" "https://$BENCH_DOMAIN/api/health"; do
-      code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" 2>/dev/null || echo 000)"
-      if [[ "$code" == 401 ]]; then log "OK   $url → 401 sans mot de passe"; else warn "$url répond $code (401 attendu sans basicAuth)"; failed=1; fi
-    done
   fi
   [[ "$failed" == 0 ]] || warn "certains contrôles extérieurs échouent : DNS pas encore propagé, certificat en cours d'émission, ou routeur Traefik (docs/DEPLOY.md A11)."
 fi

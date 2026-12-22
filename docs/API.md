@@ -368,12 +368,3 @@ Posés par `setupApp` (Helmet) sur toutes les réponses JSON :
   méthodes `GET, HEAD, POST, PUT, PATCH, DELETE`, en-têtes `Content-Type` et `X-CSRF-Token`, `max-age` 600 s ;
 - `Cache-Control: no-store` sur les erreurs et les réponses personnelles ; cache public court explicite sur les
   routes publiques (plans, dernière analyse, page et image de partage, clé VAPID).
-
-## 7. API du banc de test (privée)
-
-`apps/raijin-banc-de-test-api` expose une API distincte, préfixe **`/api`** (et non `/api/v1`), base
-`raijin_bench` séparée. Elle est **privée** : un seul compte, le propriétaire (`BENCH_OWNER_EMAIL`), sans
-inscription ni mot de passe oublié (gestion par la CLI du conteneur). Connexion `POST /api/auth/login` par mot de
-passe argon2id + TOTP (10/min par IP, `Origin` contrôlé), puis `GET /api/auth/session` et `POST /api/auth/logout` ;
-toutes les autres routes exigent cette session (cookies httpOnly, CSRF double-submit), et le flux temps réel passe
-par SSE (`GET /api/events`). Inventaire des routes, jobs et tables : **`docs/BENCH.md`**.

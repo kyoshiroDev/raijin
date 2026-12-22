@@ -32,13 +32,11 @@ dans `.gitignore`). Pour le consulter : `pnpm nx graph` (navigateur) ou
 | `api-wallet` | `libs/api/wallet` | Scan de wallet en lecture seule : endpoint, quota de scans, cache par wallet, réutilisation des verdicts par mint (phase 5) | `scope:api`, `type:feature` |
 | `api-billing` | `libs/api/billing` | Abonnement : `BillingProvider` (Stripe / simulation), Checkout, portail, webhooks idempotents, `Subscription` (phase 6) | `scope:api`, `type:feature` |
 | `api-trial` | `libs/api/trial` | Essai Pro : job de fin d'essai, e-mails J+1 / J-2 / J0, récapitulatif, conversion admin (phase 6) | `scope:api`, `type:feature` |
-| `api-solana` | `libs/api/solana` | Clients Helius / RPC, DexScreener, GeckoTerminal, Jupiter, RugCheck, file de débit, agrégateur de faits (partagé avec l'API du banc) | `scope:solana`, `type:data-access` |
+| `api-solana` | `libs/api/solana` | Clients Helius / RPC, DexScreener, GeckoTerminal, Jupiter, RugCheck, file de débit, agrégateur de faits | `scope:solana`, `type:data-access` |
 | `api-prisma` | `libs/api/prisma` | Schéma Prisma, migrations, client généré, `PrismaService` | `scope:api`, `type:data-access` |
 | `api-core` | `libs/api/core` | Socle Nest transverse : config Zod, filtre d'erreurs, Helmet, CORS, throttler, CSRF, cookies | `scope:api`, `type:util` |
-| `raijin-banc-de-test` | `apps/raijin-banc-de-test` | Front Angular 22 zoneless du banc (importé de `raijin-old`, phase 1 bis) | `scope:bench`, `type:app` |
-| `bench-verdicts` | `libs/bench/verdicts` | Justesse des verdicts (phase 7 bis) : contrats du suivi, issues, métriques, variantes, rétention (TS pur) | `scope:bench`, `type:util` |
 
-Prévus plus tard : `raijin-banc-de-test-api` (phase 8 bis), `libs/bench/*` (`scope:bench`),
+Prévus plus tard :
 `libs/web/feature-admin`, `libs/api/admin`, `libs/api/analytics`.
 
 ### Hors Nx : `legacy/`
@@ -46,8 +44,8 @@ Prévus plus tard : `raijin-banc-de-test-api` (phase 8 bis), `libs/bench/*` (`sc
 `legacy/` contient la référence en lecture seule de l'ancien scanner (`supabase/`, `scripts/`,
 `docs/`, `vercel.json` ; voir `legacy/README.md`). Ce n'est **pas** un projet Nx : ignoré par
 `.nxignore` (et `.prettierignore`), rien n'y est linté, testé ni buildé, et aucun projet ne
-l'importe (un import relatif serait refusé par `@nx/enforce-module-boundaries`). Supprimé après
-la bascule du banc (phase 8 bis).
+l'importe (un import relatif serait refusé par `@nx/enforce-module-boundaries`). Conservé après le
+retrait du banc (docs/BENCH.md).
 
 ## 2. Frontières (`@nx/enforce-module-boundaries`, bloquante, dans `eslint.config.mjs`)
 
@@ -65,9 +63,7 @@ Par **scope** :
 - `scope:api` → `api`, `solana`, `shared` (jamais `web`).
 - `scope:landing` → `landing`, `shared`.
 - `scope:shared` → `shared` uniquement.
-- `scope:solana` → `solana`, `shared` (intégrations Solana côté serveur, `libs/api/solana` ; ni `api` ni `bench`).
-- `scope:bench` → `bench`, `solana`, `shared` (le banc réutilise `libs/api/solana`, PROMPT.md §4.8).
-- **Aucun projet Raijin ne dépend de `scope:bench`** (aucune règle ne l'autorise ; seul `scope:bench` lui-même le peut).
+- `scope:solana` → `solana`, `shared` (intégrations Solana côté serveur, `libs/api/solana` ; jamais `api`).
 
 Note : les modules Nest de `libs/api/*` sont taggés `type:feature` (ils jouent le rôle de
 « feature » côté serveur et peuvent dépendre de `util`, `contracts` et d'autres modules Nest).
@@ -94,24 +90,6 @@ Note : les modules Nest de `libs/api/*` sont taggés `type:feature` (ils jouent 
 - **Tests** : Jest pour l'API et les libs `api`, Vitest pour Angular et les libs partagées,
   Playwright pour l'e2e.
 - **Nommage** : fichiers en kebab-case, sélecteurs Angular préfixés `rj-`.
-
-### Exceptions assumées du banc (`raijin-banc-de-test`)
-
-Code d'origine importé tel quel pour ne pas modifier le comportement des calculs avant la mesure :
-- ~~`noUncheckedIndexedAccess: false`~~ : **levée en phase 9** (T9 e). Les 196 erreurs restantes
-  (74 dans le code et les gabarits, 122 dans les tests) sont corrigées par 196 assertions non nulles `!` seulement
-  (effacées à la compilation : aucun changement de calcul, diff vérifié caractère par caractère, 766
-  tests d'origine verts sans modifier une assertion) ; le banc hérite désormais de
-  `tsconfig.base.json` comme le reste du dépôt. Ces `!` marquent les accès que le code d'origine
-  supposait toujours définis : un vrai garde (changement de comportement) ne s'ajoute qu'avec un test.
-- **Thème d'origine conservé** (`apps/raijin-banc-de-test/src/styles.css`, Tailwind 4 limité à
-  ses propres sources par `source(".")`, police Inter auto-hébergée, CSP `font-src 'self'`) : il
-  n'importe pas `libs/brand/tokens.css`. Seule contrainte vérifiée : sa couleur `warn` (badge
-  « BANC DE TEST ») est identique au token `warn` de `libs/brand` (`bench-badge.spec.ts`).
-- Sélecteurs `app-` conservés ; aucune règle ESLint désactivée.
-- Aucune configuration d'environnement ni clé : le front appelle l'API du banc sur la même origine (`/api`,
-  client `src/app/core/api/`, cookies `rjb_*` + CSRF double-submit, SSE `/api/events`) ; `serve` (port 4300)
-  relaie `/api` vers `localhost:3300` (`proxy.conf.json`). Cible `write-env` et supabase-js retirés (phase 8 bis, T8).
 
 ## 4. Styles et thème
 
@@ -308,8 +286,7 @@ annulation des exécutions obsolètes. E2E Playwright et Lighthouse uniquement s
 
 - **Job `images`** (phase 8 ; PR vers `main` après le job principal, ou `gh workflow run ci.yml --ref dev -f
   suite=images`) : `docker compose -f infra/docker-compose.yml build` depuis la racine du dépôt (BuildKit ; services
-  `raijin-api`, `raijin-web`, `raijin-landing`, `raijin-migrate` ; `raijin-bench-*` seulement si
-  `apps/raijin-banc-de-test-api` existe), images **locales, jamais poussées**. `docker/bake-action` a été abandonné
+  `raijin-api`, `raijin-web`, `raijin-landing`, `raijin-migrate`), images **locales, jamais poussées**. `docker/bake-action` a été abandonné
   (chemins de `files` et `env_file` résolus hors du dossier du compose) ; **pas de cache GitHub** pour les images
   (il faudrait une action tierce de plus pour l'exposer à `docker compose build`). Variables factices tirées au hasard
   et masquées (`infra/ci/fake-env.sh` : refuse de tourner hors GitHub Actions et d'écraser un `infra/.env*` existant).
@@ -330,8 +307,8 @@ annulation des exécutions obsolètes. E2E Playwright et Lighthouse uniquement s
   et à la demande : quelques exécutions par mois, soit ≈ 5 % du quota de 2 000 min.
 - **Limites connues de l'infra** (audit phase 8, détail dans `docs/DEPLOY.md` A15) : aucun CDN devant Traefik
   (`TRUST_PROXY=1`) ; réseau Traefik partagé avec MTC (un conteneur voisin peut joindre l'API directement et forger
-  `X-Forwarded-For` : piste du sous-réseau de confiance) (M7) ; ACL Redis par application à poser avec le banc en
-  8 bis (M6).
+  `X-Forwarded-For` : piste du sous-réseau de confiance) (M7) ; ACL Redis par application posées en
+  8 bis (M6, §17.5).
 
 ## 7. Variables d'environnement
 
@@ -348,8 +325,7 @@ Voir `docs/ENV.md` (modèle du `.env.example`).
   (`dependsOn` dans `nx.json`), pour que la CI fonctionne sans étape manuelle.
 - Exporte `ApiPrismaModule` (global) et `PrismaService` (connexion au démarrage, fermeture propre).
   Seuls les modules `libs/api/*` l'importent ; jamais le front (frontière `scope:api`).
-- Pourquoi pas dans `apps/api` : l'app reste fine, et le futur `raijin-banc-de-test-api` aura sa
-  propre lib Prisma (`scope:bench`, base `raijin_bench`) sans couplage.
+- Pourquoi pas dans `apps/api` : l'app reste fine.
 - Enums Prisma alignés **à l'identique** sur les contrats : `Plan { FREE PRO }`, `Role { USER ADMIN }`
   (le profil public `PublicUser` les réutilise sans conversion). Identifiants `uuid` (v7 si disponible).
 - Modèle (migration `init`, toutes les tables de PROMPT.md §5 posées dès la phase 2) : `User` (avec
@@ -513,9 +489,8 @@ jeton e-mail invalide 400, session absente 401 `AUTH_SESSION_EXPIRED`, CSRF 403.
   aucune horloge (âges calculés depuis `facts.observedAt`), seuils fournis par une fabrique
   (`createRiskEngine(config)`) pour que le banc évalue des variantes. Règles dans `docs/SCORING.md`.
   Couverture ≥ 80 % (lignes et branches).
-- **`libs/api/solana`** (`api-solana`, **`scope:solana`**, `type:data-access`) : serveur uniquement,
-  réutilisé par `raijin-banc-de-test-api` (le tag `scope:solana` est autorisé pour `scope:api` et
-  `scope:bench`, et ne dépend lui-même que de `scope:shared`). Contenu :
+- **`libs/api/solana`** (`api-solana`, **`scope:solana`**, `type:data-access`) : serveur uniquement
+  (le tag `scope:solana` est autorisé pour `scope:api`, et ne dépend lui-même que de `scope:shared`). Contenu :
   - un client par source : `helius` (RPC + DAS), `solana-rpc` (RPC public), `dexscreener`,
     `geckoterminal`, `jupiter` (lite-api quote, **devis seulement**), `rugcheck` ; chacun reçoit un
     `fetch` injecté (tests sans réseau) et valide la réponse avec un schéma Zod **local** (types de
@@ -528,7 +503,7 @@ jeton e-mail invalide 400, session absente 401 `AUTH_SESSION_EXPIRED`, CSRF 403.
     → `RiskFacts` + statut par source (ok / erreur / ignorée, latence), sous une échéance globale de 8 s ;
     `light` (sans historique du créateur ni devis de vente) servira au scan de wallet (phase 5), avec
     `getTokenAccountsByOwner` réservé dans le client RPC ;
-  - ports `CacheStore` (get/set TTL) et `Clock`, implémentés par l'API (Redis) et plus tard par le banc :
+  - ports `CacheStore` (get/set TTL) et `Clock`, implémentés par l'API (Redis) :
     la lib ne dépend pas de Redis ni de Prisma ;
   - `ApiSolanaModule` Nest configurable (`forRootAsync`) qui assemble le tout.
 - **`libs/api/analysis`** (`api-analysis`, `scope:api`, `type:feature`) : contrôleur, cache, déduplication,
@@ -542,11 +517,11 @@ jeton e-mail invalide 400, session absente 401 `AUTH_SESSION_EXPIRED`, CSRF 403.
 `GET analyses/quota` (`QuotaInfo`) · `GET og/:mint.png` (image 1200×630) ·
 `GET share/t/:mint` (HTML de la page publique avec balises OG injectées, voir 9.7).
 
-### 9.3 Débit Helius (plan Free : 10 req/s RPC, 2 req/s DAS, 1 M crédits/mois, **partagés avec le banc**)
+### 9.3 Débit Helius (plan Free : 10 req/s RPC, 2 req/s DAS, 1 M crédits/mois)
 - Répartition **statique** par processus (pas de coordination inter-processus) : API Raijin 7 req/s RPC et
-  1,5 req/s DAS, banc 3 req/s et 0,5 req/s (variables `HELIUS_RPC_RPS`, `HELIUS_DAS_RPS`).
+  1,5 req/s DAS (variables `HELIUS_RPC_RPS`, `HELIUS_DAS_RPS`).
 - Budget de crédits journalier compté dans Redis (`HELIUS_DAILY_CREDIT_BUDGET`, défaut API 22 000 ≈ 66 %
-  du mois, banc 10 000) ; au-delà, repli sur le RPC public quand c'est possible, sinon contrôle
+  du mois) ; au-delà, repli sur le RPC public quand c'est possible, sinon contrôle
   `unavailable` (résultat `degraded`), jamais d'erreur bloquante.
 - Autres sources (sans compte, limites à confirmer par solana-data dans leur doc et à mettre en
   configuration) : DexScreener ≈ 4 req/s, GeckoTerminal 0,5 req/s, Jupiter lite-api 1 req/s,
@@ -1019,11 +994,11 @@ Lantern derrière toutes les requêtes et tâches qui le précèdent (LCP 5,5–
 
 ### 11.3 Jobs : BullMQ (tranché) plutôt que `@nestjs/schedule`
 - **BullMQ** (`bullmq` + `@nestjs/bullmq`, sur le Redis déjà présent) : planification persistante (Job Schedulers),
-  reprises avec backoff, déduplication par `jobId`, concurrence par worker, survie aux redémarrages ; même technologie
-  que l'API du banc (phase 8 bis). `@nestjs/schedule` écarté : cron en mémoire, sans reprise, sans déduplication, passes
+  reprises avec backoff, déduplication par `jobId`, concurrence par worker, survie aux redémarrages .
+  `@nestjs/schedule` écarté : cron en mémoire, sans reprise, sans déduplication, passes
   qui se chevauchent si un traitement dépasse la période, jobs perdus au redémarrage.
 - Files : `watch` (planificateur + passes), `notify` (push, e-mail groupé), `maintenance` (purges ; la fin d'essai
-  horaire de la phase 6 s'y ajoute). Préfixe `BULLMQ_PREFIX` (`raijin`, banc `raijin-bench`).
+  horaire de la phase 6 s'y ajoute). Préfixe `BULLMQ_PREFIX` (`raijin`).
 - Redis : BullMQ exige `maxmemory-policy noeviction` ; toutes les clés de cache ont un TTL (déjà le cas). À poser dans
   `docker-compose.dev.yml` maintenant et dans le compose de prod (phase 8). `pnpm install` : vérifier les scripts
   d'installation (`msgpackr-extract` est déjà refusé dans `allowBuilds`) et `pnpm audit --prod`.
@@ -1036,8 +1011,9 @@ Lantern derrière toutes les requêtes et tâches qui le précèdent (LCP 5,5–
 - Tests : `JOBS_ENABLED=false` en unitaire (services testés sans Redis via ports) ; e2e avec Redis réel et
   `JOBS_TEST_TRIGGER=1`.
 
-### 11.4 Fréquence, étalement et budget Helius (1 M crédits/mois partagés avec le banc)
-- 1 M/mois ≈ **33 300 crédits/jour** : banc 10 000, API 22 000 (`HELIUS_DAILY_CREDIT_BUDGET`), marge ≈ 1 300.
+### 11.4 Fréquence, étalement et budget Helius (1 M crédits/mois)
+- 1 M/mois ≈ **33 300 crédits/jour** : API 22 000 (`HELIUS_DAILY_CREDIT_BUDGET`), marge ≈ 11 300 depuis le retrait
+  du banc (valeurs inchangées).
   Dans l'API, voie `watch` plafonnée à **12 000/jour** (`WATCH_DAILY_CREDIT_BUDGET`) ; les analyses à la demande gardent
   au moins 10 000 (≈ 700 analyses fraîches à ~14 crédits). Compteurs Redis `helius:credits:<jour>` (global) et
   `helius:credits:watch:<jour>` (voie), même script Lua atomique.
@@ -1759,151 +1735,26 @@ Mêmes fixtures pour Jest, api-e2e (`ANALYSIS_FIXTURES=1`) et Playwright (répon
 - Mesure : cible `web-e2e:lighthouse` étendue aux pages de la landing (accueil, tarifs, un guide), médiane de 3 sur le
   runner GitHub ; Performance, Accessibilité, Bonnes pratiques, SEO ≥ 95.
 
-## 16. Banc : mesure des verdicts (phase 7 bis)
+## 16. Banc : mesure des verdicts (phase 7 bis) — retiré
 
-Préparée maintenant en code pur et testé dans `libs/bench/verdicts` (`@raijin/bench-verdicts`, `scope:bench`,
-`type:util`, sans I/O ni horloge : `now` est toujours un paramètre). Branchée en phase 8 bis sur la base
-`raijin_bench` et les jobs BullMQ. Aucune écriture sur Supabase ni Vercel. Contrats Zod dans
-`libs/bench/verdicts/src/lib/contracts.ts` (propres au banc, donc hors `shared-contracts`).
+Retiré du dépôt le 2026-12-22 avec tout le banc de test (`docs/BENCH.md`, `docs/LIQUIDES-X3.md`) ; conception dans
+l'historique Git. Les numéros des sections 16 et 17 sont gardés : le code et d'autres documents y renvoient.
 
-### 16.1 Enregistrement et fenêtres de suivi
-- Un `VerdictRecord` par token analysé et version du moteur : verdict, codes de raison, contrôles en `warn`/`danger`,
-  `baseline` (prix USD, liquidité USD, supply brute en chaîne décimale comparée en `bigint`), et les `RiskFacts`
-  complets (rejeu des variantes). `verdictAt` = `facts.observedAt`.
-- Horizons : 24 h (tolérance + 6 h), 72 h (+ 12 h), 7 j (+ 24 h) après `verdictAt`. Une observation hors fenêtre
-  est écartée (comptée comme « manquante »), jamais réaffectée à un autre horizon.
+## 17. Briques serveur et Redis (issus de la phase 8 bis)
 
-### 16.2 Définition des issues (`DEFAULT_OUTCOME_THRESHOLDS`, configurables)
-- `LP_REMOVED` : `lpRemoved === true`, ou liquidité ≤ 10 % de la liquidité au verdict si celle-ci ≥ 1 000 $.
-- `PRICE_CRASH_90` : prix ≤ 10 % du prix au verdict (chute ≥ 90 %).
-- `MINT_USED` : supply brute observée > supply au verdict (nouveaux tokens émis).
-- `TOKEN_DEAD` : aucun pool trouvé, ou liquidité < 1 000 $, ou volume 24 h < 100 $.
-- Statut : `rug` si au moins un des trois premiers événements ; sinon `dead` si `TOKEN_DEAD` ; sinon `alive` ;
-  `unknown` si prix et liquidité sont tous deux inconnus et qu'aucun événement n'est constaté. **Cumulatif** :
-  un événement constaté à 24 h reste acquis à 72 h et 7 j (l'issue à un horizon = union des observations
-  jusqu'à cet horizon). Les `unknown` sont exclus des métriques, et leur nombre est affiché.
-
-### 16.3 Métriques de justesse (par horizon, par version du moteur)
-- Classe positive par défaut : `rug` (« X % des rugs signalés à l'avance ») ; vue secondaire `rug` ∪ `dead`.
-- Précision du verdict Danger = rugs parmi les Danger ; rappel = Danger parmi les rugs ; taux de faux « Sain » =
-  rugs parmi les Sain. Prudence n'est ni positif ni négatif prédit : affiché à part (taux de rug des Prudence).
-- Pouvoir prédictif par code de raison et par contrôle signalé : taux de rug avec / sans le signal, et lift
-  (taux avec / taux global). Classement seulement pour un support ≥ 10 tokens portant le signal.
-- Chaque proportion porte son effectif et un **intervalle de Wilson à 95 %** (z = 1,96). Effectif < 30 :
-  `insufficient = true`, l'écran affiche « échantillon insuffisant » au lieu du pourcentage, et aucun chiffre
-  n'est réutilisable pour le marketing (PROMPT.md §4.8 : « uniquement si les chiffres le justifient »).
-
-### 16.4 Variantes du moteur
-- `EngineVariant` = identifiant (`^[a-z0-9][a-z0-9-]{0,31}$`, `reference` réservé), libellé, surcharges numériques
-  de `RiskEngineConfig` et poids de raisons ; moteur = `createRiskEngine({ ...overrides, version })`, la config
-  étant validée par `resolveRiskEngineConfig` (une surcharge inconnue est refusée par la lib du banc).
-- Version : `<RISK_ENGINE_VERSION>-variante.<id>` (`variantEngineVersion`) + **empreinte** déterministe
-  (FNV-1a 32 bits sur le JSON à clés triées de la config résolue) stockée avec chaque rejeu : deux contenus
-  différents sous le même identifiant ne sont jamais confondus.
-- Rejeu : sur les `VerdictRecord` dont `facts.version === RISK_FACTS_VERSION` (les autres sont comptés et
-  écartés), mêmes issues pour la référence et la variante. Sortie : métriques des deux côtés, matrice des
-  changements de verdict (de → vers) et changements « corrigés » / « dégradés » par rapport à l'issue.
-- Une variante ne passe dans Raijin que via une PR qui modifie `DEFAULT_RISK_ENGINE_CONFIG` et la version du
-  moteur (docs/SCORING.md) ; le banc ne modifie jamais le moteur de Raijin.
-
-### 16.5 Rétention et alerte de taille (`DEFAULT_RETENTION_POLICY`)
-- Snapshots détaillés de collecte : 30 j ; verdicts et observations de suivi : 365 j (minimum 30 j, toujours
-  au-delà de la fenêtre 7 j + tolérance) ; `job_runs` : 30 j ; agrégats quotidiens : conservés.
-  Les agrégats sont calculés avant la purge (même ordre que Raijin, §14.5).
-- Alerte de taille : `used / allocated` ≥ 0,8 → `warn`, ≥ 0,95 → `critical` ; notification seulement au
-  changement de niveau à la hausse (pas de répétition). Envoi (e-mail + push du banc) en phase 8 bis.
-
-### 16.6 Écran du banc
-- Route `/justesse` dans la zone connectée de `apps/raijin-banc-de-test` (lien dans l'onglet Performance) :
-  tableau de justesse par horizon et comparaison côte à côte référence / variante. Mobile first : cartes empilées
-  < 768 px, tableau au-delà. Badge « BANC DE TEST », pas de mascotte, thème du banc.
-- Données : **simulées** (`simulation.ts` de la lib, jeu déterministe à graine, bandeau « Données simulées »)
-  tant que l'API du banc n'existe pas ; un port `VerdictQualitySource` est remplacé par le client HTTP en 8 bis.
-
-## 17. Banc sur le VPS (phase 8 bis)
-
-Portage de Raijin-banc-de-test (Supabase + Vercel) sur le VPS : API NestJS `apps/raijin-banc-de-test-api`,
-base `raijin_bench`, BullMQ préfixé `raijin-bench`, front `apps/raijin-banc-de-test` branché sur l'API.
-Inventaire de l'existant et équivalents cibles : `docs/BENCH.md` (T1). Aucune écriture sur Supabase ni
-Vercel par un agent ; migration et bascule lancées par l'utilisateur.
-
-### 17.1 Scopes et frontières
+### 17.1 Briques `scope:server`
 | Tag | Projets | Peut dépendre de |
 |---|---|---|
-| `scope:bench` | `raijin-banc-de-test`, `raijin-banc-de-test-api`, `libs/bench/*` | `bench`, `server`, `solana`, `shared` |
 | `scope:server` | `libs/server/push` (`@raijin/server-push`), `libs/server/security` (`@raijin/server-security`) | `server`, `shared` |
 | `scope:api` | `api`, `libs/api/*` | `api`, `server`, `solana`, `shared` |
 
-- `scope:server` : briques Node **sans métier** partagées par les deux API (envoi web-push VAPID ;
-  argon2id, TOTP, codes de secours, secret-box). Elles ne lisent aucune variable d'environnement : clés,
-  paires VAPID et paramètres sont passés par l'application appelante (paires et secrets distincts par API).
-  Le code est extrait de `libs/api/notifications` et `libs/api/auth` en T3 ; un éventuel `server-http`
-  (filtre d'erreur, pipe Zod, CSRF, cookies) ne sera créé que si l'extraction depuis `api-core` est sans métier.
-- Inchangé : aucun projet Raijin (`web`, `api`, `landing`, `shared`, `solana`, `server`) ne dépend de
-  `scope:bench` ; `scope:bench` ne dépend jamais de `scope:api`. Règle dans `eslint.config.mjs`
-  (`@nx/enforce-module-boundaries`), vérifiée par sondes temporaires et par `nx graph`.
+- `scope:server` : briques Node **sans métier** (envoi web-push VAPID ; argon2id, TOTP, codes de secours, secret-box),
+  extraites de `libs/api/notifications` et `libs/api/auth`. Elles ne lisent aucune variable d'environnement : clés,
+  paires VAPID et paramètres sont passés par l'application appelante. Règle dans `eslint.config.mjs`
+  (`@nx/enforce-module-boundaries`).
 
-### 17.2 Projets
-Créés (tous `scope:bench`, alias `@raijin/bench-*`, aucun import de `scope:api` ; `bench-solana` passe par
-`@raijin/api-solana`, tag `scope:solana`) :
-
-| Projet | Type | Rôle |
-|---|---|---|
-| `apps/raijin-banc-de-test-api` | app (`@nx/nest`) | app **fine** : `main.ts` (bootstrap, port `API_PORT`, 3000 dans `raijin-bench-api`) et `cli.ts` (`create-owner`, `set-password`, `reset-2fa`, alias `enroll-totp` / `reset-totp`, via `benchCliMain` de `bench-core`) ; le métier vit dans les libs |
-| `apps/raijin-banc-de-test` | app Angular | front du banc, **affichage seulement** (composants, stores à signaux, routes, PWA) ; client HTTP et SSE dans l'app (`src/app/core/api/` : `BenchApi`, `BenchEvents`), pas de lib `bench-data-access` séparée ; exceptions §17.8 |
-| `libs/bench/web-logic` | `type:util` | logique pure du front (`@raijin/bench-web-logic`) : modèles et lecture des lignes de l'API, backtest, performance, presets, portefeuille simulé, graphe de prix, alertes, coût aller-retour, formatage ; points d'entrée par domaine (`/opportunities`, `/alerts`, `/strategy-lab`, `/portfolio`, `/performance`, `/paper-trade`, `/settings`, `/shadow`, `/verdict-quality`, `/testing` pour les specs) ; ni Angular ni API Node |
-| `libs/bench/contracts` | `type:contracts` | contrats Zod (§17.3) et seuils officiels de bascule `SHADOW_ACCEPTANCE` / `evaluateShadowAcceptance` (§17.6) |
-| `libs/bench/core` | `type:feature` | config validée au démarrage, auth du compte unique, CSRF, limites par IP, jobs BullMQ (`BenchJobRegistry`, `BenchJobRunner`, `BenchJobScheduler`, `job_runs`), SSE, mode `shadow`/`primary` (`BenchModeService`, `BenchNotifier`), `/api/health`, `/api/status`, CLI |
-| `libs/bench/prisma` | `type:data-access` | schéma, migrations SQL (fonctions et déclencheurs d'origine à l'identique, schémas `shadow_ref` et `archive`), `BenchPrismaService`, `BenchSqlService` (pool `pg` + `SqlBenchDbExecutor`), listes de tables partagées avec `infra/bench-migrate.sh` (`bench-tables.ts`) |
-| `libs/bench/engine` | `type:util` | port Node des 7 Edge Functions et de `_shared` (sans Nest), client `BenchDb` (ci-dessous) |
-| `libs/bench/collect` | `type:feature` | jobs `scan-tokens`, `enrich-tokens`, `label-outcomes`, `wallet-study-collect`, lectures tokens / alertes / réglages / push |
-| `libs/bench/trading` | `type:feature` | SIMULATION : `paper-engine`, `backtest-run`, `backtest-nightly`, ex-RPC `paper_*`, `performance_*`, labo |
-| `libs/bench/quality` | `type:feature` | mesure du risque (§16) : `verdict-follow-up`, `verdict-aggregate` (agrégats, rejeu, précalcul du rapport de justesse), `retention-purge`, `storage-check`, `GET /api/verdicts/quality` (lit le précalcul), `GET /api/shadow/comparison` |
-| `libs/bench/solana` | `type:data-access` | `createBenchSolana` : `SolanaDataService` de `api-solana` avec les paramètres du banc (§17.5), budget Redis préfixé, recul sur 429, source `getTransactionsForAddress` de wallet-study |
-| `libs/bench/verdicts` | `type:util` | code pur de la mesure (§16), seuils de stockage |
-
-**Client `BenchDb`** (`libs/bench/engine/src/db/bench-db.ts`) : remplace `createClient(SUPABASE_URL, SERVICE_ROLE_KEY)`
-dans le code porté, pour que les requêtes des Edge Functions restent **à l'identique** (même interface fluide
-`from().select().eq()…`, `rpc()`, mêmes résultats `{ data, error, count }` ; alias de type `SupabaseClient`). Chaque
-requête devient un `QuerySpec` exécuté par un `BenchDbExecutor` : en production `SqlBenchDbExecutor`
-(`@raijin/bench-prisma`) exécute le SQL paramétré produit par `compileQuery` / `compileRpc` (`engine/src/db/sql-compiler.ts`,
-façon PostgREST : `json_agg`, plafond `max-rows` de 1 000 lignes, fonctions SQL appelées à arguments nommés, types lus
-dans `pg_proc`) sur `raijin_bench` avec l'utilisateur `raijin_bench` seul ; dans les tests `MemoryDbExecutor` (tables en
-mémoire, avec les réponses d'API enregistrées). Sous-ensemble couvert = celui des 7 fonctions (vérifié par grep) : une
-méthode hors de ce sous-ensemble n'existe pas sur l'interface (erreur de compilation).
-
-### 17.3 Contrats (`@raijin/bench-contracts`)
-- Propres au banc, donc hors `shared-contracts` ; ils réutilisent les schémas partagés (`mintAddressSchema`,
-  `emailSchema`, `currentPasswordSchema`, `totpCodeSchema`, `pushSubscriptionRequestSchema`) et les seuils de
-  stockage de `bench-verdicts`. Types par `z.infer` uniquement : le front et l'API du banc n'en dupliquent aucun.
-- Format : noms de colonnes `snake_case` identiques aux tables Supabase portées (les parseurs et libellés du
-  front restent valables), dates ISO 8601, `numeric` sérialisé en `number` fini. Textes externes bornés et
-  nettoyés à l'affichage.
-- Modules : `common` (préfixe `/api`, erreurs `{ code, message }`, listes `{ items, truncated }`), `mode`
-  (`shadow` | `primary`), `auth`, `jobs` (`job_runs`, statut `running|success|failed|skipped`, erreur ≤ 500
-  caractères sans secret), `tokens` (tokens, briefs, snapshots, taux `scan_runs`), `alerts` (journal, réglages,
-  push de test), `paper` (carnets, positions + jambes, ouverture / annulation / remise à zéro, ex-RPC
-  `paper_*`), `performance` (ex-RPC `performance_by_preset`, `paper_book_comparison`, `performance_breakdown`),
-  `lab` (runs et résultats de backtest, ex-`backfill_progress` et `backtest_request_run`), `shadow`
-  (comparaison), `health` (liveness publique derrière basicAuth, statut authentifié, stockage), `sse`
-  (événements), `routes` (table unique `BENCH_ROUTES` partagée par le contrôleur et le client).
-- Les contrats suivent l'inventaire de T1 : une table, vue ou RPC « morte, non portée » dans `docs/BENCH.md`
-  n'a pas d'endpoint ; une entrée portée absente d'ici est ajoutée avant T6.
-
-### 17.4 SSE (remplace Supabase Realtime)
-- `GET /api/events`, authentifié, `text/event-stream` ; `event: <type>` + `data: <JSON>` (`benchEventSchema`,
-  union discriminée sur `type`) : `heartbeat` (25 s), `token.upsert` / `token.delete` (ex-canal `tokens-live`),
-  `paper.changed` (ex-`paper-positions-live`, le front recharge), `job.finished`, `backtest.progress`.
-- Pas de rejeu : après reconnexion (`EventSource`), le front recharge ses listes. Traefik : ni compression ni
-  tampon sur ce chemin (T10).
-
-### 17.5 Helius et Redis
-- `api-solana` instancié par le banc avec ses propres paramètres (`BENCH_HELIUS_API_KEY`, 3 req/s RPC,
-  0,5 req/s DAS, 10 000 crédits/jour, compteurs `raijin-bench:`), sans jamais lire `HELIUS_API_KEY` (T4).
-  Wallet-study : voie de crédits `wallet` plafonnée à `BENCH_WALLET_STUDY_DAILY_CREDITS` (2 000 par défaut) dans
-  les 10 000. Sources publiques (DexScreener, GeckoTerminal, Jupiter, RugCheck, RPC public) à la moitié des débits
-  de Raijin, pause dès le 1er 429 puis recul exponentiel 30 s → 15 min (BENCH.md §9 P6) : Raijin reste prioritaire.
-- Redis : ACL par application, `raijin-api` limité à `~raijin:*`, `raijin-bench` à `~raijin-bench:*`,
+### 17.5 Redis
+- Redis : ACL par application, `raijin-api` limité à `~raijin:*`, `raijin-bot` à `~raijin-bot:*`,
   `default` désactivé (T10) ; toutes les clés de l'API Raijin passent sous `raijin:` (T3).
 - Préfixe posé **par connexion** (`keyPrefix` d'ioredis, `raijinRedisOptions()` / `REDIS_KEY_PREFIX` d'`api-core`) sur
   les six connexions de l'API : throttler, tentatives de connexion, analyse (cache, verrous, quotas, budget Helius,
@@ -1920,40 +1771,4 @@ méthode hors de ce sous-ensemble n'existe pas sur l'interface (erreur de compil
   wallet `wallet:scan|verdict|rejected:…` ; essai `trial-email:…`, `trial-fp:…` ; admin `admin:counters:<jour>`,
   `admin:live:v1:<jour>`, `admin:acquisition:v1:…` ; analytics `analytics:v1:<service>:<sha256>` ; BullMQ `raijin:<file>:*`.
   Attention au double préfixe : un `PrefixedRedisCreditBudget` (T4) branché sur une connexion `raijinRedisOptions()`
-  écrirait `raijin:raijin:helius:…` ; l'API Raijin garde donc `RedisCreditBudget`, le banc (connexion sans
-  `keyPrefix`) passe `raijin-bench:` au budget préfixé.
-
-### 17.6 Mode ombre
-- `BENCH_MODE=shadow` : collecte et jobs actifs, **aucune notification** (push, e-mail), pas d'ouverture
-  automatique de positions paper (`BENCH_SHADOW_MODE`). `primary` après bascule.
-- Comparaison sans accès Supabase depuis l'API : `infra/bench-migrate.sh --shadow-snapshot --since <date>`
-  (utilisateur, `pg_dump` en lecture) copie la fenêtre dans le schéma `shadow_ref` ; `GET /api/shadow/comparison`
-  confronte `public` et `shadow_ref` par table et par jour (écart en %, mints d'un seul côté), 31 jours au plus, et
-  renvoie la fenêtre de l'instantané (`snapshot_window`, `shadow_ref.snapshot_meta`).
-- Seuils officiels de bascule : `SHADOW_ACCEPTANCE` (`@raijin/bench-contracts`), appliqués par
-  `evaluateShadowAcceptance` sur les seuls jours UTC complets de l'instantané ; l'écran `/comparaison` les lit sans
-  copie. Procédure, budget Helius, jobs et retour arrière : `docs/BENCH.md` §12.
-
-### 17.7 Authentification du banc
-- Un seul compte (`BENCH_OWNER_EMAIL`) ; ni inscription ni réinitialisation par e-mail. Mot de passe argon2id
-  et TOTP posés par la CLI du conteneur (`create-owner`, puis `set-password`, `reset-2fa` ; alias `enroll-totp`,
-  `reset-totp`), lancée par l'utilisateur (`docs/BENCH.md` §12 étape 2).
-- Connexion en une étape (`email`, `password`, `totp`) : une seule erreur `AUTH_INVALID_CREDENTIALS`, throttler
-  renforcé. Session httpOnly courte (2 h d'inactivité, 12 h au plus), CSRF double-submit (`X-CSRF-Token`).
-- Cookies `__Host-rjb_session` / `__Host-rjb_csrf` (sans préfixe en HTTP local), distincts de ceux de Raijin
-  (`rj_*`), secrets de signature distincts : un cookie ou jeton Raijin, même admin, vaut 401 côté banc.
-- Double verrou : basicAuth Traefik en amont, puis cette auth applicative sur toute route sauf `health` et
-  `auth/login`.
-
-### 17.8 Exceptions : fichiers sans Angular restés dans `apps/raijin-banc-de-test`
-Règle : tout calcul pur du front vit dans `libs/bench/web-logic` (tests déplacés avec le code). Restent dans l'app,
-parce qu'ils sont liés à son infrastructure et non au métier :
-- `core/api/token-briefs.ts`, `features/opportunities/token-query.ts` : assemblent des appels au client `BenchApi`
-  (classe de l'app, injectée par Angular) ; les déplacer tirerait le client HTTP dans une lib `type:util`.
-- `core/pwa/notification-url.ts` : liste blanche des routes de l'app qu'une notification push peut ouvrir ; elle
-  reflète la table des routes de l'app (`app.routes.ts`) et sert la navigation PWA, pas le métier du banc.
-- `features/strategy-lab/lab-test-data.ts`, `features/performance/performance-test-data.ts`,
-  `features/opportunities/components/price-chart-test-data.ts` : doublures de test du client de l'app
-  (`FakeBenchApi`, `provideFakeBench`), utilisées par les specs de composants et de stores ; les fabriques de lignes
-  pures (`runRow`, `breakdownRow`…) vivent dans `@raijin/bench-web-logic/testing`, que les deux premières réexportent.
-- `src/types/text-imports.d.ts` : déclaration de type du builder Angular.
+  écrirait `raijin:raijin:helius:…` ; l'API Raijin garde donc `RedisCreditBudget`.
