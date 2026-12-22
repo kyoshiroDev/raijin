@@ -33,3 +33,8 @@ overrides:
   'effect@<3.22.1': ^3.22.1
   # fflate < 0.7.5 (GHSA-px8p-9vwx-vf98), épinglé en 0.7.3 par satori (image Open Graph de l'API).
   'fflate@<0.7.5': '>=0.7.5'
+  # cross-spawn 7.0.x (critique GHSA-ghv9-86vm-4v8m, hautes GHSA-m6qr-m48x-3xhh et GHSA-w3gc-668g-rf8f, corrigées en
+  # 7.1.1), amené par argon2 > cross-env et prisma > @prisma/dev > foreground-child.
+  'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1
+  # mysql2 ≤ 3.24.6 (GHSA-f763-mv98-7rv9), épinglé en 3.24.4 par prisma 7.10.1 ; MySQL n'est pas utilisé par Raijin.
+  'mysql2@<3.24.7': ^3.24.7
