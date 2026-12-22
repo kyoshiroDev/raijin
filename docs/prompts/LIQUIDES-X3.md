@@ -1,5 +1,7 @@
 # Prompt — Suivi simulé « Liquides ×3 » dans Raijin Shield
 
+> **ANNULÉ le 2026-12-22** : piste rejetée, voir `docs/LIQUIDES-X3.md`. Ne pas lancer.
+
 > À donner à Claude Code dans `/home/kyoshiro/Documents/mes apps/raijin`, sur la branche `dev` :
 > « lis docs/prompts/LIQUIDES-X3.md et réalise-le en suivant CLAUDE.md ».
 > Rédigé le 2026-12-22. Le banc de test (`apps/raijin-banc-de-test*`, `libs/bench/*`) est **arrêté** : on ne le développe plus et on ne le déploie pas.

@@ -579,3 +579,7 @@
 - Décision de l'utilisateur : **banc de test arrêté** (ni développé ni déployé) ; Raijin Shield reprend le suivi simulé, en privé dans l'admin.
 - Prompt prêt : `docs/prompts/LIQUIDES-X3.md` (règle figée, verdict automatique, découpage par agent). À lancer sur demande.
 - Modifications partielles non commitées laissées par l'agent du banc arrêté dans `libs/bench/*` : à mettre de côté (`git stash`) ou à abandonner, décision de l'utilisateur.
+- **Piste REJETÉE (2026-12-22, `docs/LIQUIDES-X3.md`)** : 77 % des « ×3 » sont des sauts d'au moins ×20 en une bougie, presque toujours sans échange ensuite. Même dans l'hypothèse la plus favorable : −4,7 % net par trade. Le prompt est annulé, rien n'est construit.
+- Code partiel du banc archivé dans la branche locale `archive/liquides-x3-banc` (`aef9160`), puis retiré du dossier `raijin`.
+- **À faire par l'utilisateur** : couper les tâches de l'ancien scanner (SQL dans `docs/LIQUIDES-X3.md`).
+- Suite proposée : mesurer le verdict de Raijin Shield sur ces tokens liquides qui meurent.
