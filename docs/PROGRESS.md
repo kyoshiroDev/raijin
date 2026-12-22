@@ -572,3 +572,10 @@
 - Tour 5 corrigé : verrou de session admin, « expirée » prioritaire sur « code requis » en cas de réponses concurrentes (`c228e51`, ui-mobile-first ; régression de `c307cb3`) ; filtres d'alertes appliqués immédiatement (`49fa929`, ui-mobile-first) et spec `watch.flow` stabilisée (`a460f9c`, test-e2e).
 - Tests instables restants (`watch.flow:207` push, `a11y:132` clavier 1440 px, `responsive` sidebar) : specs corrigées `eb26ab6` (test-e2e). Critère du tour 5 atteint : run pull_request 46275074554 (PR #6 entière, tous les jobs) et run e2e manuel 46277019567 verts, **aucun test instable** dans les deux.
 - **Relecture finale v1.1, tour 6** (`97d6038`) : **VALIDÉE**. Corps de la PR #6 mis à jour (`docs/PR_BODY.md`) ; jamais fusionnée par l'orchestrateur.
+
+## Piste « Liquides ×3 » (2026-12-22)
+
+- Analyse de l'ancien banc (lecture seule) : toutes les stratégies perdent ; seule piste à confirmer « Liquides ×3 » (liquidité ≥ 50 000 $, aller-retour ≤ 3 %, sortie ×3, stop −10 %), non confirmée (instable, biais de survivance).
+- Décision de l'utilisateur : **banc de test arrêté** (ni développé ni déployé) ; Raijin Shield reprend le suivi simulé, en privé dans l'admin.
+- Prompt prêt : `docs/prompts/LIQUIDES-X3.md` (règle figée, verdict automatique, découpage par agent). À lancer sur demande.
+- Modifications partielles non commitées laissées par l'agent du banc arrêté dans `libs/bench/*` : à mettre de côté (`git stash`) ou à abandonner, décision de l'utilisateur.
