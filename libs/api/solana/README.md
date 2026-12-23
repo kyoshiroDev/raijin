@@ -1,7 +1,7 @@
 # api-solana (`@raijin/api-solana`)
 
-Intégrations de données Solana en **lecture seule** (`scope:solana`, `type:data-access`), partagées par l'API Raijin
-et le banc de test. Aucune transaction n'est construite, signée ni envoyée : Jupiter est appelé pour un **devis** de vente.
+Intégrations de données Solana en **lecture seule** (`scope:solana`, `type:data-access`), utilisées par l'API Raijin.
+Aucune transaction n'est construite, signée ni envoyée : Jupiter est appelé pour un **devis** de vente.
 
 ## Utilisation
 
@@ -113,7 +113,7 @@ RugCheck, DexScreener, GeckoTerminal sans plafond journalier, `limit: null`) et 
 
 | Source | Routes | Limite retenue (configurable) | Doc |
 |---|---|---|---|
-| Helius RPC | `getAccountInfo`, `getTokenLargestAccounts`, `getMultipleAccounts`, `getSignaturesForAddress` | 7 req/s (Free : 10 partagés avec le banc), 1 crédit | https://www.helius.dev/docs/billing/rate-limits |
+| Helius RPC | `getAccountInfo`, `getTokenLargestAccounts`, `getMultipleAccounts`, `getSignaturesForAddress` | 7 req/s (Free : 10), 1 crédit | https://www.helius.dev/docs/billing/rate-limits |
 | Helius RPC (scan de wallet) | `getTokenAccountsByOwner` (jsonParsed, filtre `programId`) | même file, 1 crédit | https://www.helius.dev/docs/api-reference/rpc/http/gettokenaccountsbyowner |
 | Helius DAS | `getAsset`, `getAssetBatch` (≤ 1 000 ids) | 1,5 req/s (Free : 2), 10 crédits l'appel | https://www.helius.dev/docs/billing/credits |
 | RPC public | mêmes méthodes RPC (sans clé) | 1 req/s ; `getTokenLargestAccounts` refusé (429) | https://solana.com/docs/references/clusters |
@@ -148,15 +148,17 @@ l'étape la plus récente ≤ N qui connaît la requête, sinon les fixtures de 
 `watch-lp-removed` (swap puis retrait de 75 %), `watch-mint-reactivated` (mint puis freeze réactivés ; verdict Prudence →
 Danger par `collectFacts`), `watch-holder-sold` (holder de 10 % qui cède 40 %).
 
-## Banc et historique de transactions (phase 8 bis, T4)
+## Historique de transactions et budget préfixé (phase 8 bis, T4)
+
+Écrits pour l'ancien banc (retiré le 2026-12-22, docs/BENCH.md) ; aucun appelant dans l'API aujourd'hui.
 
 - `transactionHistoryPage(address, { cursor, limit ≤ 100 })` : Helius `getTransactionsForAddress` (mode `full`,
   transactions réussies, ordre croissant ; https://www.helius.dev/docs/rpc/gettransactionsforaddress), file
   `helius_rpc` partagée, 10 crédits réservés par tentative sur la voie `wallet`, délai 15 s. Méthode absente de
   l'offre (-32601, -32403, HTTP 403, message citant l'offre ; la doc ne fixe pas l'erreur) :
-  `HeliusMethodUnavailableError`, sans rejeu ni disjoncteur. Utilisé par wallet-study du banc (`@raijin/bench-solana`).
+  `HeliusMethodUnavailableError`, sans rejeu ni disjoncteur.
 - `PrefixedRedisCreditBudget` : budget journalier Helius sur Redis à clés préfixées par application
   (`<prefix>helius:credits:<jour>`, `<prefix>helius:credits:<voie>:<jour>`), client Redis structurel (`eval`, `get`),
   repli mémoire. L'API Raijin garde pour l'instant `RedisCreditBudget` (`api-analysis`) ; elle peut l'adopter avec
   `prefix: 'raijin:'`.
-- `requestJson` conserve une `UpstreamError` levée par un `fetch` injecté (refus sans requête, ex. recul du banc).
+- `requestJson` conserve une `UpstreamError` levée par un `fetch` injecté (refus sans requête).

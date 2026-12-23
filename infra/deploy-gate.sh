@@ -42,7 +42,7 @@ RAIJIN_SCRIPT=deploy-gate
 DEPLOY_BASE="${RAIJIN_DEPLOY_BASE:-/srv/raijin}"
 export RAIJIN_DEPLOY_BASE="$DEPLOY_BASE"
 MAX_BUNDLE_BYTES="${RAIJIN_MAX_BUNDLE_BYTES:-4294967296}"
-# Dépôt de la production : plafond plus bas (images de prod + banc ≈ 1 Go).
+# Dépôt de la production : plafond plus bas (images de prod : moins de 1 Go).
 MAX_DEPOT_BYTES="${RAIJIN_MAX_DEPOT_BYTES:-2147483648}"
 MAX_DEPOSITS=2
 KEEP_RELEASES=5
@@ -79,7 +79,7 @@ fi
 # deliver <env> <commit> <archive.tar>
 deliver() {
   local env="$1" sha="$2" bundle="$3"
-  local base="$DEPLOY_BASE/$env" name stamp incoming rel env_file profiles hosts bench_domain
+  local base="$DEPLOY_BASE/$env" name stamp incoming rel env_file profiles hosts
   name="$(name_of "$env")"
   env_file="$base/env/.env"
   [[ -r "$env_file" && -r "$base/env/.env.api" ]] || refuse "$base/env/.env ou .env.api absent (docs/DEPLOY.md C3)."
@@ -114,10 +114,9 @@ deliver() {
   # Profil « bot » rendu dans les deux environnements : release.sh ne démarre raijin-bot que si son image est livrée
   # et que REDIS_BOT_PASSWORD est renseigné dans env/.env (docs/DEPLOY.md A16).
   profiles=(--profile tools --profile bot)
-  [[ "$env" == prod ]] && profiles+=(--profile bench)
   render() {
     env -i PATH="$CLEAN_PATH" HOME="$HOME" RAIJIN_NAME="$name" RAIJIN_TAG="$sha" \
-      RAIJIN_API_ENV_FILE="$base/env/.env.api" RAIJIN_BENCH_API_ENV_FILE="$base/env/.env.bench-api" \
+      RAIJIN_API_ENV_FILE="$base/env/.env.api" \
       docker compose --project-name "$name" --env-file "$env_file" --project-directory "$stable" "${files[@]}" \
       "${profiles[@]}" config --format json "$@"
   }
@@ -128,10 +127,7 @@ deliver() {
   python3 "$POLICY" resolve "$rel/compose.raw.json" "$rel/compose.resolved.json" >/dev/null
   rm -- "$rel/compose.raw.json"
   hosts="$(env_get "$env_file" APP_DOMAIN),$(env_get "$env_file" API_DOMAIN),$(env_get "$env_file" LANDING_DOMAIN)"
-  if [[ "$env" == prod ]]; then
-    bench_domain="$(env_get "$env_file" BENCH_DOMAIN)"
-    hosts+=",www.$(env_get "$env_file" LANDING_DOMAIN),${bench_domain:-banc.raijinshield.com}"
-  fi
+  [[ "$env" == prod ]] && hosts+=",www.$(env_get "$env_file" LANDING_DOMAIN)"
   local entrypoint edge=()
   entrypoint="$(env_get "$env_file" TRAEFIK_ENTRYPOINT)"
   # Dev : réseau d'entrée selon RAIJIN_DEV_EDGE (traefik-shared par défaut = option B, dedicated = option A, C2).

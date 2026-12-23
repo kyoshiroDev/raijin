@@ -2,7 +2,7 @@
 # CI uniquement (job « images ») : contrôle la pile Raijin démarrée par infra/deploy.sh derrière un Traefik
 # factice (certificat par défaut, port 127.0.0.1:$TRAEFIK_CI_PORT) : healthchecks, routage (même origine /api et
 # /t, www → 301), règles nginx (.html → 301, cache, 405) et en-têtes de sécurité posés par les labels Traefik.
-# ACL Redis par application (M6) ; banc (profil « bench », s'il tourne) : double verrou, noindex, routage, SSE ;
+# ACL Redis par application (M6) ;
 # bot Telegram (profil « bot », s'il tourne) : webhook seul routé (401 sans secret), routes internes jamais servies par
 # Traefik, API jointe par le réseau interne, ACL Redis raijin-bot.
 # Mots de passe lus dans l'environnement (exportés par infra/ci/fake-env.sh), jamais passés en argument.
@@ -15,12 +15,10 @@ ok() { printf '  ok   %s\n' "$*"; }
 ko() { printf '::error::%s\n' "$*"; failures=$((failures + 1)); }
 
 # check <hôte> <chemin> <code attendu> [motif d'en-tête…]   (motif préfixé par « ! » : en-tête interdit)
-# CHECK_AUTH=1 : envoie l'identifiant basicAuth factice du banc (fichier de configuration curl, pas d'argument).
 # METHOD / HDR : méthode et en-tête de requête facultatifs (corps JSON vide « {} » si METHOD=POST).
 check() {
   local host="$1" path="$2" want="$3" code pattern auth=()
   shift 3
-  [[ "${CHECK_AUTH:-0}" == 1 ]] && auth=(--config "$tmp/bench-auth")
   [[ -n "${METHOD:-}" ]] && auth+=(-X "$METHOD")
   [[ "${METHOD:-}" == POST ]] && auth+=(-H 'Content-Type: application/json' --data '{}')
   [[ -n "${HDR:-}" ]] && auth+=(-H "$HDR")
@@ -168,14 +166,14 @@ expect() {
 }
 expect "raijin-api écrit raijin:*" '^OK$' rcli raijin-api REDIS_PASSWORD set raijin:ci:acl api EX 120
 expect "raijin-api lit raijin:*" '^api$' rcli raijin-api REDIS_PASSWORD get raijin:ci:acl
-expect "raijin-api ne lit pas raijin-bench:*" 'NOPERM' rcli raijin-api REDIS_PASSWORD get raijin-bench:ci:acl
-expect "raijin-api n'écrit pas raijin-bench:*" 'NOPERM' rcli raijin-api REDIS_PASSWORD set raijin-bench:ci:acl x
+expect "raijin-api ne lit pas raijin-bot:*" 'NOPERM' rcli raijin-api REDIS_PASSWORD get raijin-bot:ci:acl
+expect "raijin-api n'écrit pas raijin-bot:*" 'NOPERM' rcli raijin-api REDIS_PASSWORD set raijin-bot:ci:acl x
 expect "raijin-api : EVAL ne contourne pas l'ACL" "$DENIED" \
-  rcli raijin-api REDIS_PASSWORD eval "return redis.call('get','raijin-bench:ci:acl')" 0
+  rcli raijin-api REDIS_PASSWORD eval "return redis.call('get','raijin-bot:ci:acl')" 0
 expect "raijin-api : file BullMQ raijin:<file> autorisée" '^[0-9]+$' rcli raijin-api REDIS_PASSWORD hset raijin:ci-queue:meta v 1
-# Globbing coupé : « raijin-bench:* » doit arriver tel quel à KEYS (sinon le shell le développe).
+# Globbing coupé : « raijin-bot:* » doit arriver tel quel à KEYS (sinon le shell le développe).
 set -f
-for cmd in 'keys raijin-bench:*' 'keys raijin:*' 'scan 0' 'flushall' 'config get dir' 'client list' 'debug object raijin:ci:acl' 'randomkey'; do
+for cmd in 'keys raijin-bot:*' 'keys raijin:*' 'scan 0' 'flushall' 'config get dir' 'client list' 'debug object raijin:ci:acl' 'randomkey'; do
   # shellcheck disable=SC2086
   expect "raijin-api : ${cmd% *} refusé" "$DENIED" rcli raijin-api REDIS_PASSWORD $cmd
 done
@@ -184,21 +182,11 @@ expect "raijin-api : INFO autorisé (BullMQ, ioredis)" 'redis_version:' rcli rai
 expect "raijin-api : CLIENT SETNAME autorisé (BullMQ)" '^OK$' rcli raijin-api REDIS_PASSWORD client setname raijin-ci
 expect "utilisateur default désactivé (sans mot de passe)" 'NOAUTH' docker exec raijin-redis env -u REDISCLI_AUTH redis-cli ping
 expect "utilisateur default désactivé (mot de passe de l'API)" 'WRONGPASS|denied' rcli default REDIS_PASSWORD ping
-expect "mot de passe de l'API refusé pour raijin-bench" 'WRONGPASS|denied' rcli raijin-bench REDIS_PASSWORD ping
-if [[ -n "${REDIS_BENCH_PASSWORD:-}" ]]; then
-  expect "raijin-bench écrit raijin-bench:*" '^OK$' rcli raijin-bench REDIS_BENCH_PASSWORD set raijin-bench:ci:acl bench EX 120
-  expect "raijin-bench ne lit pas raijin:*" 'NOPERM' rcli raijin-bench REDIS_BENCH_PASSWORD get raijin:ci:acl
-  expect "raijin-bench n'écrit pas raijin:*" 'NOPERM' rcli raijin-bench REDIS_BENCH_PASSWORD set raijin:ci:acl x
-  expect "raijin-bench : file BullMQ raijin-bench:<file> autorisée" '^[0-9]+$' \
-    rcli raijin-bench REDIS_BENCH_PASSWORD hset raijin-bench:ci-queue:meta v 1
-  expect "raijin-bench : FLUSHALL refusé" "$DENIED" rcli raijin-bench REDIS_BENCH_PASSWORD flushall
-  rcli raijin-bench REDIS_BENCH_PASSWORD del raijin-bench:ci:acl raijin-bench:ci-queue:meta >/dev/null
-fi
+expect "mot de passe de l'API refusé pour raijin-bot" 'WRONGPASS|denied' rcli raijin-bot REDIS_PASSWORD ping
 if [[ -n "${REDIS_BOT_PASSWORD:-}" ]]; then
   expect "raijin-bot écrit raijin-bot:*" '^OK$' rcli raijin-bot REDIS_BOT_PASSWORD set raijin-bot:ci:acl bot EX 120
   expect "raijin-bot ne lit pas raijin:*" 'NOPERM' rcli raijin-bot REDIS_BOT_PASSWORD get raijin:ci:acl
   expect "raijin-bot n'écrit pas raijin:*" 'NOPERM' rcli raijin-bot REDIS_BOT_PASSWORD set raijin:ci:acl x
-  expect "raijin-bot ne lit pas raijin-bench:*" 'NOPERM' rcli raijin-bot REDIS_BOT_PASSWORD get raijin-bench:ci:acl
   expect "raijin-bot : file BullMQ raijin-bot:<file> autorisée" '^[0-9]+$' rcli raijin-bot REDIS_BOT_PASSWORD hset raijin-bot:telegram-alerts:meta v 1
   expect "raijin-bot : EVAL ne contourne pas l'ACL" "$DENIED" \
     rcli raijin-bot REDIS_BOT_PASSWORD eval "return redis.call('get','raijin:ci:acl')" 0
@@ -213,47 +201,6 @@ if [[ -n "${REDIS_BOT_PASSWORD:-}" ]]; then
   rcli raijin-bot REDIS_BOT_PASSWORD del raijin-bot:ci:acl raijin-bot:telegram-alerts:meta >/dev/null
 fi
 rcli raijin-api REDIS_PASSWORD del raijin:ci:acl raijin:ci-queue:meta >/dev/null
-
-if docker inspect raijin-bench-api >/dev/null 2>&1; then
-  echo "== Banc (profil bench)"
-  for name in raijin-bench-api raijin-bench-web; do
-    state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$name" 2>/dev/null || echo absent)"
-    if [[ "$state" == "running healthy" ]]; then ok "$name $state"; else ko "$name : $state"; fi
-  done
-  [[ -n "${BENCH_CI_BASIC_AUTH:-}" ]] || ko "BENCH_CI_BASIC_AUTH absent (infra/ci/fake-env.sh)"
-  printf 'user = "%s"\n' "${BENCH_CI_BASIC_AUTH:-}" >"$tmp/bench-auth"
-  chmod 600 "$tmp/bench-auth"
-  bench_common=('x-robots-tag: noindex, nofollow' 'strict-transport-security: max-age=63072000' '!^server:')
-  # Verrou 1 : basicAuth Traefik partout (front, API, robots.txt), mauvais mot de passe compris.
-  check banc.raijinshield.com / 401 'www-authenticate: basic'
-  check banc.raijinshield.com /api/health 401 'www-authenticate: basic'
-  check banc.raijinshield.com /robots.txt 401
-  code="$(curl -sk -o /dev/null -w '%{http_code}' -u 'ci:mauvais-mot-de-passe' --resolve "banc.raijinshield.com:$PORT:127.0.0.1" \
-    "https://banc.raijinshield.com:$PORT/" || echo 000)"
-  if [[ "$code" == 401 ]]; then ok "banc : mauvais mot de passe → 401"; else ko "banc : mauvais mot de passe → $code"; fi
-  # Avec basicAuth : front servi, jamais indexé.
-  CHECK_AUTH=1 check banc.raijinshield.com / 200 "${bench_common[@]}" "content-security-policy: default-src 'self'" \
-    'referrer-policy: no-referrer' 'cache-control: no-cache'
-  CHECK_AUTH=1 check banc.raijinshield.com /robots.txt 200 "${bench_common[@]}"
-  if grep -q '^Disallow: /$' "$tmp/body"; then ok "banc : robots.txt Disallow: /"; else ko "banc : robots.txt sans « Disallow: / »"; fi
-  # /api/ → raijin-bench-api (JSON de l'API, pas l'index.html du front).
-  CHECK_AUTH=1 check banc.raijinshield.com /api/health 200 "${bench_common[@]}" 'content-type: application/json'
-  if grep -q '"status":"ok"' "$tmp/body"; then ok "banc : /api/ routé vers raijin-bench-api"; else ko "banc : /api/health ne vient pas de l'API du banc"; fi
-  # Verrou 2 : auth applicative (basicAuth accepté, aucune session) → 401 de l'API, en-tête Authorization retiré.
-  CHECK_AUTH=1 check banc.raijinshield.com /api/status 401 "${bench_common[@]}" '!www-authenticate'
-  CHECK_AUTH=1 check banc.raijinshield.com /api/events 401 "${bench_common[@]}" '!www-authenticate'
-  # SSE : routeur dédié sans compression (et Traefik ne met pas en tampon) ; flux réel testé en e2e (job e2e).
-  mw="$(docker inspect -f '{{index .Config.Labels "traefik.http.routers.raijin-bench-events.middlewares"}}' raijin-bench-api)"
-  if [[ -n "$mw" && "$mw" != *compress* && "$mw" == raijin-bench-auth,* ]]; then
-    ok "banc : /api/events sans compression, derrière basicAuth ($mw)"
-  else
-    ko "banc : middlewares du routeur SSE inattendus ($mw)"
-  fi
-  # Cloisonnement Postgres vu depuis l'API du banc : son URL ne vise que raijin_bench avec l'utilisateur raijin_bench.
-  url_user="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' raijin-bench-api \
-    | sed -n 's|^BENCH_DATABASE_URL=postgresql://\([^:]*\):.*@raijin-postgres:5432/\([^?]*\).*|\1/\2|p')"
-  if [[ "$url_user" == raijin_bench/raijin_bench ]]; then ok "banc : base raijin_bench, utilisateur raijin_bench"; else ko "banc : BENCH_DATABASE_URL inattendue ($url_user)"; fi
-fi
 
 if docker inspect raijin-bot >/dev/null 2>&1; then
   echo "== Bot Telegram (profil bot, mode désactivé : aucun token en CI)"

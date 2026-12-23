@@ -227,10 +227,10 @@ test('--example : valeurs factices seulement', () => {
   assert.equal(mode(path.join(dir, '.env.example')), 0o600);
 });
 
-test('découpage pour le serveur : fichiers Compose / API / banc, valeurs non vides, 600', () => {
+test('découpage pour le serveur : fichiers Compose / API, valeurs non vides, 600', () => {
   const dir = tmpRepo({
     local: LOCAL,
-    prod: 'HELIUS_API_KEY=k\nWATCHDOG_ALERT_EMAIL=a@b.invalid\nBOT_SERVICE_TOKEN=t\nBENCH_MODE=shadow\nDATABASE_URL=x\nJWT_ACCESS_SECRET=\nZZ=1\n',
+    prod: 'HELIUS_API_KEY=k\nWATCHDOG_ALERT_EMAIL=a@b.invalid\nBOT_SERVICE_TOKEN=t\nBENCH_MODE=shadow\nBENCH_OWNER_EMAIL=c@d.invalid\nDATABASE_URL=x\nJWT_ACCESS_SECRET=\nZZ=1\n',
   });
   const p = collapse(parseEnv(read(dir, 'prod')));
   const { files, skipped } = splitForServer('prod', p);
@@ -239,7 +239,8 @@ test('découpage pour le serveur : fichiers Compose / API / banc, valeurs non vi
     'WATCHDOG_ALERT_EMAIL=a@b.invalid',
     'BOT_SERVICE_TOKEN=t',
   ]);
-  assert.deepEqual(files.bench, [], 'banc sans BENCH_OWNER_EMAIL : rien');
+  // Anciennes variables du banc encore présentes : jamais envoyées, jamais bloquantes.
+  assert.ok(skipped.some((s) => s.startsWith('BENCH_OWNER_EMAIL')));
   assert.ok(skipped.some((s) => s.startsWith('DATABASE_URL')));
   assert.ok(skipped.some((s) => s.startsWith('ZZ')));
   const out = path.join(dir, 'split');

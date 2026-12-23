@@ -20,16 +20,16 @@ rel="$(cd "$rel" && pwd)"
 RAIJIN_ENV="$env"
 # Lancé depuis une session SSH (par la porte) : seules les valeurs figées comptent, sauf tests de la CI (comme la porte).
 if [[ -n "${SSH_ORIGINAL_COMMAND+x}" ]] && ! [[ "${GITHUB_ACTIONS:-}" == true && "${RAIJIN_GATE_TEST:-}" == 1 && -z "${SSH_CONNECTION:-}" ]]; then
-  unset RAIJIN_DEPLOY_BASE RAIJIN_PRIV_BASE RAIJIN_TRAEFIK_ADDR RAIJIN_ENV_FILE RAIJIN_API_ENV_FILE RAIJIN_BENCH_API_ENV_FILE RAIJIN_PG_CONTAINER RAIJIN_COMPOSE_DIR
+  unset RAIJIN_DEPLOY_BASE RAIJIN_PRIV_BASE RAIJIN_TRAEFIK_ADDR RAIJIN_ENV_FILE RAIJIN_API_ENV_FILE RAIJIN_PG_CONTAINER RAIJIN_COMPOSE_DIR
 fi
 DEPLOY_BASE="${RAIJIN_DEPLOY_BASE:-/srv/raijin}"
 base="$DEPLOY_BASE/$env"
 # Zone racine (versions importées, scripts d'init, historique) : /var/lib/raijin-deploy/<env> (docker-priv.sh).
 pbase="${RAIJIN_PRIV_BASE:-/var/lib/raijin-deploy}/$env"
-for f in "$base/env/.env" "$base/env/.env.api" "$base/env/.env.bench-api"; do
+for f in "$base/env/.env" "$base/env/.env.api"; do
   [[ ! -L "$f" ]] || { echo "release.sh : $f est un lien symbolique : refusé." >&2; exit 2; }
 done
-RAIJIN_ENV_FILE="$base/env/.env" RAIJIN_API_ENV_FILE="$base/env/.env.api" RAIJIN_BENCH_API_ENV_FILE="$base/env/.env.bench-api"
+RAIJIN_ENV_FILE="$base/env/.env" RAIJIN_API_ENV_FILE="$base/env/.env.api"
 # shellcheck source=infra/lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 POLICY="$(dirname "${BASH_SOURCE[0]}")/lib/deploy_policy.py"
@@ -46,7 +46,21 @@ CERTRESOLVER="$(env_get "$RAIJIN_ENV_FILE" TRAEFIK_CERTRESOLVER)"
 APP_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" APP_DOMAIN)"
 API_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" API_DOMAIN)"
 LANDING_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" LANDING_DOMAIN)"
-hosts="$APP_DOMAIN,$API_DOMAIN,$LANDING_DOMAIN"
+# allowed_hosts <dev|prod> <deploy|recover> : noms admis par la politique (--hosts), séparés par des virgules.
+allowed_hosts() {
+  local list="$APP_DOMAIN,$API_DOMAIN,$LANDING_DOMAIN" bench_domain
+  if [[ "$1" == prod ]]; then
+    list+=",www.$LANDING_DOMAIN"
+    if [[ "$2" == recover ]]; then
+      # Retour vers une version antérieure au retrait du banc : sa configuration résolue contient encore les routeurs du
+      # banc (jamais démarrés ici). Sans ce nom, la politique refuserait le retour arrière. Jamais admis en « deploy ».
+      bench_domain="$(env_get "$RAIJIN_ENV_FILE" BENCH_DOMAIN)"
+      list+=",${bench_domain:-banc.raijinshield.com}"
+    fi
+  fi
+  printf '%s' "$list"
+}
+hosts="$(allowed_hosts "$env" "$mode")"
 EDGE=()
 if [[ "$env" == dev ]]; then
   # .env du dev : root, 640 (docs/DEPLOY.md C3) ; réseau de référence du Traefik écrit par root (C2, option B).
@@ -56,10 +70,6 @@ if [[ "$env" == dev ]]; then
   ref=''
   [[ -f "$ref_file" && ! -L "$ref_file" ]] && ref="$(head -n 1 -- "$ref_file" | tr -d '[:space:]')"
   EDGE=(--edge "$(env_get "$RAIJIN_ENV_FILE" RAIJIN_DEV_EDGE)" --traefik-network "$ref")
-fi
-if [[ "$env" == prod ]]; then
-  bench_domain="$(env_get "$RAIJIN_ENV_FILE" BENCH_DOMAIN)"
-  hosts+=",www.$LANDING_DOMAIN,${bench_domain:-banc.raijinshield.com}"
 fi
 CLEAN_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -98,11 +108,6 @@ done < <(python3 "$POLICY" thirdparty "$resolved")
 
 services=(raijin-api raijin-web raijin-landing)
 [[ "$env" == dev ]] && services+=(raijin-mailpit)
-bench=0
-if [[ "$env" == prod && -r "$RAIJIN_BENCH_API_ENV_FILE" ]] && docker image inspect "raijin/bench-api:$tag" >/dev/null 2>&1; then
-  bench=1
-  services+=(raijin-bench-api raijin-bench-web)
-fi
 # Bot Telegram (docs/DEPLOY.md A16) : seulement si son image est livrée ET que REDIS_BOT_PASSWORD est renseigné (section
 # « Bot Telegram » de env/.env). Une configuration du bot incomplète ne bloque jamais Raijin : le bot est alors laissé de
 # côté (avertissement), le reste est déployé. Valeurs comparées, jamais affichées.
@@ -113,9 +118,8 @@ bot_config_ok() {
   [[ -n "$redis" ]] || return 1
   # Même contrôle que deploy.sh --bot : le démarrage de raijin-redis refuse deux mots de passe égaux (Redis et l'API
   # tomberaient au prochain redémarrage).
-  if ! [[ "$redis" =~ ^[A-Za-z0-9_-]{24,}$ ]] || [[ "$redis" == "$(env_get "$RAIJIN_ENV_FILE" REDIS_PASSWORD)" ]] \
-    || [[ "$redis" == "$(env_get "$RAIJIN_ENV_FILE" REDIS_BENCH_PASSWORD)" ]]; then
-    warn "bot : REDIS_BOT_PASSWORD trop court ou égal à REDIS_PASSWORD ou à REDIS_BENCH_PASSWORD dans $RAIJIN_ENV_FILE : raijin-bot non démarré."
+  if ! [[ "$redis" =~ ^[A-Za-z0-9_-]{24,}$ ]] || [[ "$redis" == "$(env_get "$RAIJIN_ENV_FILE" REDIS_PASSWORD)" ]]; then
+    warn "bot : REDIS_BOT_PASSWORD trop court ou égal à REDIS_PASSWORD dans $RAIJIN_ENV_FILE : raijin-bot non démarré."
     return 1
   fi
   if [[ -z "$(env_get "$RAIJIN_ENV_FILE" TELEGRAM_BOT_TOKEN)" ]]; then
@@ -134,7 +138,6 @@ if docker image inspect "$RAIJIN_NAME/bot:$tag" >/dev/null 2>&1 && bot_config_ok
   services+=(raijin-bot)
 fi
 images=(api web landing migrate)
-[[ "$bench" == 1 ]] && images+=(bench-api bench-web bench-migrate)
 [[ "$bot" == 1 ]] && images+=(bot)
 for img in "${images[@]}"; do
   docker image inspect "$RAIJIN_NAME/$img:$tag" >/dev/null 2>&1 || die "image $RAIJIN_NAME/$img:$tag absente."
@@ -148,7 +151,6 @@ if ! radar_msg="$(radar_alignment "$radar_built" "$(radar_api_value "$RAIJIN_ENV
   warn "$radar_msg"
 fi
 profiles=(--profile tools)
-[[ "$bench" == 1 ]] && profiles+=(--profile bench)
 [[ "$bot" == 1 ]] && profiles+=(--profile bot)
 
 # Contrôle de routage par le Traefik local (RAIJIN_TRAEFIK_ADDR, 127.0.0.1:443 par défaut), avec attente : Traefik
@@ -227,7 +229,7 @@ log "démarrage de $RAIJIN_NAME-postgres et $RAIJIN_NAME-redis…"
 rc up -d --wait --wait-timeout 120 --pull never --no-build raijin-postgres raijin-redis
 docker exec -i "$RAIJIN_PG_CONTAINER" sh /docker-entrypoint-initdb.d/10-raijin-databases.sh
 has_migrations() { [[ "$(pg_sql -d "$1" -c "SELECT to_regclass('public._prisma_migrations') IS NOT NULL;" 2>/dev/null || echo f)" == "t" ]]; }
-if [[ "$env" == prod ]] && { has_migrations raijin || { [[ "$bench" == 1 ]] && has_migrations raijin_bench; }; }; then
+if [[ "$env" == prod ]] && has_migrations raijin; then
   log "sauvegarde avant migration…"
   "$(dirname "${BASH_SOURCE[0]}")/backup.sh" --no-offsite || die "sauvegarde avant migration en échec : migration annulée."
 fi
@@ -236,10 +238,6 @@ fi
 check
 log "migrations Prisma (migrate deploy)…"
 rc "${profiles[@]}" run --rm --pull never raijin-migrate
-if [[ "$bench" == 1 ]]; then
-  check
-  rc "${profiles[@]}" run --rm --pull never raijin-bench-migrate
-fi
 
 # --- Démarrage ----------------------------------------------------------------------------------------
 check

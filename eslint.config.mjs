@@ -5,8 +5,7 @@ import nx from '@nx/eslint-plugin';
  * - feature → feature, ui, data-access, util, contracts, brand
  * - ui → ui, util, brand
  * - scope:web ↮ scope:api ; tout le monde → scope:shared
- * - aucun projet Raijin → scope:bench (seul scope:bench peut dépendre de scope:bench)
- * - scope:server (libs/server/*, Node, sans métier) : utilisable par scope:api et scope:bench,
+ * - scope:server (libs/server/*, Node, sans métier) : utilisable par scope:api,
  *   ne dépend que de scope:shared (docs/ARCHITECTURE.md §17.1)
  * - scope:bot (apps/bot, libs/bot/*) : ne dépend que de scope:bot et scope:shared ; il parle à l'API
  *   uniquement par HTTP (routes internes, docs/BOT.md §3) ; aucun autre scope ne dépend de scope:bot
@@ -17,13 +16,11 @@ const depConstraints = [
   { sourceTag: 'scope:api', onlyDependOnLibsWithTags: ['scope:api', 'scope:server', 'scope:solana', 'scope:shared'] },
   { sourceTag: 'scope:landing', onlyDependOnLibsWithTags: ['scope:landing', 'scope:shared'] },
   { sourceTag: 'scope:shared', onlyDependOnLibsWithTags: ['scope:shared'] },
-  // Intégrations Solana (libs/api/solana) : serveur uniquement, partagées par l'API Raijin et
-  // l'API du banc (PROMPT.md §4.8). Elles ne dépendent ni de scope:api ni de scope:bench.
+  // Intégrations Solana (libs/api/solana) : serveur uniquement. Elles ne dépendent jamais de scope:api.
   { sourceTag: 'scope:solana', onlyDependOnLibsWithTags: ['scope:solana', 'scope:shared'] },
-  { sourceTag: 'scope:bench', onlyDependOnLibsWithTags: ['scope:bench', 'scope:server', 'scope:solana', 'scope:shared'] },
-  // Briques serveur partagées par l'API Raijin et l'API du banc : jamais de scope:api ni de scope:bench.
+  // Briques serveur sans métier (libs/server/*) : jamais de scope:api.
   { sourceTag: 'scope:server', onlyDependOnLibsWithTags: ['scope:server', 'scope:shared'] },
-  // Bot Telegram : jamais de scope:api, scope:web, scope:solana, scope:server ni scope:bench (docs/BOT.md §3).
+  // Bot Telegram : jamais de scope:api, scope:web, scope:solana ni scope:server (docs/BOT.md §3).
   { sourceTag: 'scope:bot', onlyDependOnLibsWithTags: ['scope:bot', 'scope:shared'] },
   // --- Types ---
   {

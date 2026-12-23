@@ -37,7 +37,7 @@
 #                               L'option A n'est JAMAIS appliquée sans ce drapeau ET la phrase « option A » tapée au
 #                               terminal (décision à consigner d'abord dans docs/PROGRESS.md) ; option B retenue.
 #   --envs <dossier>            valeurs envoyées depuis ton PC (bash infra/vps-install.sh, tirées de .env.dev et
-#                               .env.prod) : <dossier>/dev/.env, .env.api ; <dossier>/prod/.env, .env.api, .env.bench-api.
+#                               .env.prod) : <dossier>/dev/.env, .env.api ; <dossier>/prod/.env, .env.api.
 #                               Fusion : les variables vides du VPS sont complétées ; une valeur différente n'est
 #                               remplacée qu'après confirmation (ancienne version sauvegardée) ; les secrets générés
 #                               sur le VPS ne sont jamais remplacés. Aucune valeur affichée.
@@ -338,6 +338,9 @@ block_prereq() { # C1 / A1 : constats seulement
     local cv; cv="$(docker compose version --short 2>/dev/null | sed 's/^v//' || true)"
     if [[ -n "$cv" && "$(printf '%s\n2.24.0\n' "$cv" | sort -V | head -1)" == 2.24.0 ]]; then ok "Docker Compose $cv"
     else todo "Docker Compose 2.24 ou plus requis (trouvé : ${cv:-absent}) : mets à jour docker-compose-plugin (A1)."; fi
+    # Ancien banc, retiré du dépôt (A14) : constat en lecture seule, rien n'est arrêté ni supprimé.
+    local bench; bench="$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^raijin-bench' | sort | tr '\n' ' ' || true)"
+    if [[ -n "$bench" ]]; then warn "conteneurs de l'ancien banc présents : ${bench% } (plus gérés par Raijin, laissés en place ; docs/DEPLOY.md A14)."; fi
   else
     todo "Docker absent ou arrêté : installe Docker 24+ et Compose 2.24+ (A1), puis relance ce script."
   fi
@@ -518,15 +521,12 @@ TRAEFIK_CERTRESOLVER=
 LANDING_DOMAIN=raijinshield.com
 APP_DOMAIN=app.raijinshield.com
 API_DOMAIN=api.raijinshield.com
-BENCH_DOMAIN=banc.raijinshield.com
 DEPLOY_GITHUB_REPOSITORY=
 DEPLOY_GIT_REMOTE=
 POSTGRES_SUPERUSER_PASSWORD=
 RAIJIN_DB_PASSWORD=
-BENCH_DB_PASSWORD=
 REDIS_PASSWORD=
-REDIS_BENCH_PASSWORD=
-# Secret de l'en-tête X-Raijin-Edge posé par Traefik vers raijin-api et raijin-bench-api (généré, jamais affiché)
+# Secret de l'en-tête X-Raijin-Edge posé par Traefik vers raijin-api (généré, jamais affiché)
 EDGE_SHARED_SECRET=
 # Bot Telegram (docs/DEPLOY.md A16, facultatif) : vide = raijin-bot non démarré. REDIS_BOT_PASSWORD : openssl rand -hex 32
 # (distinct des autres) ; token chez @BotFather ; BOT_SERVICE_TOKEN identique dans .env.api.
@@ -542,8 +542,6 @@ GOOGLE_SITE_VERIFICATION=
 # Radar (docs/DEPLOY.md A17, décision D3) : API ET landing. 0 tant que RugCheck n'a pas autorisé l'usage payant
 # (docs/RADAR.md §2) ; passer à 1 en même temps que la variable GitHub RAIJIN_RADAR_ENABLED.
 RADAR_ENABLED=0
-# Banc (A14) : htpasswd -nBC 12 <utilisateur>, ENTRE APOSTROPHES
-BENCH_BASIC_AUTH_USERS=
 BACKUP_DIR=/var/backups/raijin
 BACKUP_RETENTION_DAYS=7
 # Remote rclone chiffré (A9) ; vide = pas de copie hors site
@@ -572,7 +570,6 @@ APP_DOMAIN=dev.raijinshield.com
 API_DOMAIN=api-dev.raijinshield.com
 POSTGRES_SUPERUSER_PASSWORD=
 RAIJIN_DB_PASSWORD=
-BENCH_DB_PASSWORD=
 REDIS_PASSWORD=
 # Bot Telegram (docs/DEPLOY.md A16, facultatif) : vide = raijin-bot non démarré. REDIS_BOT_PASSWORD : openssl rand -hex 32
 # (distinct des autres) ; token chez @BotFather (bot DISTINCT de celui de la prod) ; BOT_SERVICE_TOKEN identique dans .env.api.
@@ -671,7 +668,7 @@ print(e(d[7:39]))')" || die "génération de la paire VAPID impossible (openssl 
 ask_basic_auth() {
   local file="$1" user p1 p2 line
   if [[ ! -t 0 ]] || ! have htpasswd; then ACT_SKIPPED=1; return 0; fi
-  printf '\n  Mot de passe du dev (basicAuth de dev.raijinshield.com), DIFFÉRENT de celui du banc. Entrée vide = plus tard.\n'
+  printf '\n  Mot de passe du dev (basicAuth de dev.raijinshield.com). Entrée vide = plus tard.\n'
   read -r -p "  Utilisateur [kyoshiro] : " user || true
   user="${user:-kyoshiro}"
   [[ "$user" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || { printf '  utilisateur invalide.\n'; ACT_SKIPPED=1; return 0; }
@@ -722,7 +719,7 @@ fill_env() { # fichier, liste « CLÉ:type » ; ne remplit QUE les variables vid
 # Mots de passe Postgres : si le volume de données existe déjà, ses mots de passe ont été fixés à sa création. En
 # générer de nouveaux rendrait le .env incohérent avec la base : avertissement, et génération seulement sur
 # confirmation explicite (toujours demandée), sinon « reste à faire » (reprendre les anciennes valeurs).
-PG_KEYS=(POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD BENCH_DB_PASSWORD)
+PG_KEYS=(POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD)
 write_pg_secret_confirm() {
   printf "  Le volume Docker %s existe déjà : %s a été fixé à sa création. Un nouveau mot de passe ne correspondra pas à la base.\n" "$3" "$2"
   if confirm ask "Générer quand même $2 (déconseillé : reprends plutôt l'ancienne valeur) ?"; then
@@ -756,14 +753,10 @@ block_env() {
   ensure_env_file prod .env.api tpl_api_prod
   ensure_env_file dev .env tpl_env_dev
   ensure_env_file dev .env.api tpl_api_dev
-  if [[ -f /opt/raijin/infra/.env.bench-api && ! -e "$BASE/prod/env/.env.bench-api" ]]; then
-    act "reprendre /opt/raijin/infra/.env.bench-api dans $BASE/prod/env/ (le banc tourne)" \
-      copy_env_file /opt/raijin/infra/.env.bench-api "$BASE/prod/env/.env.bench-api" deploy-prod
-  elif [[ -e "$BASE/prod/env/.env.bench-api" ]]; then ok "$BASE/prod/env/.env.bench-api présent (le banc sera déployé)"; fi
 
   f="$BASE/prod/env/.env"
   fill_pg "$f" raijin-pgdata
-  fill_env "$f" REDIS_PASSWORD:hex REDIS_BENCH_PASSWORD:hex EDGE_SHARED_SECRET:hex
+  fill_env "$f" REDIS_PASSWORD:hex EDGE_SHARED_SECRET:hex
   fill_public "$f" TRAEFIK_NETWORK "$TRAEFIK_NET" "réseau du Traefik détecté (A2)"
   fill_public "$f" TRAEFIK_ENTRYPOINT "$TRAEFIK_EP" "entrypoint :443 ${TRAEFIK_EP_SRC:-détecté}"
   fill_public "$f" TRAEFIK_CERTRESOLVER "$TRAEFIK_CR" "certresolver ${TRAEFIK_CR_SRC:-détecté}"
@@ -815,7 +808,7 @@ block_env() {
 # --- Valeurs envoyées depuis ton PC (.env.dev / .env.prod, bash infra/vps-install.sh) ------------------------------
 # Jamais remplacées quand elles sont déjà renseignées sur le VPS : secrets générés (ou demandés) par ce script, et le
 # choix du réseau d'entrée du dev (option A : drapeau et confirmation, jamais par fichier).
-PROTECTED_KEYS=" POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD BENCH_DB_PASSWORD REDIS_PASSWORD REDIS_BENCH_PASSWORD
+PROTECTED_KEYS=" POSTGRES_SUPERUSER_PASSWORD RAIJIN_DB_PASSWORD REDIS_PASSWORD
   REDIS_BOT_PASSWORD EDGE_SHARED_SECRET JWT_ACCESS_SECRET COOKIE_SECRET IP_HASH_SECRET TOTP_ENCRYPTION_KEY VAPID_PUBLIC_KEY
   VAPID_PRIVATE_KEY DEV_BASIC_AUTH_USERS RAIJIN_DEV_EDGE "
 PROTECTED_KEYS="$(printf '%s' "$PROTECTED_KEYS" | tr -s ' \n' '  ')"
@@ -844,10 +837,9 @@ merge_pass() {
     return 0
   fi
   for e in dev prod; do
-    for n in .env .env.api .env.bench-api; do
+    for n in .env .env.api; do
       src="$ENVS_DIR/$e/$n" dst="$BASE/$e/env/$n"
       [[ -f "$src" && ! -L "$src" ]] || continue
-      [[ "$n" != .env.bench-api || "$e" == prod ]] || continue
       if [[ -L "$dst" ]]; then warn "$dst est un lien symbolique : valeurs du PC non fusionnées."; continue; fi
       if [[ ! -e "$dst" ]]; then
         [[ "$what" == fill ]] || continue
@@ -1154,7 +1146,7 @@ report_env() {
   local f k opt line
   title "Variables à remplir par toi (noms seulement)"
   for line in \
-    "prod/env/.env|TRAEFIK_NETWORK TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER DEPLOY_GITHUB_REPOSITORY DEPLOY_GIT_REMOTE WATCHDOG_ALERT_EMAIL|BACKUP_RCLONE_REMOTE GA4_MEASUREMENT_ID GOOGLE_SITE_VERIFICATION BENCH_BASIC_AUTH_USERS" \
+    "prod/env/.env|TRAEFIK_NETWORK TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER DEPLOY_GITHUB_REPOSITORY DEPLOY_GIT_REMOTE WATCHDOG_ALERT_EMAIL|BACKUP_RCLONE_REMOTE GA4_MEASUREMENT_ID GOOGLE_SITE_VERIFICATION" \
     "prod/env/.env.api|RESEND_API_KEY HELIUS_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_PRO_MONTHLY STRIPE_PRICE_PRO_YEARLY|RUGCHECK_API_KEY GA4_PROPERTY_ID GOOGLE_SERVICE_ACCOUNT_JSON SEARCH_CONSOLE_SITE_URL SENTRY_DSN_API" \
     "dev/env/.env|TRAEFIK_NETWORK TRAEFIK_ENTRYPOINT TRAEFIK_CERTRESOLVER DEV_BASIC_AUTH_USERS|" \
     "dev/env/.env.api||HELIUS_API_KEY RUGCHECK_API_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_PRO_MONTHLY STRIPE_PRICE_PRO_YEARLY SENTRY_DSN_API"; do

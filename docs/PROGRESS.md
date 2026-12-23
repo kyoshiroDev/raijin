@@ -7,6 +7,8 @@
   2. Copie le token **dans ton `.env.prod` uniquement** (`TELEGRAM_BOT_TOKEN`) ; refais la même chose pour un 2e bot de dev (ex. `RaijinShieldDevBot`) dans `.env.dev`.
   3. BotFather → `/setuserpic` → envoie `libs/brand/icons/mark-512.png`.
   4. Dis « bot créé » : je génère les autres secrets du bot et je branche le bouton de la landing.
+- **PROD EN LIGNE (2026-11-30 22:23)** : `bc5c356` approuvé sur le VPS (après ajout de `RESEND_API_KEY` par l'utilisateur ; 1er essai refusé faute de cette clé). Vérifié de l'extérieur : raijinshield.com 200, www → 301, app 200, API health 200, certificats Let's Encrypt valides (prod et dev), HSTS + CSP, routes internes 404 marquées (casse comprise), webhook Stripe non signé → 400, radar coupé (404 `RADAR_DISABLED`, `radar:false` dans les plans, absent des tarifs). Banc non déployé. À régler : endpoints Stripe (voir ci-dessous), bot, B2, UptimeRobot, Sentry, Search Console, TVA, médiateur.
+- **Stripe (mails des 27-30/11)** : erreurs TLS = domaines pas encore en ligne ; certificats maintenant valides. Endpoint de **mode test** vers api.raijinshield.com à supprimer (la prod utilise les clés réelles) ; endpoint de mode test api-dev à garder avec son `whsec_` dans `/srv/raijin/dev/env/.env.api` (`STRIPE_WEBHOOK_SECRET`) ; endpoint du **mode réel** vers api.raijinshield.com avec son secret dans la prod.
 - **Dev en ligne et correctif Traefik v2.11 (2026-11-29/30)** : le Traefik partagé du VPS est en v2.11 (PathRegexp non pris en charge) → routeurs `-internal-deny-v2`, marqueur `X-Raijin-Refus`, politique durcie, `release.sh` exige le 404 marqué sur une vraie route du bot, CI images en matrice Traefik v3.6 + v2.11 (verte, run sur `de6db0d`). Dev déployé (`cee7f09`) : API 200, site et landing 401, routes internes 404. Audit (I1, M1-M3) puis réaudit : aucun critique ni important. Mineurs reportés : m1 doc %2F (v2.11 décode, v3.6 non), m2 `deploy_policy.py` redéfinition du middleware de refus, m3 filtrage de `TRAEFIK_IMAGE` dans vps-setup.sh, m4 `pnpm audit` 3 modérées transitives de dev. **Prod** : PR #6 fusionnée (`3520bd0`, déposée sur le VPS mais à NE PAS approuver : routeurs v3 seulement) ; nouvelle PR dev → main avec le correctif, puis réinstallation des scripts figés (`vps-install.sh`), puis `raijin-approve` par l'utilisateur.
 - **VPS installé (2026-11-29)** : `vps-install.sh --check` → 75 éléments en place, 0 reste (deploy-dev/deploy-prod, scripts figés identiques, secrets générés sur le VPS, Traefik `websecure`/`letsencrypt` sur `mtc_network` (option B, Traefik non modifié), AllowUsers dans `sshd_config.d/10-allowusers.conf`, `git ls-remote` OK) ; secrets et variable GitHub `DEPLOY_SSH_KEY_DEV`, `DEPOT_SSH_KEY_PROD`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`, deploy key en lecture seule, workflows en lecture seule. Reste : `DEPLOY_DEV_AUTO=1` (accord de l'utilisateur), puis fusion PR #6 et réinstallation des scripts depuis main (C8).
 - ~~Docker local bloqué~~ : réglé (2026-11-28, Docker Desktop redémarré).
@@ -16,7 +18,7 @@
 
 - ~~`.env.example`~~ : fait (créé par toi, commité `2289dc9`).
 
-## Statut : v1.0 dans main (PR #1) ; v1.1 (radar + bot) VALIDÉE (tour 6), PR #6 prête à fusionner par l'utilisateur ; mise en ligne en attente de ses actions
+## Statut : v1.1.1 dans main (PR #6 et #9) ; dev et PROD EN LIGNE depuis le 2026-11-30
 
 ## Compréhension et plan (10 lignes)
 1. Raijin Shield : SaaS anti-rug pour memecoins Solana ; on colle un mint, on obtient Sain / Prudence / Danger, sourcé et déterministe.
@@ -570,3 +572,31 @@
 - Tour 5 corrigé : verrou de session admin, « expirée » prioritaire sur « code requis » en cas de réponses concurrentes (`c228e51`, ui-mobile-first ; régression de `c307cb3`) ; filtres d'alertes appliqués immédiatement (`49fa929`, ui-mobile-first) et spec `watch.flow` stabilisée (`a460f9c`, test-e2e).
 - Tests instables restants (`watch.flow:207` push, `a11y:132` clavier 1440 px, `responsive` sidebar) : specs corrigées `eb26ab6` (test-e2e). Critère du tour 5 atteint : run pull_request 46275074554 (PR #6 entière, tous les jobs) et run e2e manuel 46277019567 verts, **aucun test instable** dans les deux.
 - **Relecture finale v1.1, tour 6** (`97d6038`) : **VALIDÉE**. Corps de la PR #6 mis à jour (`docs/PR_BODY.md`) ; jamais fusionnée par l'orchestrateur.
+
+## Piste « Liquides ×3 » (2026-12-22)
+
+- Analyse de l'ancien banc (lecture seule) : toutes les stratégies perdent ; seule piste à confirmer « Liquides ×3 » (liquidité ≥ 50 000 $, aller-retour ≤ 3 %, sortie ×3, stop −10 %), non confirmée (instable, biais de survivance).
+- Décision de l'utilisateur : **banc de test arrêté** (ni développé ni déployé) ; Raijin Shield reprend le suivi simulé, en privé dans l'admin.
+- Prompt prêt : `docs/prompts/LIQUIDES-X3.md` (règle figée, verdict automatique, découpage par agent). À lancer sur demande.
+- Modifications partielles non commitées laissées par l'agent du banc arrêté dans `libs/bench/*` : à mettre de côté (`git stash`) ou à abandonner, décision de l'utilisateur.
+- **Piste REJETÉE (2026-12-22, `docs/LIQUIDES-X3.md`)** : 77 % des « ×3 » sont des sauts d'au moins ×20 en une bougie, presque toujours sans échange ensuite. Même dans l'hypothèse la plus favorable : −4,7 % net par trade. Le prompt est annulé, rien n'est construit.
+- Code partiel du banc archivé dans la branche locale `archive/liquides-x3-banc` (`aef9160`), puis retiré du dossier `raijin`.
+- Ancien scanner arrêté et supprimé (tâches, fonctions, site, dossier `raijin-old`) ; **base Supabase conservée**.
+- Suite proposée : mesurer le verdict de Raijin Shield sur ces tokens liquides qui meurent.
+
+## Retrait du banc de test (2026-12-22, branche `chore/retrait-banc`, architect)
+
+- Supprimés : 3 apps `raijin-banc-de-test*`, `libs/bench/*`, `infra/bench-migrate.sh` et son test, `infra/nginx/bench-web.conf`, et leurs références (alias, ESLint, CI, Compose, Dockerfile, scripts, `tools/env`, docs). `legacy/` et l'historique sont gardés.
+- Aucune dépendance npm retirée (toutes utilisées ailleurs) ; aucune migration Prisma touchée.
+- VPS déjà installé : variables `BENCH_*`, base et rôle `raijin_bench` tolérés et jamais supprimés (docs/DEPLOY.md A14). Scripts figés à réinstaller (C8).
+- **Audit de sécurité du retrait (`7397da7`)** : 0 critique, 0 important dans le retrait. I1 (`cross-spawn`, `mysql2`, préexistant) corrigé par `4ae38a9` : `pnpm audit --prod --audit-level=high` passe, overrides réaudités au second audit et corrects. `4ae38a9` est poussé sur `dev` ; CI 51280318048 **verte** (elle ne couvre pas les corrections m1 à m6 ci-dessous).
+- Points mineurs (2026-12-23, architect) :
+  - [x] m1 `infra/backup.sh` : avertissement non bloquant si `raijin_bench` contient des tables (ou si le contrôle est impossible) ; ses anciens dumps ne sont plus purgés. Testé avec un faux `docker` seulement.
+  - [x] m2 `infra/vps-setup.sh --check` : conteneurs `raijin-bench*` signalés, jamais touchés. Bloc testé seul avec un faux `docker`.
+  - [x] m3 docs/DEPLOY.md A14 : étapes de nettoyage écrites. **À faire par l'utilisateur sur le VPS** (base vide ?, `NOLOGIN`, `.env.bench-api`, clé Helius) : l'état réel du VPS n'a pas été vérifié.
+  - [x] m4 `.gitignore` : `**/environment.local.ts` (aucun fichier suivi concerné).
+  - [ ] m5 reporté : tolérances `bench-*` à retirer quand aucun retour arrière vers une version livrée avec le banc n'est plus envisagé : `PROJECT_IMAGES`, `ALLOWED_ENV_FILES` et `EDGE_TARGETS` de `infra/lib/deploy_policy.py`, liste d'images de `infra/docker-priv.sh`, `BENCH_DOMAIN` dans `allowed_hosts()` de `infra/release.sh`, et les tests associés de `infra/ci/`.
+  - [x] m6 `allowed_hosts()` testée côté deploy et recover (`infra/ci/test-deploy-policy.sh`, vert en local). La fonction n'existait pas : le calcul en ligne de `infra/release.sh` y a été extrait, sans changement de comportement.
+- **Second audit (diff des points m1 à m6, 2026-12-23)** : 0 critique, 0 important, 6 mineurs, tous corrigés (A14 : requête sur tous les schémas et commande de copie ; test d'une seule affectation de `hosts` ; avertissement de `backup.sh` en toute fin ; `.partial` du banc purgés ; ce journal). Ces dernières corrections n'ont pas été réauditées.
+- Tests avec Docker, non exécutés en local (Docker arrêté) : `infra/ci/test-vps-setup.sh` est passé dans la CI 51280318048, sur `4ae38a9` donc avant ce diff ; il repassera au prochain push. `infra/ci/test-restore.sh` est dans le job « images », sauté sur un push `dev` : à confirmer par une PR vers `main` ou un lancement manuel.
+- [x] **Outillage de développement (2026-12-23)** : `pnpm audit` complet signalait 2 critiques et 9 élevées, invisibles en CI (`--prod`). Corrigé par overrides dans `pnpm-workspace.yaml` : `vite` 8.3.5 → 8.3.8, `websocket-driver` 0.7.5 → 0.8.3, `domutils` → 4.1.2 (y compris sous `svgo` > `css-select@6`, aucune 3.x corrigée ; svgo vérifié en CJS et ESM), `css-what` → 8.1.0. `pnpm audit --audit-level=high` : 0 ; reste 9 modérées et 1 faible d'outillage (uuid, minimatch, glob, semver via Nx/Angular CLI). `pnpm audit --prod` : 0. La consigne « ne pas lancer `ng serve --host` » est levée.

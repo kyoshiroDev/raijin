@@ -13,7 +13,7 @@
 //   def       valeur par défaut du code (vide = comportement par défaut décrit dans docs/ENV.md)
 //   rec       valeur recommandée par environnement { local, dev, prod } (écrite si la variable est absente)
 //   share     environnements où la valeur de .env est reprise si la variable y est absente (clés communes)
-//   vps       fichier(s) du serveur : 'compose' (env/.env), 'api' (env/.env.api), 'bench' (env/.env.bench-api)
+//   vps       fichier(s) du serveur : 'compose' (env/.env), 'api' (env/.env.api)
 //   vpsGen    true = secret généré (ou demandé) par l'installation du VPS : laissé vide, jamais remplacé
 //   vpsFill   true = renseigné automatiquement par l'installation du VPS (détection Traefik, --repo)
 //   imposed   true = imposée par infra/docker-compose*.yml sur le serveur (inutile dans .env.dev / .env.prod)
@@ -34,7 +34,6 @@ export const SECTIONS = [
     id: 'serveur',
     title: 'Serveur (Traefik, déploiement, sauvegardes, veille)',
   },
-  { id: 'banc', title: 'Banc de test (serveur de prod seulement, facultatif)' },
   {
     id: 'avance',
     title: 'Réglages avancés (optionnel : vide ou absent = valeur par défaut)',
@@ -88,7 +87,6 @@ export const VARIABLES = [
   { name: 'LANDING_DOMAIN', section: 'base', desc: 'Nom de domaine de la landing (enregistrement DNS vers le VPS)', required: SRV, envs: SRV, vps: ['compose'], rec: { dev: 'landing-dev.raijinshield.com', prod: 'raijinshield.com' } },
   { name: 'APP_DOMAIN', section: 'base', desc: "Nom de domaine de l'app", required: SRV, envs: SRV, vps: ['compose'], rec: { dev: 'dev.raijinshield.com', prod: 'app.raijinshield.com' } },
   { name: 'API_DOMAIN', section: 'base', desc: "Nom de domaine de l'API", required: SRV, envs: SRV, vps: ['compose'], rec: { dev: 'api-dev.raijinshield.com', prod: 'api.raijinshield.com' } },
-  { name: 'BENCH_DOMAIN', section: 'base', desc: 'Nom de domaine du banc de test', envs: [P], vps: ['compose'], rec: { prod: 'banc.raijinshield.com' } },
 
   // ---------------------------------------------------------------- 2. Sécurité (secrets générés)
   { name: 'JWT_ACCESS_SECRET', section: 'secu', desc: 'Signature des sessions (vide sur ta machine = généré à chaque démarrage)', secret: true, envs: ALL, vps: ['api'], vpsGen: true, link: B48, required: SRV, example: 'changeme-access-secret-factice' },
@@ -100,10 +98,8 @@ export const VARIABLES = [
   { name: 'VAPID_SUBJECT', section: 'secu', desc: 'Contact exigé par les services push (mailto: ou https:)', envs: ALL, vps: ['api'], def: 'mailto:support@raijinshield.com', rec: { local: 'mailto:support@raijinshield.com', dev: 'mailto:support@raijinshield.com', prod: 'mailto:support@raijinshield.com' } },
   { name: 'POSTGRES_SUPERUSER_PASSWORD', section: 'secu', desc: 'Mot de passe administrateur Postgres du serveur', secret: true, envs: SRV, vps: ['compose'], vpsGen: true, link: HEX, required: SRV },
   { name: 'RAIJIN_DB_PASSWORD', section: 'secu', desc: "Mot de passe de la base de l'app sur le serveur", secret: true, envs: SRV, vps: ['compose'], vpsGen: true, link: HEX, required: SRV },
-  { name: 'BENCH_DB_PASSWORD', section: 'secu', desc: 'Mot de passe de la base du banc sur le serveur', secret: true, envs: SRV, vps: ['compose'], vpsGen: true, link: HEX, required: SRV },
   { name: 'REDIS_PASSWORD', section: 'secu', desc: "Mot de passe Redis de l'API sur le serveur", secret: true, envs: SRV, vps: ['compose'], vpsGen: true, link: HEX, required: SRV },
-  { name: 'REDIS_BENCH_PASSWORD', section: 'secu', desc: 'Mot de passe Redis du banc (prod)', secret: true, envs: [P], vps: ['compose'], vpsGen: true, link: HEX },
-  { name: 'EDGE_SHARED_SECRET', section: 'secu', desc: "Secret posé par Traefik (en-tête X-Raijin-Edge) vers l'API et le banc de la prod", secret: true, envs: [P], vps: ['compose'], vpsGen: true, link: HEX, required: [P] },
+  { name: 'EDGE_SHARED_SECRET', section: 'secu', desc: "Secret posé par Traefik (en-tête X-Raijin-Edge) vers l'API de la prod", secret: true, envs: [P], vps: ['compose'], vpsGen: true, link: HEX, required: [P] },
 
   // ---------------------------------------------------------------- 3. Helius
   { name: 'HELIUS_API_KEY', section: 'helius', desc: 'Clé Helius (sans clé sur ta machine : RPC public et simulations)', secret: true, envs: ALL, vps: ['api'], link: HELIUS_KEYS, share: SRV, required: [P] },
@@ -164,43 +160,14 @@ export const VARIABLES = [
   { name: 'BACKUP_RCLONE_REMOTE', section: 'serveur', desc: 'Remote rclone chiffré vers B2 (vide = pas de copie hors site)', envs: [P], vps: ['compose'], link: 'https://secure.backblaze.com/b2_buckets.htm' },
   { name: 'BACKUP_DIR', section: 'serveur', desc: 'Dossier des sauvegardes sur le serveur', envs: [P], vps: ['compose'], rec: { prod: '/var/backups/raijin' } },
   { name: 'BACKUP_RETENTION_DAYS', section: 'serveur', desc: 'Jours de sauvegardes gardés', envs: [P], vps: ['compose'], rec: { prod: '7' } },
-  { name: 'BENCH_BASIC_AUTH_USERS', section: 'serveur', desc: 'Mot de passe devant le banc (htpasswd -nBC 12, ENTRE APOSTROPHES)', secret: true, envs: [P], vps: ['compose'] },
   { name: 'WATCHDOG_FAILS_BEFORE_ALERT', section: 'serveur', desc: 'Échecs de suite avant une alerte de la veille', envs: [P], vps: ['compose'], advanced: true, rec: { prod: '2' } },
   { name: 'WATCHDOG_REMIND_HOURS', section: 'serveur', desc: 'Rappel de la veille toutes les N heures', envs: [P], vps: ['compose'], advanced: true, rec: { prod: '6' } },
   { name: 'WATCHDOG_DISK_PCT', section: 'serveur', desc: 'Alerte au-delà de ce taux de disque occupé (%)', envs: [P], vps: ['compose'], advanced: true, rec: { prod: '85' } },
   { name: 'WATCHDOG_MIN_MEM_MB', section: 'serveur', desc: 'Alerte en dessous de cette mémoire libre (Mo)', envs: [P], vps: ['compose'], advanced: true, rec: { prod: '200' } },
   { name: 'WATCHDOG_EXTERNAL', section: 'serveur', desc: 'Vérifier aussi les adresses publiques (1 ou 0)', envs: [P], vps: ['compose'], advanced: true, rec: { prod: '1' } },
 
-  // ---------------------------------------------------------------- 11. Banc de test (prod)
-  { name: 'BENCH_OWNER_EMAIL', section: 'banc', desc: 'Ton adresse : compte unique du banc (vide = banc non envoyé au serveur)', envs: [P], vps: ['bench'] },
-  { name: 'BENCH_MODE', section: 'banc', desc: 'shadow (avant la bascule) ou primary', envs: [P], vps: ['bench'], rec: { prod: 'shadow' } },
-  { name: 'BENCH_SESSION_SECRET', section: 'banc', desc: 'Signature des sessions du banc (distinct de Raijin)', secret: true, envs: [P], vps: ['bench'], link: B48 },
-  { name: 'BENCH_TOTP_ENCRYPTION_KEY', section: 'banc', desc: 'Chiffrement du TOTP du banc (32 octets en base64)', secret: true, envs: [P], vps: ['bench'], link: B32 },
-  { name: 'BENCH_HELIUS_API_KEY', section: 'banc', desc: 'Clé Helius du banc (distincte de celle de Raijin)', secret: true, envs: [P], vps: ['bench'], link: HELIUS_KEYS },
-  { name: 'BENCH_VAPID_PUBLIC_KEY', section: 'banc', desc: 'Clé publique push du banc (paire propre au banc)', envs: [P], vps: ['bench'], link: 'pnpm exec web-push generate-vapid-keys --json' },
-  { name: 'BENCH_VAPID_PRIVATE_KEY', section: 'banc', desc: 'Clé privée push du banc', secret: true, envs: [P], vps: ['bench'], link: 'pnpm exec web-push generate-vapid-keys --json' },
-  { name: 'BENCH_VAPID_SUBJECT', section: 'banc', desc: 'Contact push du banc', envs: [P], vps: ['bench'], rec: { prod: 'mailto:support@raijinshield.com' } },
-  ...[
-    ['BENCH_JOBS_ENABLED', 'Jobs programmés du banc (0 seulement pour un diagnostic)', '1'],
-    ['BENCH_DB_ALLOCATED_BYTES', 'Espace alloué à la base du banc, en octets (vide = 2 Gio)', ''],
-    ['BENCH_HELIUS_RPC_RPS', 'Débit RPC Helius du banc (max 3)', '3'],
-    ['BENCH_HELIUS_DAS_RPS', 'Débit DAS Helius du banc (max 0.5)', '0.5'],
-    ['BENCH_HELIUS_DAILY_CREDIT_BUDGET', 'Crédits Helius par jour du banc (max 10000)', '10000'],
-    ['BENCH_WALLET_STUDY_DAILY_CREDITS', 'Part des crédits pour l’étude des premiers acheteurs (0 = coupée)', '2000'],
-    ['BENCH_JUP_API_BASE', 'URL Jupiter du banc (vide = lite-api sans clé)', ''],
-    ['BENCH_JUP_API_KEY', 'Clé Jupiter du banc (https://portal.jup.ag)', '', true],
-    ['BENCH_MIN_MARKET_CAP', 'Filtre du scan : capitalisation minimale (USD)', '50000'],
-    ['BENCH_MIN_LIQUIDITY', 'Filtre du scan : liquidité minimale (USD)', '10000'],
-    ['BENCH_SCAN_KEYWORDS', 'Mots-clés DexScreener, séparés par des virgules', ''],
-    ['BENCH_VERDICTS_PER_RUN', 'Verdicts mesurés par passage (max 20)', '6'],
-    ['BENCH_MAIL_TRANSPORT', 'E-mails d’alerte du banc : none, resend ou smtp', 'none'],
-    ['BENCH_MAIL_FROM', 'Expéditeur des e-mails du banc', ''],
-    ['BENCH_ALERT_EMAIL', 'Destinataire des alertes (vide = BENCH_OWNER_EMAIL)', ''],
-    ['BENCH_RESEND_API_KEY', 'Clé Resend propre au banc (https://resend.com/api-keys)', '', true],
-    ['BENCH_SMTP_URL', 'smtp://utilisateur:motdepasse@hôte:587 (transport smtp)', '', true],
-  ].map(([name, desc, def, secret]) => ({ name, section: 'banc', desc, def, secret: !!secret, advanced: true, envs: [P], vps: ['bench'] })),
 
-  // ---------------------------------------------------------------- 12. Réglages avancés (API)
+  // ---------------------------------------------------------------- 11. Réglages avancés (API)
   adv('JOBS_ENABLED', 'Jobs programmés : réanalyses, alertes, purges (false en dev serveur)', 'true', { rec: { dev: 'false', prod: 'true' } }),
   adv('PUSH_PROVIDER', 'webpush (envoi réel) ou fake (tests)', '', { rec: { dev: 'webpush', prod: 'webpush' } }),
   adv('COOKIE_SECURE', 'Cookies Secure : false sur http://localhost, true en HTTPS', 'false', { rec: { local: 'false' }, imposed: true }),

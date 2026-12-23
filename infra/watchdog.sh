@@ -4,8 +4,8 @@
 # VPS, par l'utilisateur. Ne modifie rien : elle lit l'état et alerte.
 #
 # Contrôles :
-#   - conteneurs Raijin (raijin-postgres, raijin-redis, raijin-api, raijin-web, raijin-landing, et ceux du banc
-#     s'ils existent) : en marche ET healthcheck « healthy » ;
+#   - conteneurs Raijin (raijin-postgres, raijin-redis, raijin-api, raijin-web, raijin-landing, et raijin-bot
+#     s'il existe) : en marche ET healthcheck « healthy » ;
 #   - de l'extérieur (DNS + Traefik + TLS) : https://API_DOMAIN/api/v1/health, https://APP_DOMAIN/,
 #     https://LANDING_DOMAIN/ (WATCHDOG_EXTERNAL=0 pour désactiver) ;
 #   - disque (≥ WATCHDOG_DISK_PCT %, 85 par défaut) et RAM disponible (< WATCHDOG_MIN_MEM_MB, 200 par défaut) ;
@@ -75,9 +75,7 @@ record() {
 
 # --- Conteneurs ---------------------------------------------------------------------------------------
 services=(raijin-postgres raijin-redis raijin-api raijin-web raijin-landing)
-for optional in raijin-bench-api raijin-bench-web raijin-bot; do
-  docker inspect "$optional" >/dev/null 2>&1 && services+=("$optional")
-done
+docker inspect raijin-bot >/dev/null 2>&1 && services+=(raijin-bot)
 for name in "${services[@]}"; do
   if ! state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name" 2>/dev/null)"; then
     state="absent"

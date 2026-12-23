@@ -3,11 +3,12 @@
 # Sauvegarde quotidienne des bases Raijin (PROMPT.md §7) — lancée par le timer systemd raijin-backup.timer
 # (ou cron), sur le VPS, par l'utilisateur. Jamais par un agent.
 #
-#   1. pg_dump (format custom, compressé) de « raijin » et, si elle existe, de « raijin_bench » (banc) ;
-#   2. vérification de chaque fichier (pg_restore --list ; table _prisma_migrations pour raijin, et pour
-#      raijin_bench dès qu'elle est migrée) ;
+#   1. pg_dump (format custom, compressé) de « raijin » (une base « raijin_bench » restée de l'ancien banc n'est pas
+#      sauvegardée : avertissement non bloquant si elle contient des tables, docs/DEPLOY.md A14) ;
+#   2. vérification de chaque fichier (pg_restore --list ; table _prisma_migrations présente) ;
 #   3. rotation locale : fichiers de plus de BACKUP_RETENTION_DAYS jours (7 par défaut) supprimés,
-#      uniquement dans BACKUP_DIR et uniquement les fichiers raijin*_AAAAMMJJ-HHMMSS.dump ;
+#      uniquement dans BACKUP_DIR et uniquement les fichiers raijin_AAAAMMJJ-HHMMSS.dump
+#      (les anciens raijin_bench_*.dump ne sont jamais supprimés) ;
 #   4. copie hors site par rclone vers BACKUP_RCLONE_REMOTE (bucket B2 dédié, chiffré par un remote
 #      « crypt », docs/DEPLOY.md A9). Aucune suppression distante : la rétention du bucket est réglée par
 #      une règle de cycle de vie B2 ;
@@ -40,7 +41,7 @@ offsite=1
 for arg in "$@"; do
   case "$arg" in
     --no-offsite) offsite=0 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) die "option inconnue : $arg" ;;
   esac
 done
@@ -61,42 +62,44 @@ mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
 stamp="$(date -u '+%Y%m%d-%H%M%S')"
-dumped=()
+pg_db_exists raijin || die "la base raijin n'existe pas."
+file="$BACKUP_DIR/raijin_${stamp}.dump"
+tmp="$file.partial"
+log "sauvegarde de raijin…"
+# --no-owner/--no-acl à la restauration ; ici, dump complet de la base (schéma + données).
+pg_exec pg_dump -U postgres -d raijin --format=custom --compress=6 --no-sync >"$tmp"
+# Contrôle : le fichier doit être lisible par pg_restore et contenir la table des migrations Prisma.
+toc="$(pg_exec pg_restore --list <"$tmp")"
+[[ -n "$toc" ]] || die "fichier de sauvegarde illisible pour raijin."
+grep -q '_prisma_migrations' <<<"$toc" || die "la sauvegarde de raijin ne contient pas _prisma_migrations."
+mv "$tmp" "$file"
+sha256sum "$file" >"$file.sha256"
+log "  $(basename "$file") : $(du -h "$file" | cut -f1)"
 
-for db in raijin raijin_bench; do
-  if ! pg_db_exists "$db"; then
-    [[ "$db" == raijin ]] && die "la base raijin n'existe pas."
-    log "base $db absente (banc non déployé) : ignorée."
-    continue
+# Ancien banc : base jamais sauvegardée ici. Avertit si elle contient des tables ; absente ou vide = cas normal, silence.
+# N'échoue jamais (pas de pg_db_exists : il arrête le script sur une réponse incertaine).
+warn_unsaved_bench() {
+  local n
+  n="$(pg_sql -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = 'raijin_bench'" 2>/dev/null)" || n=''
+  [[ "$n" == 0 ]] && return 0
+  if [[ "$n" == 1 ]]; then
+    n="$(pg_sql -d raijin_bench -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')" 2>/dev/null)" || n=''
+    [[ "$n" == 0 ]] && return 0
+    if [[ "$n" =~ ^[0-9]+$ ]]; then
+      warn "la base raijin_bench (ancien banc) contient $n table(s) et n'est PLUS sauvegardée : voir docs/DEPLOY.md A14."
+      return 0
+    fi
   fi
-  file="$BACKUP_DIR/${db}_${stamp}.dump"
-  tmp="$file.partial"
-  log "sauvegarde de $db…"
-  # --no-owner/--no-acl à la restauration ; ici, dump complet de la base (schéma + données).
-  pg_exec pg_dump -U postgres -d "$db" --format=custom --compress=6 --no-sync >"$tmp"
-  # Contrôle : le fichier doit être lisible par pg_restore et contenir la table des migrations Prisma.
-  toc="$(pg_exec pg_restore --list <"$tmp")"
-  [[ -n "$toc" ]] || die "fichier de sauvegarde illisible pour $db."
-  if [[ "$db" == raijin ]] && ! grep -q '_prisma_migrations' <<<"$toc"; then
-    die "la sauvegarde de raijin ne contient pas _prisma_migrations."
-  fi
-  # Banc : une fois migré (raijin-bench-migrate), la sauvegarde doit contenir sa table des migrations.
-  if [[ "$db" == raijin_bench ]] \
-     && [[ "$(pg_sql -d raijin_bench -c "SELECT to_regclass('public._prisma_migrations') IS NOT NULL;")" == t ]] \
-     && ! grep -q '_prisma_migrations' <<<"$toc"; then
-    die "la sauvegarde de raijin_bench ne contient pas _prisma_migrations."
-  fi
-  mv "$tmp" "$file"
-  sha256sum "$file" >"$file.sha256"
-  log "  $(basename "$file") : $(du -h "$file" | cut -f1)"
-  dumped+=("$file")
-done
+  warn "impossible de vérifier la base raijin_bench (ancien banc, non sauvegardée) : voir docs/DEPLOY.md A14."
+  return 0
+}
 
-# Rotation locale (seulement nos fichiers, seulement dans BACKUP_DIR).
+# Rotation locale (seulement nos fichiers, seulement dans BACKUP_DIR). Les raijin_bench_*.dump de l'ancien banc sont
+# exclus : la base n'étant plus sauvegardée, ce sont peut-être les dernières copies. Leurs .partial (inutilisables) sont purgés.
 find "$BACKUP_DIR" -maxdepth 1 -type f \
-  \( -name 'raijin_[0-9]*-[0-9]*.dump' -o -name 'raijin_bench_[0-9]*-[0-9]*.dump' \
-     -o -name 'raijin_[0-9]*-[0-9]*.dump.sha256' -o -name 'raijin_bench_[0-9]*-[0-9]*.dump.sha256' \
-     -o -name '*.dump.partial' \) \
+  \( -name 'raijin_[0-9]*-[0-9]*.dump' \
+     -o -name 'raijin_[0-9]*-[0-9]*.dump.sha256' \
+     -o -name 'raijin_[0-9]*-[0-9]*.dump.partial' -o -name 'raijin_bench_[0-9]*-[0-9]*.dump.partial' \) \
   -mtime +"$((RETENTION_DAYS - 1))" -print -delete | sed 's/^/  rotation : supprimé /' || true
 
 # Copie hors site.
@@ -109,14 +112,15 @@ if [[ "$offsite" == 1 ]]; then
     remote_name="${REMOTE%%:*}"
     remote_type="$(rclone listremotes --long 2>/dev/null | awk -v n="$remote_name:" '$1 == n {print $2}')"
     [[ "$remote_type" == crypt ]] || die "BACKUP_RCLONE_REMOTE « $remote_name » n'est pas un remote rclone de type crypt (type : ${remote_type:-inconnu}) : copie hors site refusée (docs/DEPLOY.md A9)."
-    for f in "${dumped[@]}"; do
-      log "copie hors site de $(basename "$f")…"
-      rclone copy --no-traverse --retries 3 --low-level-retries 5 "$f" "$REMOTE/"
-      rclone copy --no-traverse "$f.sha256" "$REMOTE/"
-    done
+    log "copie hors site de $(basename "$file")…"
+    rclone copy --no-traverse --retries 3 --low-level-retries 5 "$file" "$REMOTE/"
+    rclone copy --no-traverse "$file.sha256" "$REMOTE/"
   fi
 fi
 
 # Marqueur de fraîcheur, lu par le watchdog (alerte si la dernière sauvegarde a plus de 26 h).
 date -u '+%s' >"$BACKUP_DIR/.last-success"
-log "sauvegarde terminée (${#dumped[@]} base(s))."
+log "sauvegarde terminée."
+
+# En tout dernier : un psql bloqué sur l'ancienne base ne doit retenir ni la copie hors site ni le marqueur.
+warn_unsaved_bench
