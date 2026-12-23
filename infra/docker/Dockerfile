@@ -19,7 +19,7 @@
 # .github/dependabot.yml) puisse proposer leurs mises à jour.
 
 # ---------------------------------------------------------------------------------------------------
-FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS base
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     CI=true \
@@ -94,7 +94,7 @@ RUN --mount=type=cache,id=raijin-pnpm-store,target=/pnpm/store \
  && rm -f main.js cli.js
 
 # ---------------------------------------------------------------------------------------------------
-FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS api
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS api
 ENV NODE_ENV=production \
     API_PORT=3000 \
     WEB_INDEX_HTML_PATH=/app/web/index.html
@@ -128,7 +128,7 @@ RUN node -e "const p=require('/tmp/root-package.json');const v=(p.devDependencie
  && ls node_modules/@prisma/engines | grep -q '^schema-engine-' \
  && npm cache clean --force
 
-FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS migrate-runtime
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS migrate-runtime
 ENV NODE_ENV=production \
     CHECKPOINT_DISABLE=1 \
     PRISMA_HIDE_UPDATE_MESSAGE=1 \
@@ -186,7 +186,7 @@ RUN --mount=type=cache,id=raijin-pnpm-store,target=/pnpm/store \
  && node /usr/local/bin/check-externals.cjs /app/dist/apps/bot main.js \
  && rm -f main.js
 
-FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS bot
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS bot
 ENV NODE_ENV=production \
     BOT_PORT=3300
 WORKDIR /app
