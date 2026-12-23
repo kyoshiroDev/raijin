@@ -85,7 +85,6 @@
       "Bash(prisma migrate reset*)",
       "Bash(rm * /home/kyoshiro/Documents/mes apps/raijin-old*)",
       "Bash(rm -rf *)",
-      "Bash(ssh *)",
       "Bash(sudo *)",
       "Bash(supabase db reset*)",
       "Edit(//home/kyoshiro/Documents/mes apps/raijin-old/**)",
