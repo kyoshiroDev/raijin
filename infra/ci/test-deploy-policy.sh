@@ -158,6 +158,41 @@ cp "$work/prod.env" "$work/prod.bak"
 printf 'BENCH_DOMAIN=banc.raijinshield.com\nBENCH_DB_PASSWORD=%s\nREDIS_BENCH_PASSWORD=%s\n' "$fill" "$fill" >>"$work/prod.env"
 accept prod
 cp "$work/prod.bak" "$work/prod.env"
+# Noms admis par release.sh : fonction réelle extraite du script, évaluée sur des fichiers factices.
+hosts_fn="$work/allowed_hosts.sh"
+{ awk '/^env_get\(\) \{/,/^\}/' "$infra/lib/common.sh"; awk '/^allowed_hosts\(\) \{/,/^\}/' "$infra/release.sh"; } >"$hosts_fn"
+grep -q '^allowed_hosts()' "$hosts_fn" || ko "allowed_hosts introuvable dans release.sh"
+grep -qF 'hosts="$(allowed_hosts "$env" "$mode")"' "$infra/release.sh" && ok "release.sh utilise allowed_hosts" || ko "release.sh n'utilise pas allowed_hosts"
+n="$(grep -cE '(^|[^A-Za-z0-9_])hosts\+?=' "$infra/release.sh" || true)"
+[[ "$n" == 1 ]] && ok "release.sh : une seule affectation de hosts" || ko "release.sh : $n affectations de hosts au lieu d'une (nom ajouté hors de allowed_hosts ?)"
+release_hosts() {  # release_hosts <dev|prod> <deploy|recover> [ligne de .env…]
+  local env="$1" mode="$2"
+  shift 2
+  cp "$work/$env.env" "$work/hosts.env"
+  (($# == 0)) || printf '%s\n' "$@" >>"$work/hosts.env"
+  ( set -euo pipefail
+    RAIJIN_ENV_FILE="$work/hosts.env"
+    # shellcheck source=/dev/null
+    source "$hosts_fn"
+    # shellcheck disable=SC2034  # lues par allowed_hosts
+    APP_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" APP_DOMAIN)" API_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" API_DOMAIN)" \
+      LANDING_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" LANDING_DOMAIN)"
+    allowed_hosts "$env" "$mode" )
+}
+hosts_case() {  # hosts_case <libellé> <noms attendus> <arguments de release_hosts…>
+  local label="$1" want="$2" got
+  shift 2
+  got="$(release_hosts "$@" 2>&1)" || got="échec : $got"
+  # Ordre sans importance (la politique en fait un ensemble).
+  if [[ "$(tr ',' '\n' <<<"$got" | sort)" == "$(tr ',' '\n' <<<"$want" | sort)" ]]; then ok "allowed_hosts $label"
+  else ko "allowed_hosts $label : « $got » au lieu de « $want »"; fi
+}
+hosts_case "prod deploy : sans le banc" "$prod_hosts" prod deploy
+hosts_case "prod deploy : BENCH_DOMAIN resté dans .env ignoré" "$prod_hosts" prod deploy BENCH_DOMAIN=banc.raijinshield.com
+hosts_case "prod recover : nom du banc par défaut" "$prod_hosts,banc.raijinshield.com" prod recover
+hosts_case "prod recover : BENCH_DOMAIN de .env" "$prod_hosts,ancien-banc.raijinshield.com" prod recover BENCH_DOMAIN=ancien-banc.raijinshield.com
+hosts_case "dev deploy : ni www ni banc" "$dev_hosts" dev deploy BENCH_DOMAIN=banc.raijinshield.com
+hosts_case "dev recover : ni www ni banc" "$dev_hosts" dev recover BENCH_DOMAIN=banc.raijinshield.com
 # Retour arrière (release.sh recover) vers une version livrée avec le banc : son nom n'est admis que s'il est donné.
 python3 - "$work/res.json" "$work/oldbench.json" "$sha" <<'PY3'
 import copy, json, sys
@@ -169,9 +204,9 @@ s['labels'] = {k.replace('raijin-web', 'raijin-bench-web'): v.replace('raijin-we
 c['services']['raijin-bench-web'] = s
 json.dump(c, open(sys.argv[2], 'w'))
 PY3
-if policy_compose prod "$work/oldbench.json" "$prod_hosts,banc.raijinshield.com" >"$work/out" 2>&1; then ok "accepté : ancienne version avec le banc (recover)"
+if policy_compose prod "$work/oldbench.json" "$(release_hosts prod recover)" >"$work/out" 2>&1; then ok "accepté : ancienne version avec le banc (recover)"
 else ko "ancienne version refusée : $(head -c 300 "$work/out")"; fi
-if policy_compose prod "$work/oldbench.json" >"$work/out" 2>&1; then ko "routeur du banc accepté dans une nouvelle livraison"
+if policy_compose prod "$work/oldbench.json" "$(release_hosts prod deploy)" >"$work/out" 2>&1; then ko "routeur du banc accepté dans une nouvelle livraison"
 else ok "refusé : routeur du banc dans une nouvelle livraison ($(head -n 1 "$work/out"))"; fi
 echo "== Réseau d'entrée du dev (RAIJIN_DEV_EDGE, docs/DEPLOY.md C2)"
 if judge dev; then ok "accepté : option B (traefik-shared, réseau du Traefik de la prod, Traefik non modifié)"; else ko "option B refusée à tort : $(head -c 400 "$work/out")"; fi

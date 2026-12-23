@@ -338,6 +338,9 @@ block_prereq() { # C1 / A1 : constats seulement
     local cv; cv="$(docker compose version --short 2>/dev/null | sed 's/^v//' || true)"
     if [[ -n "$cv" && "$(printf '%s\n2.24.0\n' "$cv" | sort -V | head -1)" == 2.24.0 ]]; then ok "Docker Compose $cv"
     else todo "Docker Compose 2.24 ou plus requis (trouvé : ${cv:-absent}) : mets à jour docker-compose-plugin (A1)."; fi
+    # Ancien banc, retiré du dépôt (A14) : constat en lecture seule, rien n'est arrêté ni supprimé.
+    local bench; bench="$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep '^raijin-bench' | sort | tr '\n' ' ' || true)"
+    if [[ -n "$bench" ]]; then warn "conteneurs de l'ancien banc présents : ${bench% } (plus gérés par Raijin, laissés en place ; docs/DEPLOY.md A14)."; fi
   else
     todo "Docker absent ou arrêté : installe Docker 24+ et Compose 2.24+ (A1), puis relance ce script."
   fi

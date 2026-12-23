@@ -408,15 +408,46 @@ n'est supprimé et rien n'est bloquant :
 
 - variables `BENCH_*` et `REDIS_BENCH_PASSWORD` de `env/.env`, fichier `env/.env.bench-api` : ignorés ;
 - base et rôle Postgres `raijin_bench` : ni modifiés, ni sauvegardés, ni restaurés (base créée vide à l'installation) ;
-  les anciennes sauvegardes `raijin_bench_*.dump` suivent la rotation habituelle ;
+  `backup.sh` avertit si la base contient des tables, et ne supprime plus les anciennes sauvegardes
+  `raijin_bench_*.dump` (à effacer par toi quand elles ne servent plus) ;
+- conteneurs `raijin-bench*` éventuels : signalés par `vps-setup.sh --check`, jamais arrêtés ni supprimés ;
 - premier déploiement après le retrait : `raijin-postgres` et `raijin-redis` sont **recréés** (une variable en moins ;
   données gardées dans leurs volumes, quelques secondes d'interruption) et l'utilisateur Redis `raijin-bench` disparaît ;
 - retour arrière vers une version livrée avec le banc : possible tant que `BENCH_DB_PASSWORD` reste dans `env/.env` pour
   `infra/deploy.sh` ; `release.sh recover` utilise la configuration déjà résolue. Les scripts figés gardent pour cela les
   noms d'images `bench-*` (`lib/deploy_policy.py`, `docker-priv.sh`).
 
-Mets à jour les scripts figés (C8). L'enregistrement DNS `banc` (OVH) et la clé Helius « raijin-banc-de-test » ne servent
-plus : à retirer par toi quand tu veux.
+Nettoyage, par toi (l'état du VPS n'a pas été vérifié) :
+
+1. Mets à jour les scripts figés (C8).
+2. Vérifie que la base du banc est vide, tous schémas compris (« (0 rows) » attendu ; `\dt` ne montrerait que `public`,
+   or le banc utilisait aussi `archive` et `shadow_ref`). Une erreur « database "raijin_bench" does not exist » veut dire
+   qu'elle n'a jamais été créée : passe alors au point 4.
+
+   ```bash
+   docker exec raijin-postgres psql -U postgres -d raijin_bench \
+     -c "SELECT schemaname, tablename FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"
+   ```
+
+   Si des tables apparaissent, garde la base et fais-en une copie avant toute autre action (`backup.sh` ne la sauvegarde
+   plus). La copie est bonne si « copie terminée » s'affiche, puis si la seconde commande liste ces tables :
+
+   ```bash
+   (umask 077; docker exec raijin-postgres pg_dump -U postgres -d raijin_bench --format=custom >~/raijin_bench-copie.dump) \
+     && echo "copie terminée"
+   docker exec -i raijin-postgres pg_restore --list <~/raijin_bench-copie.dump | grep 'TABLE DATA'
+   ```
+
+3. Bloque la connexion du rôle (réversible : `ALTER ROLE raijin_bench LOGIN;`) :
+
+   ```bash
+   docker exec raijin-postgres psql -U postgres -d postgres -c 'ALTER ROLE raijin_bench NOLOGIN;'
+   ```
+
+4. Retire le fichier `.env.bench-api` s'il existe (`/srv/raijin/prod/env/`, ou `infra/` d'un dépôt cloné) : il contient des
+   secrets du banc, et aucun retour arrière de Raijin n'en a besoin.
+5. Révoque la clé Helius « raijin-banc-de-test » (tableau de bord Helius) et retire l'enregistrement DNS `banc` (OVH).
+6. Garde `BENCH_DB_PASSWORD` dans `env/.env` tant qu'un retour arrière vers une version livrée avec le banc est envisagé.
 
 ## A15. Limites connues (audit de la phase 8, à traiter plus tard)
 

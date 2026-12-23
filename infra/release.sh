@@ -46,7 +46,21 @@ CERTRESOLVER="$(env_get "$RAIJIN_ENV_FILE" TRAEFIK_CERTRESOLVER)"
 APP_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" APP_DOMAIN)"
 API_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" API_DOMAIN)"
 LANDING_DOMAIN="$(env_get "$RAIJIN_ENV_FILE" LANDING_DOMAIN)"
-hosts="$APP_DOMAIN,$API_DOMAIN,$LANDING_DOMAIN"
+# allowed_hosts <dev|prod> <deploy|recover> : noms admis par la politique (--hosts), séparés par des virgules.
+allowed_hosts() {
+  local list="$APP_DOMAIN,$API_DOMAIN,$LANDING_DOMAIN" bench_domain
+  if [[ "$1" == prod ]]; then
+    list+=",www.$LANDING_DOMAIN"
+    if [[ "$2" == recover ]]; then
+      # Retour vers une version antérieure au retrait du banc : sa configuration résolue contient encore les routeurs du
+      # banc (jamais démarrés ici). Sans ce nom, la politique refuserait le retour arrière. Jamais admis en « deploy ».
+      bench_domain="$(env_get "$RAIJIN_ENV_FILE" BENCH_DOMAIN)"
+      list+=",${bench_domain:-banc.raijinshield.com}"
+    fi
+  fi
+  printf '%s' "$list"
+}
+hosts="$(allowed_hosts "$env" "$mode")"
 EDGE=()
 if [[ "$env" == dev ]]; then
   # .env du dev : root, 640 (docs/DEPLOY.md C3) ; réseau de référence du Traefik écrit par root (C2, option B).
@@ -56,15 +70,6 @@ if [[ "$env" == dev ]]; then
   ref=''
   [[ -f "$ref_file" && ! -L "$ref_file" ]] && ref="$(head -n 1 -- "$ref_file" | tr -d '[:space:]')"
   EDGE=(--edge "$(env_get "$RAIJIN_ENV_FILE" RAIJIN_DEV_EDGE)" --traefik-network "$ref")
-fi
-if [[ "$env" == prod ]]; then
-  hosts+=",www.$LANDING_DOMAIN"
-  if [[ "$mode" == recover ]]; then
-    # Retour vers une version antérieure au retrait du banc : sa configuration résolue contient encore les routeurs du
-    # banc (jamais démarrés ici). Sans ce nom, la politique refuserait le retour arrière. Jamais admis en « deploy ».
-    bench_domain="$(env_get "$RAIJIN_ENV_FILE" BENCH_DOMAIN)"
-    hosts+=",${bench_domain:-banc.raijinshield.com}"
-  fi
 fi
 CLEAN_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
